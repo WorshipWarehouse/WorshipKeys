@@ -1,0 +1,903 @@
+Development blueprint: Turning StageKeys into a new worship keyboard platform
+Technical research and implementation plan · November 18, 2026
+1. Executive recommendation
+Keep the StageKeys codebase, but change the product's underlying mission. Rather than developing another imitation of Sunday Keys, build an independent, professional worship keyboard application whose defining feature is the ability to bring sounds from multiple keyboard ecosystems into one reliable, portable performance environment.
+
+Think of it as combining:
+- The live performance simplicity of Sunday Keys.
+- The instrument flexibility of Apple MainStage.
+- The sound-design and rack capabilities of Ableton Live.
+- The piano, sample, and performance characteristics associated with Nord Stage 4.
+- A universal sound library that works across macOS and iPadOS without requiring the original software whenever a conversion is genuinely possible.
+The app should ship with zero sounds, but provide a first-class importing, sound-building, and library-management experience.
+The proposed product
+Universal Worship Keys
+Working product concept — not a final brand name
+
+Proposed direction
+
+Play
+
+Live layering, splits, snapshots and setlists
+
+
+Import
+
+MainStage, Ableton, Nord and audio instruments
+
+
+Shape
+
+Native effects, compression, EQ and MIDI processing
+
+
+Carry
+
+Portable sounds, offline libraries and cloud backups
+
+
+
+
+The central design principle should be:
+
+Import the musical intent, preserve the original content, translate what can be translated, and report everything that cannot.
+
+That principle matters because a MainStage concert, an Ableton instrument rack, and a Nord Stage program are not simply different file extensions containing the same type of sound.
+
+A successful implementation must distinguish a converted instrument that genuinely reproduces the original performance from one that is only an approximate substitute.
+2. What your existing StageKeys repository already provides
+I reviewed the public StageKeys repository, its issue tracker, implementation documentation, conversion status, and release checklist.
+
+The project is already a substantial native application. Its README documents Swift/C development, macOS and mobile targets, an instrument rack, MIDI processing, effects, snapshots, setlists, and selective sampler/MainStage conversion. Its existing release documentation explicitly says that complete compatibility and live-use qualification are unfinished. 
+GitHub+2
+
+Codebase assessment
+Existing capability	Recommendation	Required work
+Swift/C application foundation	Retain	Separate reusable engine from product UI
+AVAudioEngine and native sampler	Retain, harden	Reliable graph switching and sample playback
+15 sound positions	Retain	Make five visible with additional rack positions accessible
+MIDI input and MIDI Learn	Retain	Improve timing, recovery and controller mapping
+MIDI effects	Retain, refine	Sample-accurate sequencing and consistent scheduling
+Native audio effects	Retain selectively	Evaluate and improve sound quality
+Built-in EQ and compressor	Retain, refine	Standardize mappings and signal order
+Setlists and snapshots	Retain	Finish seamless transitions and portability
+EXS/MainStage conversion	Build upon	Expand coverage, reports, effect translation
+Nord import work	Continue	Finish format-specific decoding and validation
+AU hosting	Retain	Improve portability and missing-plugin behavior
+CloudKit plans	Build	Distinguish backups from complete sound synchronization
+Sunday Keys-specific interface imitation	Replace	Develop original, worship-focused UX
+
+This is a refactor-and-expand project, not a rewrite-from-scratch project.
+Most important finding: reliability is currently the bottleneck
+The repository has unresolved high-priority issues concerning intermittent AVFAudio errors during live changes, audio-engine recovery, reverb tails, real-hardware timing, imported sound behavior, and physical iPad qualification.
+
+For example, issue #123 documents intermittent audio errors when modifying sounds, effects, patches, or audio settings. issue #55 addresses preserving reverb tails when switching audio graphs. These are not optional polish issues for a live church instrument. 
+GitHub+1
+
+
+I would make production reliability the first development milestone, before expanding to new instrument formats.
+Preserve the project's historical progress
+The repository's own parity records indicate that some work is implemented but not fully verified. For example, MainStage effect translation and native sampler playback exist in limited forms, while full synthesizer conversion, complete effect-chain fidelity, and physical iPad testing remain unverified. 
+GitHub+1
+
+
+Before beginning the rebrand, create a release tag for the current StageKeys implementation, retain its Git history, and inventory its working modules and tests. The documented MIT licensing allows reuse of StageKeys-authored code subject to the license terms, but it does not grant rights to third-party sound libraries or proprietary assets. 
+GitHub
+
+
+3. What Sunday Keys gets right — and what to implement
+Sunday Keys is useful as a product-level reference, not as code to copy. Its documentation establishes the performance workflows worth supporting. 
+Sunday Sounds+3
+
+Feature	New application requirement
+Sound layering	At least 5 active layers per patch, with 15 available positions
+Keyboard splits	Independent key and velocity ranges per layer
+Sound processing	1 MIDI effect and 3 audio effects per instrument
+Instrument shaping	Dedicated compressor and EQ that do not consume audio FX slots
+Snapshots	At least 5 per patch, capturing performance states
+Smooth transitions	Configurable fader transitions and sustained effect tails
+Song setlists	Save, reorder, duplicate, share and restore
+Sound library	Search, folders, tags, favorites, categories and previews
+Tonic pad	Separate engine supporting up to 5 simultaneous sound layers
+MIDI controllers	Learnable buttons, faders, pedals and expression
+Plugin hosting	Installed AUv3 instruments and compatible macOS Audio Units
+Multiple audio outputs	Routing per layer or output group
+Offline operation	Every installed sound playable without internet
+Cloud	Sound-library backups, synchronization and controlled sharing
+
+One important product difference
+Sunday Keys documentation describes five Sounds per Patch, with one MIDI FX and three audio FX per Sound. The present StageKeys architecture already provides 15 rack positions. 
+Sunday Sounds+1
+
+
+I would keep the 15-position flexibility rather than reducing the engine to five.
+
+The interface can show five primary sound strips at once, with additional strips accessible through horizontal navigation or an expanded rack view. This preserves existing work while allowing more complex patches without crowding an iPad screen.
+
+The tonic player should have its own five-layer budget, independent of those patch positions.
+
+4. Proposed technical architecture
+I recommend a shared native application architecture that uses as much existing StageKeys code as possible.
+macOS App / iPadOS App
+
+SwiftUI performance UI · patch editor · setlists · sound library · tonic controls
+
+
+Shared Performance Core
+
+MIDI routing · patch state · snapshots · automation · tempo · graph control
+
+
+Audio Engine
+
+Sampler · native DSP · AU hosting · routing · tonic
+
+
+Import Engine
+
+MainStage · Ableton · Nord · portable packs
+
+
+
+
+Local Sound Library
+
+Versioned metadata · instruments · samples · presets · source archives
+
+
+Optional Cloud / Sound Sharing
+
+iCloud · encrypted personal packs · device synchronization · future church sharing
+
+
+Technology decisions
+Area	Recommended technology
+Native UI	SwiftUI, with platform-specific performance layouts
+Shared domain logic	Swift packages
+Existing audio host	AVAudioEngine and existing StageKeys audio components
+Custom DSP	C/C++ real-time processing behind a stable Swift interface
+Initial sampler	Existing Apple sampler integration, with a future custom engine where necessary
+MIDI	CoreMIDI and sample-timestamped scheduling
+Plugin instruments	AUv3; additional compatible Audio Units on macOS
+Metadata	SQLite-backed repository, or an equivalent versioned persistent store
+Sound assets	Immutable, content-addressed files
+Package format	Versioned ZIP container with JSON metadata
+Personal cloud	CloudKit private database and asset storage
+Diagnostics	XCTest, DSP golden tests, offline renders and hardware measurement
+
+Apple provides an audio-unit hosting framework for iOS and macOS, including third-party AUv3 instruments. That is a sound foundation for plugin hosting without trying to recreate another vendor's synthesizer from scratch. 
+Apple Developer Documentation+1
+
+Audio-engine design
+Each sound should have a consistent processing pipeline:
+MIDI input + layer range
+
+Transpose + 1 MIDI FX
+
+Instrument / Sampler / AUv3
+
+Sampler gain + envelope / filter
+
+Built-in compressor
+
+Built-in EQ
+
+Audio FX 1 → FX 2 → FX 3
+
+Pan + sound fader
+
+Output bus + master protection
+
+
+The important architectural decisions are that the compressor and EQ are always dedicated sound-shaping stages, the three audio effects are serial and user-configurable, and the tonic engine has its own separate playback graph.
+
+On patch changes, the new graph should be prepared before activation. Existing voices and reverb tails should retire safely without interrupting new notes.
+
+No sample decoding, network activity, file I/O, locks, or unbounded allocations should happen on the audio render thread.
+Why this is essential
+A studio application can sometimes tolerate a small interruption when reloading an instrument. A church performance application cannot.
+
+A keys player needs to change from a piano-and-pad verse to an organ-and-synth chorus while holding a sustain pedal, without hearing a click or losing an ambient tail.
+
+That experience should determine the architecture, not just the interface design.
+
+5. Create a universal sound package format
+This is one of the most important new features.
+
+I would introduce a versioned portable file format, provisionally called Universal Keys Package (.ukpack).
+
+It would not merely rename imported files. It would store a normalized, platform-independent description of the sound, the audio assets it requires, its effect settings, and its original source information.
+What a package contains
+Sunday Worship Piano.ukpack
+│
+├── manifest.json
+├── instruments/
+│   └── piano.instrument.json
+├── samples/
+│   ├── [sha256-audio-asset-1].wav
+│   ├── [sha256-audio-asset-2].wav
+│   └── ...
+├── patches/
+│   └── piano-and-pad.patch.json
+├── effects/
+│   └── effect-presets.json
+├── source/
+│   └── provenance.json
+└── compatibility/
+    └── report.json
+
+
+The original source document can optionally be retained in a separate local archive. It should not automatically be included when sharing a sound, particularly when it contains proprietary content.
+Canonical instrument model
+Internally, every imported sound should become a common model with these fields:
+Property	Meaning
+Identity	Stable UUID and content fingerprint
+Source	Native, MainStage, Ableton, Nord, AUv3, sample
+Instrument type	Multisampler, synthesizer, plugin or external MIDI
+Assets	Referenced samples and their verified hashes
+Key mapping	Root keys, low/high ranges and crossfades
+Velocity mapping	Velocity zones, curves and crossfades
+Playback	Tuning, loops, sample starts and voice handling
+Controllers	Sustain, CC1, aftertouch, expression, pitch bend
+Modulation	Envelopes, filters, modulators and macros
+MIDI effect	One normalized effect definition
+Audio processing	Dedicated compressor, EQ and three effect slots
+Compatibility	Supported, approximated and missing features
+Licensing	Provenance, use permissions and sharing eligibility
+
+The model should also retain separate representations for source behavior and converted behavior. This is necessary to preserve information that a converter cannot currently reproduce.
+Example compatibility report
+Imported Worship Piano
+
+Example: Ableton instrument conversion
+
+Approximate
+
+
+Multisample zones and velocity layers preserved
+
+Native EQ translated
+
+Tempo delay mapped to native effect
+
+LA-2A-style plugin replaced with Opto Compressor approximation
+
+External plugin-specific modulation unavailable
+
+
+Illustrative conversion report, not a verified imported preset.
+
+The conversion system should use defined statuses:
+Status	Meaning
+Native / verified	Supported behavior has passed the declared reference tests
+Compatible approximation	A native replacement is used, with known differences
+Captured instrument	A sampled representation, with limitations documented
+Plugin required	Playback needs the original plugin installed locally
+External MIDI	Sends performance data to another application or hardware
+Unsupported	Essential behavior is missing; no false playable substitute
+
+This is better than reporting every successfully parsed file as successfully converted.
+Cross-device behavior
+When an iPad opens a package created on a Mac, it should:
+1. Validate the manifest, schema and file hashes.
+2. Determine which instrument engines and plugins are available.
+3. Check that all required samples are present.
+4. Offer an authorized portable instrument representation when available.
+5. Report missing features before installing.
+6. Import into a temporary staging library and commit only after validation.
+If a sound has been converted into a supported native instrument, it should no longer need MainStage, Ableton, or a Nord keyboard to play.
+
+A package containing only a plugin preset or MIDI routing information cannot make the underlying plugin or hardware engine portable.
+
+6. Build four different import pathways
+Do not try to create one enormous converter that treats all source files alike.
+
+Build a shared importing framework with individual format adapters and a standardized result model.
+Import support matrix
+Source	Files	Initial implementation	Hardest limitation
+Generic audio	WAV, AIFF, CAF	Native multisample mapping	Accurate looping, velocity and pitch mapping
+MainStage	.patch, .concert, .exs, .aupreset	Existing StageKeys importer expanded	Apple-only synths, proprietary plugins and sends
+Ableton Live	.adg, .adv, .als, collected project folders	New selective parser and conversion assistant	Native Live synths, Max for Live and third-party devices
+Nord Stage 4	.ns4p, .npno, .nsmp4, supported bundles	Continue existing Nord pathway	Proprietary engine behavior and sample licensing
+Installed Audio Units	AUv3 / macOS AU	Native instrument hosting	Plugin availability and preset-state portability
+Universal package	.ukpack	Full import/export	Schema and asset-version compatibility
+
+A. MainStage importing
+The current repository already has a foundation for importing EXS instruments and selected MainStage channel-processing data. Its documentation says translated channel EQ and compressor settings can be mapped into dedicated controls, while up to three additional source effects are selected for the visible audio slots. 
+GitHub+1
+
+
+Extend that system to support instrument zones, splits, fades, patch hierarchies, controller mappings, effect chains, Smart Controls, and musical transposition.
+
+For unsupported native synthesizers, provide a Mac-side capture assistant that works with an authorized MainStage installation, where permitted by the source licenses. It should sample selected notes and velocities, capture the necessary articulations, and generate a portable instrument.
+
+Preserve editability wherever native synthesis can be reproduced. Use sampling as an explicit fallback, not an invisible replacement.
+B. Ableton Live importing
+Ableton identifies .adg as a rack preset, .adv as an individual device preset, .als as a Live Set, and .alp as a Live Pack. Ableton also documents that ordinary saved Sets may reference samples externally and recommends Collect All and Save before transfer. 
+Ableton+1
+
+
+Build two related workflows.
+
+Direct file conversion: Inspect supported Ableton preset and set structures, reconstruct Sampler/Simpler zones where possible, translate supported device settings, and identify missing assets.
+
+Guided Ableton export: For instruments requiring Live's native synthesis or devices, help users prepare an authorized sample-based export on a Mac with Ableton installed. Preserve a separate description of any effects or live controls that can be recreated natively.
+
+An Ableton Pack is not automatically a portable library for this application. Unsupported pack formats should be handled explicitly, and Live-specific instruments should not be treated as interchangeable with standalone audio samples.
+C. Nord importing
+The existing StageKeys work makes this especially interesting.
+
+The repository already tracks .npno piano import and qualification, .nsmp4 sample decoding, and .ns4p program translation. In particular, issue #246 and issue #247 concern Stage 4 artist-bank samples and complete program behavior. The repository also reports preliminary offline results for selected .npno files, while leaving real performance qualification open. 
+GitHub+2
+
+
+Continue that work rather than building an unrelated Nord importer.
+
+A complete Nord program may rely on multiple instrument sections, sample references, organ modeling, synthesis, pedal mappings, splits, morphs and effects. Nord's own Stage 4 specification confirms how much functionality exists beyond a sample file. 
+Nord
+
+
+The goal is to convert each supported element into a native instrument or explicitly report why conversion is incomplete.
+
+A useful additional research project: OpenNord is an independent open-source Nord companion that documents reading programs and samples. Its AGPL licensing requires a careful compatibility review before incorporating code into an MIT-licensed application. It is valuable as an interoperability reference, not something to copy indiscriminately. 
+OpenNord docs
+
+D. Audio Unit instruments
+Support AUv3 instruments on iPad, and AUv3 plus supported Audio Units on Mac. Store plugin identity, version information, state, parameter mappings and a compatible fallback reference where available.
+
+A plugin does not become portable simply because its preset is saved in .ukpack. A receiving device must have a compatible plugin installed, unless a separately prepared native or permitted sampled representation exists.
+
+This is also how Sunday Keys handles third-party instruments: its documentation identifies AUv3 support on iPad and both AUv3 and other Audio Units on Mac. 
+Sunday Sounds
+
+
+7. High-quality audio and MIDI effects
+This is where the app needs to feel like a professional instrument rather than an elaborate MIDI controller.
+
+Sunday Keys' effects documentation describes four MIDI effect types and an audio effects collection including Bitcrusher, Chorus, Delay, Flanger, Gain, Overdrive, Pitch Shifter, Pure Verb, Rotor, Shimmer, Space Verb, and Tremolo. Its later releases also document new processing such as Tone and improved shimmer and rotor effects. 
+Sunday Sounds+2
+
+Required instrument processing
+An example piano sound
+Grand Piano
+
+Sampler
+
+
+MIDI FX
+Octave Up
+
+Compressor
+Built-in · Opto
+
+EQ
+Built-in · 8-band
+
+
+01
+
+Chorus
+
+Audio FX
+
+02
+
+Stereo Delay
+
+Audio FX
+
+03
+
+Hall Reverb
+
+Audio FX
+
+
+The dedicated compressor and EQ never consume the three general audio effect slots.
+
+Built-in compressor
+The compressor should not be a single generic algorithm with different labels. I recommend providing multiple modes within the dedicated compressor module:
+Model	Purpose
+Clean / Digital	Transparent dynamics control
+Opto / Leveler	LA-2A-inspired smoothing for piano, strings, pads
+VCA	Fast, controlled dynamics for rhythmic instruments
+FET	Aggressive compression for leads and organs
+Bus / Glue	Gentle compression for combined sounds
+
+Expose threshold or peak reduction, ratio where applicable, attack, release, knee, makeup gain, input/output meters, and gain-reduction metering. Advanced models can have program-dependent envelopes and automatic release.
+
+For example, if an imported Ableton piano uses an LA-2A-style plugin, its converter should recognize that plugin when supported, estimate an appropriate native Opto configuration, and clearly label the conversion as an approximation until tested.
+
+A matching compressor model is not the same as the original plugin. The source effect's envelope behavior, saturation, detector response, and gain staging can all change the resulting sound.
+
+I would add an optional calibration workflow that plays a controlled reference through the source and converted processors, measures attack/release and dynamics differences, and offers adjusted native settings.
+Built-in equalizer
+Use the existing eight-band EQ work as a foundation.
+
+It should support high-pass and low-pass filters, shelving filters, parametric bell bands, adjustable Q, frequency and gain, and optional spectrum analysis.
+
+The effects should be independent of instrument type, so a hosted AUv3 piano receives the same native EQ and compressor processing as a sampled Nord-derived piano.
+Three audio effects per instrument
+Implement the complete core catalog in phases.
+Audio effect	Important capabilities	Priority
+Gain / Tone	Trim, warmth, tone shaping	P0
+Chorus	Stereo width, depth, rate, feedback	P0
+Delay	Tempo sync, dotted notes, ping-pong, filtering	P0
+Space Reverb	Room, plate, hall, predelay, filtering	P0
+Shimmer	Musical pitch shifting and smooth reverb tails	P0
+Tremolo	Free-running or tempo-synced modulation	P0
+Overdrive	Saturation, filters, optional oversampling	P1
+Pitch Shifter	Semitone shift, blend, transient handling	P1
+Flanger	Stereo modulation and feedback	P1
+Bitcrusher	Bit-depth reduction and downsampling	P1
+Rotor	Slow/fast ramp, cabinet, drive, stereo motion	P1
+Pure / Algorithmic Reverb	Additional high-quality reverb algorithms	P1
+Phaser / Ensemble	Additional organ and synth modulation	P2
+
+All processors should have smoothing for parameter changes, bypass without clicks, preset saving, appropriate wet/dry behavior, and measurable CPU budgets.
+
+For premium sound quality, focus engineering effort on the reverbs, chorus, stereo delay, piano compression, and rotor first. Those make a disproportionate difference in contemporary worship keyboard sounds.
+Handling source patches with more than three audio effects
+This is a non-negotiable converter design problem.
+
+Suppose an Ableton rack contains six effects. The new app should not silently discard three or secretly add extra effect slots.
+
+Instead, the converter should offer one of three approaches: select the three most important effects with the others explicitly omitted; render compatible upstream processing into the sample when authorized and musically appropriate; or mark the source as requiring the original plugin/host.
+
+Any conversion that changes processor order must disclose the change. Dedicated EQ and compression modules do not automatically preserve the source chain if those processors originally occurred elsewhere in the signal path.
+One MIDI effect per instrument
+The four initial MIDI effects should be Arpeggiator, Easy Chord, Octave Up, and Sequencer.
+
+The Sunday Keys documentation specifies a 16-step arpeggiator with adjustable velocities, Easy Chord mappings with up to eight output notes and 99 chord entries, and a sequencer with up to 99 note-triggered sequences. These are useful minimum compatibility targets. 
+Sunday Sounds
+
+
+Build their scheduler around audio or host timestamps rather than ordinary UI timers, so arpeggios remain accurate during screen interactions and high CPU usage.
+
+8. Five-layer tonic pad engine
+This should be a dedicated instrument subsystem, not simply a regular patch with a sustain note held down.
+
+The new engine must support five simultaneously active tonic layers, each using sounds imported into the user's library.
+
+The current StageKeys tonic work already includes a selected instrument, power state, volume, brightness, shimmer, and patch recall. Issue #16 tracks its remaining performance behavior. The new five-layer requirement extends that foundation. 
+GitHub
+
+Proposed tonic player
+Tonic Pad
+Illustrative interactive control layout
+
+ Engaged
+Song keyC
+C♯
+D
+E♭
+E
+F
+F♯
+G
+A♭
+A
+B♭
+B
+
+
+
+MajorMinor
+
+[x] 
+Ambient Warm Pad
+
+Root / Fifth
+
+1
+
+[x] 
+Soft Strings
+
+Chord tones
+
+2
+
+[x] 
+Air Texture
+
+Upper octave
+
+3
+
+[x] 
+Wide Synth
+
+Harmonic shimmer
+
+4
+
+[ ] 
+Soft Organ
+
+Optional fifth layer
+
+5
+
+
+
+Brightness
+
+
+Shimmer
+
+
+
+D Major
+
+4/5 layers selected
+
+Illustrative tonic state engaged. No audio is generated by this mockup.
+
+
+Tonic requirements
+Each tonic layer should have its own instrument selection, volume, pan, octave, tuning, filter brightness and enable state. The engine should generate sustained, musically appropriate voicings for the selected key and scale rather than simply triggering the same note across all five sounds.
+
+It should support major and natural minor tonalities initially, with suspended and modal approaches as later options. Layers should be assigned harmonic roles such as root, fifth, chord texture, octave shimmer or noise texture.
+
+Key changes must crossfade smoothly between old and new notes. Reverb tails and held tonic voices must not disappear merely because the performance patch changes.
+
+Add configurable fade-in/fade-out duration, independent tonic volume, MIDI-learnable key selection, brightness, shimmer, stereo positioning and a patch-lock feature.
+
+Sunday Keys' published tonic documentation includes independent engage/bypass, brightness, shimmer, preset selection, fade settings, pan and per-patch lock/recall. Its 2025 tonic update also introduced a rebuilt tonic experience. These form a good functional reference, while the five-sound arrangement is your own expanded requirement. 
+Sunday Sounds+1
+
+
+Acceptance test: Hold a four-note chord on the regular keyboard while five tonic layers are active. Change the tonic key, recall a snapshot, change the performance patch, and switch an effect. No tonic voice should unexpectedly stop, and no stuck note or audio discontinuity should occur.
+
+9. Performance interface and worship-specific workflows
+The new UI should have three primary modes: Perform, Edit, and Library.
+
+Perform mode must be designed around what a keys player needs during an actual service, especially when working from an iPad mounted above a keyboard.
+Perform mode
+Keep the controls large, uncluttered, and touch-friendly.
+
+The main performance surface should show the current song and patch, five immediately accessible sound strips, the active snapshot, a clear tonic player, a transpose control, current tempo, master output meters, and meaningful MIDI/audio connection indicators.
+
+The 15-position rack can remain accessible through additional rack pages. Key-split visualization should indicate the sounding range of every active layer.
+
+Patch and snapshot changes should require only one deliberate action, with optional confirmation for destructive editing but not for normal performance commands.
+Edit mode
+Provide access to sample maps, velocity zones, envelopes, mod-wheel filters, dedicated EQ/compression, MIDI effect programming, audio effects and source compatibility information.
+
+Edits should preview immediately without destroying the saved patch. Include Confirm, Cancel/Discard, and Undo behavior.
+Library mode
+Users should be able to organize individual sounds, complete patches, setlists, tonic presets and effect presets independently.
+
+Provide source-format filters, categories, searchable tags, favorites, ratings, recently used sounds, audio previews and compatibility badges.
+Add a Live Macro per instrument
+One particularly worthwhile newer Sunday Keys feature is its Live Control, documented for version 2.6.0 and later. It allows a control to drive one or several mapped parameters, including certain plugin parameters, with independent ranges and inversion; snapshots can recall its position. 
+Sunday Sounds
+
+
+Develop an equivalent independently designed Live Macro system.
+
+For example, one hardware knob named Build could simultaneously increase pad brightness, raise chorus depth, increase reverb wet level, and gradually bring a synth layer forward.
+
+Its mappings should be stored with the sound and remain portable wherever the underlying processors are compatible.
+A realistic Sunday workflow
+A typical setlist might contain:
+Song section	Piano	Pad	Organ	Synth	Tonic
+Intro	Soft	Medium	Off	Off	On
+Verse	Medium	Low	Off	Off	On
+Chorus	Full	High	Off	Medium	Optional
+Bridge	Medium	High	Medium	High	On
+Ending	Soft	High	Off	Off	On
+
+Snapshots should perform these transitions with configurable fades, effect bypass changes, mod-wheel positions and live macro movements.
+
+Add snapshot-specific notes so a player can store cues such as "left-hand octave," "bring in synth on repeat," or "hold tonic through prayer."
+
+Support transpose in both the played key and sounding key, MIDI pedal polarity detection, sustain blocking per layer, flexible audio routing and emergency Panic without destroying the saved session.
+
+10. Cloud sound library and cross-device synchronization
+I recommend a local-first library with optional iCloud synchronization.
+
+Do not make the cloud essential to playback.
+Recommended architecture
+Local library
+
+Authoritative performance-ready copy containing installed sounds, samples, patches and setlists.
+
+
+Private iCloud library
+
+Optional manifests, portable packs, backups and synchronization between the user's devices.
+
+
+Church/team sharing
+
+Opt-in shared patches and approved sound assets with explicit ownership controls.
+
+
+Public community catalog
+
+Preset recipes, metadata and only sound assets with verified redistribution permission.
+
+
+
+iCloud versus GitHub
+Requirement	iCloud / CloudKit	GitHub
+Personal synchronization	Excellent fit	Awkward
+Automatic backups	Good fit	Possible but unnatural
+Multi-GB sample libraries	Possible with quotas and transfer design	Poor choice for ordinary repositories
+Sharing preset definitions	Good	Excellent
+Public open-source development	Not applicable	Excellent
+Church-team accounts	Requires sharing design	Possible, but not ideal
+Private music licensing	Can stay in private user storage	Avoid public repositories
+
+CloudKit's private database is associated with a user's iCloud account, while shared and public databases have different collaboration and access semantics. 
+Apple Developer Documentation+2
+
+
+For the initial release, use CloudKit for the private library and user-authorized assets. Keep GitHub for the source code, issues, releases, and optionally open preset definitions that contain no restricted audio.
+
+For large sound libraries, use content hashes to avoid duplicate uploads, background transfer queues, on-demand downloading, local storage management and interrupted-transfer recovery.
+
+A future church-team cloud service could use S3-compatible object storage and an account/permissions backend if CloudKit sharing becomes too restrictive.
+Make synchronization different from backup
+Synchronization means a change to a patch on one device can be reflected on another.
+
+Backup means a stable, recoverable version is retained even if the original is accidentally changed or deleted.
+
+Both are needed, and they should not be conflated.
+
+Implement conflict detection for concurrent edits, named restore points, portable archive exports, schema migration and a transactional restore that never destroys an existing good library before validation.
+
+The StageKeys repository already has a CloudKit-focused issue, #121, with many of these concerns documented. Extend that work rather than implementing a second independent cloud system. 
+GitHub
+
+Sound rights and the central database
+This is the most important constraint for a sound-sharing service.
+
+A person may legitimately obtain a Nord, MainStage or Ableton sound without having permission to redistribute its raw samples or a newly created sample library derived from it.
+
+Therefore:
+Content	Default cloud policy
+User-created patch settings	Shareable with user consent
+User-recorded audio	Eligible for sharing if rights are confirmed
+Openly licensed samples	Share according to their specific license
+Commercial plugin samples	Private/local unless terms permit transfer
+Nord factory samples	Not publicly mirrored without permission
+MainStage/Ableton factory content	Not publicly mirrored without permission
+AUv3 plugin binaries	Never bundled as substitutes for installation
+
+A public catalog can still share the patch recipe, required sound identities, mapping instructions and links to official sources without hosting proprietary sample audio.
+
+Do not assume personal use, conversion, and redistribution are covered by the same permission. This also applies to automatically sampled instruments and any future sound marketplace.
+
+11. Implementation roadmap
+I would organize development into the following milestones, with clear dependencies and release gates rather than trying to complete every feature simultaneously.
+
+Phase 0 — Preserve and restructure the project
+
+P0 · Foundation
+
+Tag the current working code, create the new product branch or repository with full history, preserve third-party licenses, inventory modules, and define package and model contracts. Add migration tests for existing StageKeys libraries and setlists.
+
+Exit gate: Current supported functionality builds, existing data migrates without loss, and no proprietary audio assets enter the distributable.
+
+
+
+
+Phase 1 — Harden the performance engine
+
+P0 · Release blocker
+
+Resolve audio graph failures, tail preservation, startup recovery, MIDI timing, held notes, resource ownership and transactional patch changes. Keep existing DSP and sampler code where validated.
+
+Exit gate: Repeatable performance stress tests and failure injection show safe recovery, no stuck notes and no unbounded resource growth.
+
+
+
+
+Phase 2 — Universal library and package format
+
+P0 · Core infrastructure
+
+Implement the canonical instrument schema, immutable sample assets, source provenance, package import/export, compatibility reporting, dependency resolution, duplicate detection and migration.
+
+Exit gate: A self-contained sample instrument moves from one clean Mac installation to another without broken references or changed audio assets.
+
+
+
+
+Phase 3 — Finish effects and instrument controls
+
+P0 · Essential performance features
+
+Standardize the one-MIDI-effect, dedicated-compressor, dedicated-EQ, three-audio-effect design. Add processor presets, automation, wet/dry smoothing and gain matching.
+
+Exit gate: The effects chain and saved state operate consistently across native samplers and installed AU instruments.
+
+
+
+
+Phase 4 — Five-layer tonic and worship workflow
+
+P0 · Differentiating user experience
+
+Add five independent tonic sources, harmonic generation, key changes, patch lock, snapshots, live macros, redesigned Perform/Edit/Library layouts and local setlist sharing.
+
+Exit gate: A player can prepare and perform a complete multi-song setlist, with five tonic sounds, entirely offline.
+
+
+
+
+Phase 5 — Expand MainStage and add Ableton imports
+
+P1 · Interoperability
+
+Complete supported MainStage sampler conversions, build Ableton format adapters, implement source-effect mapping and add a user-authorized capture assistant for otherwise unsupported sounds.
+
+Exit gate: A published compatibility matrix identifies tested source formats, playable results and all meaningful omissions.
+
+
+
+
+Phase 6 — Nord sound and program conversion
+
+P1 · Specialized compatibility
+
+Extend the existing .npno, .nsmp4 and .ns4p support. Implement supported sample playback, dependency resolution, controller mappings, program-layer translation and selected effects, while explicitly rejecting missing essential engine behavior.
+
+Exit gate: Declared-supported converted Nord sounds play locally, pass documented sound/behavior tests, and can be transferred through permitted portable packs.
+
+
+
+
+Phase 7 — Private cloud and church sharing
+
+P1 · Cross-device experience
+
+Implement opt-in iCloud backups, sound asset synchronization, clean-device restore and controlled sharing. Add public catalog functionality later, after its provenance and moderation model is established.
+
+Exit gate: A permitted portable library synchronizes or restores on a second device without silent loss of sound dependencies.
+
+
+
+
+Phase 8 — Physical iPad qualification and release
+
+P0 for iPad release · Parallel testing from Phase 1 onward
+
+Test the actual iPad implementation, installed AUv3 instruments, background audio, interruptions, memory limits, file importing, MIDI hardware and performance layouts. Complete signing, TestFlight and release procedures.
+
+Exit gate: The declared supported iPad models pass the same musical and reliability tests required of supported Macs.
+
+
+
+I would not wait until Phase 8 to obtain an iPad and test the engine. Device-specific testing should begin during Phase 1 and continue throughout development.
+
+The existing StageKeys issue tracker places physical iPad qualification in a deferred milestone. Because iPadOS is now a primary product goal, that work must become an active release dependency once testing hardware is available. 
+GitHub
+
+Initial release versus later releases
+The first release should prioritize a trustworthy live instrument that accepts ordinary samples and supported MainStage instruments, has the required effects and five-layer tonic system, and can export/import portable sounds locally.
+
+Full Ableton conversion, broader Nord compatibility, and advanced cloud sharing should be introduced as individually tested capabilities. A first public release does not need to promise universal compatibility with every vendor format.
+
+12. Existing GitHub issues to carry forward
+These are the existing issues I would explicitly reference in the new project's epics.
+Existing issue	Recommended role
+#123 — AVFAudio error recovery	P0 engine stability
+#110 — Engine startup recovery	P0 engine stability
+#4 — Performance soak	P0 release qualification
+#55 — Reverb tails	P0 audio transitions
+#16 — Sound slots, snapshots and tonic	P0 performance behavior
+#112 — Imported sound shaping	P0 instrument editor
+#25 — Gain matching	P1 effect fidelity
+#114 — Portable setlists	P0 package portability
+#121 — CloudKit backups	P1 cloud library
+#215 — Nord piano qualification	P1 Nord playback
+#246 — NSMP4 decoding	P1 Nord samples
+#247 — Nord program translation	P1 Nord programs
+#238 — iPad AUv3 qualification	P0 iPad release gate
+
+The existing issues should retain their historical implementation evidence. A closed pull request or passing unit-test suite should never be interpreted as proof that the entire feature is ready for live worship.
+New epics to create
+I would create the following top-level GitHub epics in the new project:
+Epic	Title	Definition of done
+UKEY-001	Independent product architecture and migration	Shared engine, new app identity, migration tests
+UKEY-002	Portable instrument schema and package format	Versioned round-trip import/export and integrity tests
+UKEY-003	Native effects and source effect translator	Complete essential FX catalog, mapping reports and tests
+UKEY-004	Five-layer tonic engine	Five simultaneous sources, harmonic control, seamless changes
+UKEY-005	Ableton Live adapter and export assistant	Verified subset of Live racks and collected assets
+UKEY-006	MainStage native conversion expansion	Verified source samples, processing and compatibility reports
+UKEY-007	Nord Stage sample/program compatibility	Supported files and programs playable with declared limitations
+UKEY-008	Unified cloud sound library	Private synchronization, recovery and permissions
+UKEY-009	Native macOS/iPadOS live UI	Practical physical-device performance workflows
+UKEY-010	Public-release verification	Supported hardware matrix, eight-hour stress testing, signing and release
+
+Each epic should be divided into small pull requests. One PR should implement one measurable feature or vertical slice, not combine a new file decoder, audio engine overhaul and cloud system in a single change.
+
+13. Testing and release criteria
+I would establish measurable performance targets before accepting additional import formats.
+Test	Proposed acceptance target
+MIDI responsiveness	Measure real wired note-to-audio latency; target approximately 10–15 ms or better on qualified rigs
+Audio buffers	Qualify 128 and 256 frames at 48 kHz; other configurations as supported
+Audio safety	No non-finite samples, stuck notes or uncontrolled feedback
+Engine stability	Eight-hour automated performance soak
+Patch switching	No crash, unexpected silence or audible graph click
+Effect switching	Smoothed changes; tails retained according to declared behavior
+Memory use	Bounded and documented per supported device
+Import safety	Invalid, corrupt or interrupted imports leave existing library intact
+Offline operation	No network or account required for installed playable content
+Cross-device portability	Clean-install round trip with verified sample hashes
+AUv3 compatibility	Tested list of actual installed instruments on physical devices
+Sound conversion	Per-format evidence and audible review against permitted references
+Privacy	No private sound assets or file paths leaked into diagnostics or CI
+
+Latency and resource figures above are proposed engineering targets, not measurements of the current StageKeys build. Actual hardware, drivers, audio interfaces and instrument complexity determine what can be guaranteed.
+
+For instrument quality, use controlled audio tests, level-matched listening, spectral analysis, transient comparison, envelope measurements and reference renders. Treat a successful file parse or nonzero audio render as only an early test, not evidence of faithful conversion.
+
+For hardware, initially define a supported Apple Silicon Mac class and a modern iPad class with enough available memory for realistic multisample instruments. Add older hardware only after collecting device-specific evidence.
+
+14. Suggested first development assignment
+I would give the first coding agent a tightly scoped architecture task, not the entire product roadmap at once.
+Development Mission: Establish the Universal Worship Keys Foundation
+Repository: WorshipWarehouse/StageKeys
+Priority: P0
+Goal: Evolve StageKeys into the foundation for an independent, cross-platform worship keyboard application without losing its existing functionality or historical development work.
+Scope
+1. Audit the current Swift/C architecture, audio engine, importers, sound model, setlists, snapshots, tonic implementation, tests, licensing and persistence format.
+2. Create a proposed modular architecture separating the performance engine, instrument model, DSP, import adapters, persistence, cloud interfaces and platform-specific UI.
+3. Define a versioned canonical instrument model and portable package specification, using .ukpack as a provisional extension.
+4. Design an instrument pipeline containing one MIDI effect, a dedicated compressor, a dedicated EQ and three audio effect slots.
+5. Define how imported MainStage, Ableton, Nord and AUv3 instruments will be represented, including unsupported features and source provenance.
+6. Define a five-layer tonic engine that is independent of normal patch layers.
+7. Write migration requirements preserving existing StageKeys user libraries, imported samples, patches, snapshots and setlists.
+8. Identify existing code that can be retained, code that should be refactored, and new modules required.
+Constraints
+- Do not rewrite working engine components solely for architectural elegance.
+- Do not introduce proprietary samples, plugin binaries, copyrighted artwork or vendor sounds into source control or distribution artifacts.
+- Do not claim perfect sonic or format compatibility without tests.
+- Do not perform file decoding, disk I/O or network operations on the real-time audio thread.
+- Preserve MIT and third-party license notices.
+- Maintain current build and test compatibility.
+- Keep the application playable without a network connection.
+- Use small, reviewable pull requests with independent acceptance criteria.
+Deliverables
+Produce a technical architecture document, canonical schema proposal, module ownership map, migration plan, dependency-aware implementation issue list, and initial tests for the new data model.
+
+Do not merge, rename or remove existing functionality until the architecture and migration approach have been reviewed.
+
+Definition of done: The new foundation is documented, its package/data model can be tested independently, existing functionality remains intact, and subsequent development can be divided into bounded GitHub issues.
+
+
+
+
+15. The most important decisions
+Keep the existing application core. Reuse the performance, MIDI, sampler, effects and setlist work rather than restarting.
+
+
+Make portable native instruments the primary abstraction. MainStage, Ableton, Nord and AUv3 become import or hosting sources, not competing internal data models.
+
+
+Make sonic compatibility measurable. Translating a compressor or reverb means matching its practical behavior where possible, not assigning an identical-looking label.
+
+
+Give the tonic player five dedicated layers. This should be a signature feature, not a workaround using ordinary patch strips.
+
+
+Make cloud optional, private by default, and separate from performance. Offline playback must remain fully functional.
+
+
+Qualify macOS and iPadOS independently. Simulator builds and offline rendered samples are not substitutes for physical stage testing.
+
+
+
+Final product direction
+The opportunity is not simply to make a less expensive Sunday Keys alternative. It is to build a portable worship instrument platform that gives church keyboard players long-term ownership of their performances, patches, sound organization and compatible sample-based instruments, without forcing them to rebuild their entire setup whenever they move from a Mac to an iPad.
+
+That is a meaningful difference from a straightforward Sunday Keys reimplementation.
+
+I would make reliable live performance + universal sound portability + a five-layer tonic engine the three central pillars of the new product, with the rest of the roadmap serving those goals.
+
+Research limitation: This assessment is based on the public repository, issue discussions, published implementation documentation, and vendor manuals available during this review. I did not compile, run, or independently audition the current StageKeys source, so documented functionality and open verification work are distinguished from independently confirmed behavior.

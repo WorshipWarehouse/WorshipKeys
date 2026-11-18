@@ -1,3 +1,20 @@
+# Universal Worship Keys
+
+An independent worship keyboard platform evolving from StageKeys, with reliable live performance, portable instruments and a proposed five-layer tonic engine as its central goals. Universal Worship Keys is a working product name.
+
+This repository preserves the StageKeys source history and licenses. The application still builds and identifies itself as StageKeys; the new architecture and migration are proposals for review. No complete universal conversion, five-layer tonic implementation or hardware qualification is claimed.
+
+- [Original development blueprint (user-supplied planning context)](Docs/DEVELOPMENT-BLUEPRINT.txt)
+- [Foundation architecture, ownership, migration and implementation backlog](Docs/UNIVERSAL-KEYS-FOUNDATION.md)
+- [Provisional portable package specification](Docs/UNIVERSAL-KEYS-PACKAGE.md)
+- [Independent Swift model prototype and tests](Proposals/UniversalKeys/README.md)
+
+The original StageKeys project and issue history remain at [WorshipWarehouse/StageKeys](https://github.com/WorshipWarehouse/StageKeys). Existing relative issue references in historical commits and documents refer to that project unless explicitly stated otherwise. Issues, pull requests, releases, secrets and repository settings are not copied by preserving Git history.
+
+The app ships without sounds. Playback must remain offline-capable, and imported content requires appropriate user authorization. MIT and scoped third-party notices retain their existing terms.
+
+---
+
 # StageKeys
 
 StageKeys is an independent native music-performance app for macOS and iPhone/iPad, built primarily with Swift and C. It combines a live instrument rack, MIDI processing, audio effects, snapshots and setlists, and selective import/conversion of user-authorized sampler and MainStage content.
