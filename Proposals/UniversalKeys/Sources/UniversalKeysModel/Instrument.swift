@@ -15,6 +15,8 @@ enum ModelError: Error, Equatable {
     case unsupportedVersion
     case invalid
     case unknownField(String)
+    case cancelled
+    case quotaExceeded(String)
 }
 
 enum SourceKind: String, Codable {
@@ -46,7 +48,7 @@ enum Playability: String, Codable, Equatable {
 /// Minimal SHA-256 over bytes, returning lowercase hex. Included so the
 /// Foundation-only model can verify exact source/asset bytes and compute a
 /// canonical-content fingerprint on every platform (macOS/iPadOS/Linux CI).
-private struct SHA256 {
+struct SHA256 {
     private static let k: [UInt32] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -103,7 +105,7 @@ func requireHex64(_ s: String) -> Bool {
     s.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
 }
 
-private func strictKeys(_ keys: [String], allowed: Set<String>, context: String) throws {
+func strictKeys(_ keys: [String], allowed: Set<String>, context: String) throws {
     for key in keys where !allowed.contains(key) {
         throw ModelError.unknownField("\(context).\(key)")
     }
