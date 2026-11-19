@@ -418,7 +418,7 @@ final class ExternalInstrumentRack {
         #endif
     }
     /// Copy user-picked files while the document picker security scope is available.
-    func importSound(_ url: URL) throws -> ExternalSound {
+    func importSound(_ url: URL, admission: LibraryAssetStaging? = nil, prepared: LibraryAssetStaging.Prepared? = nil) throws -> ExternalSound {
         precondition(Thread.isMainThread)
         let ext = url.pathExtension.lowercased()
         if ext == "aupreset" { return try importPreset(url, sampleRoot: url.deletingLastPathComponent()) }
@@ -431,19 +431,26 @@ final class ExternalInstrumentRack {
         }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let filename = UUID().uuidString + "." + ext
-        let destination = libraryURL.appendingPathComponent(filename)
-        try FileManager.default.copyItem(at: url, to: destination)
-        do {
-            let sampler = AVAudioUnitSampler()
-            if kind == .soundBank {
-                try sampler.loadSoundBankInstrument(at: destination, program: 0, bankMSB: 121, bankLSB: 0)
-            } else { try loadSample(sampler, url: destination) }
-        } catch {
-            try? FileManager.default.removeItem(at: destination)
-            throw error
-        }
-        return ExternalSound(kind: kind, name: url.deletingPathExtension().lastPathComponent, fileName: filename)
+        let transaction: LibraryAssetStaging
+        if let admission { transaction = admission }
+        else { transaction = try LibraryAssetStaging(root: libraryURL) }
+        let candidate: LibraryAssetStaging.Prepared
+        if let prepared { candidate = prepared }
+        else { candidate = try LibraryAssetStaging.prepare(url, in: transaction.directory, cancellation: transaction.cancellation) }
+        guard candidate.fileExtension == ext else { throw ExternalInstrumentError.unsupportedFormat }
+        let destination = try transaction.publish(candidate) { _ in _ = try validateStagedSound(candidate) }
+        if admission == nil { try transaction.commit() }
+        return ExternalSound(kind: kind, name: url.deletingPathExtension().lastPathComponent, fileName: destination.lastPathComponent)
+    }
+    /// Apple sampler checks stay on main; copying, decoding and final byte
+    /// verification in a bulk import can run on workers around this boundary.
+    func validateStagedSound(_ candidate: LibraryAssetStaging.Prepared) throws -> ExternalSound.Kind {
+        precondition(Thread.isMainThread)
+        let kind: ExternalSound.Kind = ["sf2", "dls"].contains(candidate.fileExtension) ? .soundBank : .sample
+        let sampler = AVAudioUnitSampler()
+        if kind == .soundBank { try sampler.loadSoundBankInstrument(at: candidate.file, program: 0, bankMSB: 121, bankLSB: 0) }
+        else { try loadSample(sampler, url: candidate.file) }
+        return kind
     }
     /// Convert a user-selected EXS24 instrument through Apple's documented
     /// sampler loader, then relocate only samples within the selected root.

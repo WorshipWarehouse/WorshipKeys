@@ -35,6 +35,7 @@ sources=(
     "$repo/Sources/AudioDiagnosticRecorder.swift"
     "$repo/Sources/SamplerInterchange.swift"
     "$repo/Sources/AssetDigest.swift"
+    "$repo/Sources/LibraryAssetStaging.swift"
     "$repo/Sources/NordPiano.swift"
     "$repo/Sources/NordNative.swift"
     "$repo/Sources/NordBundle.swift"

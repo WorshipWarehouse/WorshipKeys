@@ -786,7 +786,12 @@ final class PerformanceStore: ObservableObject {
     }
     @Published var libraryImportBusy=false
     private var libraryImportCancelRequested=false
-    func cancelLibraryImport(){libraryImportCancelRequested=true;nordImportCancellation?.cancel()}
+    #if DEBUG
+    var debugAssetImportFault: ((LibraryAssetStaging.Boundary) throws -> Void)?
+    var debugAssetCopyFault: ((Int64) throws -> Void)?
+    #endif
+    private var assetImportCancellation: LibraryAssetStaging.Cancellation?
+    func cancelLibraryImport(){libraryImportCancelRequested=true;nordImportCancellation?.cancel();assetImportCancellation?.cancel()}
     @Published var nordImportPreview:NordNative.Preview?
     @Published var nordBundlePreview:NordBundle.Preview?
     private var nordBundleURL:URL?
@@ -2225,7 +2230,7 @@ final class PerformanceStore: ObservableObject {
             }catch{libraryImportProgress="Nord import not committed: "+error.localizedDescription}
         }
     }
-    private func prepareLibrarySound(_ url:URL,sampleRoot:URL?)throws->(ExternalSound,[String]?,Layer?) {
+    private func prepareLibrarySound(_ url:URL,sampleRoot:URL?,admission:LibraryAssetStaging?=nil,prepared:LibraryAssetStaging.Prepared?=nil)throws->(ExternalSound,[String]?,Layer?) {
         guard let rack=audio.externalRack else{throw ExternalInstrumentError.missingFile}
         guard !["adg","adv","alp"].contains(url.pathExtension.lowercased()) else{throw MainStagePatch.Failure.invalid("Import the original MainStage patch or EXS instrument instead.")}
         if let root=sampleRoot {
@@ -2233,10 +2238,17 @@ final class PerformanceStore: ObservableObject {
             if let program=sound.nativeSampler {var layer=Layer(name:sound.name,instrument:-1,gain:1);layer.external=sound;layer.importedRack=program.rack;return (sound,program.notes,layer)}
             return (sound,nil,nil)
         }
-        return (try rack.importSound(url),nil,nil)
+        return (try rack.importSound(url,admission:admission,prepared:prepared),nil,nil)
     }
     private func installLibrarySound(_ url:URL,sampleRoot:URL?,id:String?=nil)throws->ExternalSound {
-        let (sound,notes,layer)=try prepareLibrarySound(url,sampleRoot:sampleRoot)
+        let admission:LibraryAssetStaging?
+        if sampleRoot==nil,LibraryBulkImport.selfContainedExtensions.contains(url.pathExtension.lowercased()),let rack=audio.externalRack {
+            admission=try LibraryAssetStaging(root:rack.libraryURL)
+        } else {admission=nil}
+        #if DEBUG
+        admission?.debugFault=debugAssetImportFault
+        #endif
+        let (sound,notes,layer)=try prepareLibrarySound(url,sampleRoot:sampleRoot,admission:admission)
         let library=SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json"))
         var entry=LibrarySound(id:id ?? UUID().uuidString,name:sound.name,collection:"My Sounds",sound:sound,layer:layer,conversionNotes:notes)
         if ["exs","aupreset"].contains(url.pathExtension.lowercased()) {
@@ -2246,7 +2258,9 @@ final class PerformanceStore: ObservableObject {
         if let name=sound.fileName,let rack=audio.externalRack {
             entry.managedFileSHA256=try AssetDigest.sha256(rack.libraryURL.appendingPathComponent(name))
         }
-        try library.append(entry);librarySounds=try library.read();refreshLibraryContent()
+        if let admission {try admission.commit {try library.append(entry)}}
+        else {try library.append(entry)}
+        librarySounds=try library.read();refreshLibraryContent()
         return librarySounds.last(where:{$0.sound?.fileName==sound.fileName})?.sound ?? sound
     }
     /// One directory-backed check per saved sound, not per keystroke.
@@ -2405,57 +2419,82 @@ final class PerformanceStore: ObservableObject {
         guard !sources.isEmpty else{message="Choose at least one sound file.";return}
         guard sampleRoot==nil,sources.count<=512,sources.allSatisfy({!LibraryBulkImport.needsSampleFolder($0)}) else{message="Choose up to 512 self-contained audio or sound-bank files. Sampler instruments require their separate sample-folder flow.";return}
         libraryImportCancelRequested=false;libraryImportBusy=true
+        let cancellation=LibraryAssetStaging.Cancellation();assetImportCancellation=cancellation
         Task { @MainActor in
-            var owned=Set<URL>(),committed=false
-            defer{if !committed {for file in owned {try? FileManager.default.removeItem(at:file)}};libraryImportBusy=false}
+            defer{libraryImportBusy=false;assetImportCancellation=nil}
             do {
+                guard let rack=audio.externalRack else{throw ExternalInstrumentError.missingFile}
+                let admission=try LibraryAssetStaging(root:rack.libraryURL,cancellation:cancellation)
+                #if DEBUG
+                admission.debugFault=debugAssetImportFault
+                let copyFault=debugAssetCopyFault
+                #else
+                let copyFault:((Int64)throws->Void)?=nil
+                #endif
                 let library=SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json"))
                 let original=try library.read()
                 var entries=original
                 var outcomes:[LibraryBulkImport.Outcome]=[]
                 for url in sources {
-                    if libraryImportCancelRequested {break}
+                    try checkLibraryImportCancellation()
                     libraryImportProgress="Preparing "+LibraryBulkImport.displayName(url)
                     await Task.yield()
-                    if libraryImportCancelRequested {break}
+                    try checkLibraryImportCancellation()
                     let access=url.startAccessingSecurityScopedResource()
-                    var preparedFile:URL?
+                    let checkpoint=admission.checkpoint()
                     do {
-                        let digest=try AssetDigest.sha256(url)
-                        // Check what was actually prepared, not what was attempted:
-                        // a failed file must not reserve its content for a later one.
-                        if let name=LibraryBulkImport.duplicateName(digest:digest,in:original) {
-                            outcomes.append(.skipped(name:LibraryBulkImport.displayName(url),reason:"Already in My Sounds as "+name))
-                        } else if LibraryBulkImport.duplicateName(digest:digest,in:entries) != nil {
-                            outcomes.append(.skipped(name:LibraryBulkImport.displayName(url),reason:"Same content as another selected file"))
+                        let directory=admission.directory
+                        let candidate=try await Task.detached {
+                            try LibraryAssetStaging.prepare(url,in:directory,cancellation:cancellation,copied:copyFault)
+                        }.value
+                        defer{admission.discard(candidate)}
+                        try checkLibraryImportCancellation()
+                        if let existing=entries.first(where:{$0.managedFileSHA256==candidate.identity.sha256}) {
+                            guard let name=(existing.sound ?? existing.layer?.external)?.fileName,LibraryRepair.safeName(name) else {
+                                throw LibraryAssetStaging.Failure.invalid("The installed duplicate has no safe managed asset. Repair it before retrying.")
+                            }
+                            let managed=rack.libraryURL.appendingPathComponent(name),identity=candidate.identity
+                            try await Task.detached {try LibraryAssetStaging.verify(managed,identity:identity,cancellation:cancellation)}.value
+                            let reason=original.contains(where:{$0.id==existing.id}) ? "Already in My Sounds as "+existing.name : "Same content as another selected file"
+                            outcomes.append(.skipped(name:LibraryBulkImport.displayName(url),reason:reason))
                         } else {
-                            let (sound,notes,layer)=try prepareLibrarySound(url,sampleRoot:nil)
-                            var entry=LibrarySound(id:UUID().uuidString,name:sound.name,collection:"My Sounds",sound:sound,layer:layer,conversionNotes:notes)
-                            guard let name=sound.fileName,let rack=audio.externalRack,LibraryRepair.safeName(name) else{throw ExternalInstrumentError.unsupportedFormat}
-                            let managed=rack.libraryURL.appendingPathComponent(name);preparedFile=managed
-                            let actual=try AssetDigest.sha256(managed)
-                            guard actual==digest else{throw MainStagePatch.Failure.invalid("The source changed during import. Select the original file and retry.")}
-                            entry.managedFileSHA256=actual
+                            try admission.willPublish(candidate)
+                            let kind=try rack.validateStagedSound(candidate)
+                            let root=admission.root
+                            let publication=try await Task.detached {
+                                try LibraryAssetStaging.install(candidate,in:root,cancellation:cancellation)
+                            }.value
+                            let installed=try admission.adopt(publication)
+                            let sound=ExternalSound(kind:kind,name:url.deletingPathExtension().lastPathComponent,fileName:installed.lastPathComponent)
+                            var entry=LibrarySound(id:UUID().uuidString,name:sound.name,collection:"My Sounds",sound:sound)
+                            entry.managedFileSHA256=candidate.identity.sha256
                             try SoundLibrary.validate([entry])
-                            owned.insert(managed);preparedFile=nil
-                            entries.append(entry)
-                            outcomes.append(.added(name:sound.name))
+                            entries.append(entry);outcomes.append(.added(name:sound.name))
                         }
-                    } catch {if let preparedFile {try? FileManager.default.removeItem(at:preparedFile)};outcomes.append(.failed(name:LibraryBulkImport.displayName(url),reason:LibraryBulkImport.failureReason(error)))}
+                    } catch {
+                        admission.rollback(to:checkpoint)
+                        if access {url.stopAccessingSecurityScopedResource()}
+                        if cancellation.requested || error is CancellationError {throw CancellationError()}
+                        if case LibraryAssetStaging.Failure.storage = error {throw error}
+                        outcomes.append(.failed(name:LibraryBulkImport.displayName(url),reason:LibraryBulkImport.failureReason(error)))
+                        continue
+                    }
                     if access {url.stopAccessingSecurityScopedResource()}
                 }
                 libraryImportProgress="Prepared \(LibraryBulkImport.addedNames(outcomes).count) sounds. Checking library before commit…"
                 await Task.yield()
-                guard !libraryImportCancelRequested else {
-                    libraryImportProgress="Import cancelled. No prepared catalog entries were committed.";return
-                }
+                try checkLibraryImportCancellation()
                 guard !LibraryBulkImport.addedNames(outcomes).isEmpty else {
                     libraryImportProgress=LibraryBulkImport.summary(outcomes);return
                 }
-                try library.commitImport(entries,replacing:original)
-                committed=true;librarySounds=entries;refreshLibraryContent()
+                try await admission.commitAfterVerifying {try library.commitImport(entries,replacing:original)}
+                librarySounds=entries;refreshLibraryContent()
                 libraryImportProgress=LibraryBulkImport.summary(outcomes)
-            }catch{libraryImportProgress="Import not committed: "+error.localizedDescription}
+            }catch{
+                libraryImportProgress=(libraryImportCancelRequested || error is CancellationError)
+                    ? "Import cancelled. No prepared catalog entries were committed."
+                    : "Import not committed: "+error.localizedDescription
+            }
         }
     }
     @Published var portableImportIssues:[String]=[]

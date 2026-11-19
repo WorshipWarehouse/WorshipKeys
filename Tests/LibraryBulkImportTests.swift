@@ -109,6 +109,57 @@ struct LongImportFailure: LocalizedError {
         assert(assetsAfterMixed.subtracting(assetsBeforeMixed).count==1,"Invalid per-file admission must not leave a managed asset")
         let restart=PerformanceStore();assert(restart.librarySounds.count==4)
         assert((try! Data(contentsOf:a))==wave(40))
+        let unchangedCatalog=try Data(contentsOf:catalog)
+        let unchangedAssets=Set(try FileManager.default.contentsOfDirectory(atPath:managedDirectory.path))
+        let d=root.appendingPathComponent("D new.wav"),e=root.appendingPathComponent("E new.wav")
+        try wave(17).write(to:d);try wave(19).write(to:e)
+        // A failure after another file was admitted must abort the transaction,
+        // not downgrade an infrastructure failure to a per-file skipped result.
+        var publicationCount=0
+        store.debugAssetImportFault={ boundary in
+            if case .afterPublication=boundary {
+                publicationCount += 1
+                if publicationCount==2 {throw NSError(domain:NSPOSIXErrorDomain,code:Int(ENOSPC))}
+            }
+        }
+        store.importLibrarySounds([d,e]);try await wait()
+        store.debugAssetImportFault=nil
+        assert(publicationCount==2)
+        assert((try! Data(contentsOf:catalog))==unchangedCatalog,
+               "Disk-full after an admitted file must preserve the entire current catalog")
+        assert(Set(try! FileManager.default.contentsOfDirectory(atPath:managedDirectory.path))==unchangedAssets)
+        assert(store.librarySounds.count==4 && store.libraryImportProgress?.contains("not committed")==true)
+        // Source/catalog identity alone cannot prove a healthy installed copy.
+        let digest=AssetDigest.sha256(wave(40))
+        let installed=store.librarySounds.first { $0.managedFileSHA256==digest }!
+        let installedFile=managedDirectory.appendingPathComponent(installed.sound!.fileName!)
+        assert(chmod(installedFile.path,S_IRUSR|S_IWUSR)==0)
+        let corrupt=Data("corrupt managed bytes".utf8);try corrupt.write(to:installedFile)
+        store.importLibrarySounds([a]);try await wait()
+        assert(store.libraryImportProgress?.contains("failed")==true && store.libraryImportProgress?.contains("Skipped")==false)
+        assert((try! Data(contentsOf:catalog))==unchangedCatalog && (try! Data(contentsOf:installedFile))==corrupt)
+        try wave(40).write(to:installedFile);assert(chmod(installedFile.path,S_IRUSR)==0)
+        // The synchronous single-file adapter owns the same rollback boundary,
+        // including a reused object that must survive a refused catalog write.
+        store.debugAssetImportFault={boundary in
+            if case .beforeCatalogCommit=boundary {throw NSError(domain:NSPOSIXErrorDomain,code:Int(ENOSPC))}
+        }
+        assert(store.importLibrarySound(a)==nil)
+        assert(store.importLibrarySound(d)==nil)
+        store.debugAssetImportFault=nil
+        assert((try! Data(contentsOf:catalog))==unchangedCatalog)
+        assert(Set(try! FileManager.default.contentsOfDirectory(atPath:managedDirectory.path))==unchangedAssets)
+        assert((try! Data(contentsOf:installedFile))==wave(40))
+        let invalidBank=root.appendingPathComponent("Invalid.sf2")
+        try Data("not a sound bank".utf8).write(to:invalidBank)
+        assert(store.importLibrarySound(invalidBank)==nil)
+        assert((try! Data(contentsOf:catalog))==unchangedCatalog)
+        assert(Set(try! FileManager.default.contentsOfDirectory(atPath:managedDirectory.path))==unchangedAssets)
+        let shared=store.importLibrarySound(a)
+        assert(shared?.fileName==installed.sound!.fileName && store.librarySounds.count==5,
+               "A separately named catalog entry can reuse verified immutable bytes")
+        assert(Set(try! FileManager.default.contentsOfDirectory(atPath:managedDirectory.path))==unchangedAssets)
+        assert((try! Data(contentsOf:root.appendingPathComponent("setlist.json")))==session)
         print("PASS: bulk import selection order, sampler-instrument boundary, duplicate identity, bounded summary and failure text")
     }
 }
