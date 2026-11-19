@@ -454,10 +454,14 @@ final class AudioController {
         engine.mainMixerNode.outputVolume = 0.7
         installOutputTap()
     }
-    func start() throws {
+    /// The owner may revoke an attempt while backend setup delivers callbacks.
+    /// Keep authorization on the control path, outside all render callbacks.
+    func start(shouldStart: () -> Bool = { true }) throws {
+        guard shouldStart() else { throw CancellationError() }
         #if DEBUG
         if let failure = debugStartFailure?() { throw failure }
         #endif
+        guard shouldStart() else { throw CancellationError() }
         if rebuildRackOnStart {
             engine.stop()
             invalidateInstrumentCaches()
@@ -470,13 +474,17 @@ final class AudioController {
         try session.setPreferredIOBufferDuration(0.0053)
         try session.setActive(true)
         #endif
+        guard shouldStart() else { throw CancellationError() }
         if !engine.isRunning {
             try externalRackStorage?.validateSamplerDisposals()
-            engine.prepare(); try engine.start()
+            engine.prepare()
+            guard shouldStart() else { throw CancellationError() }
+            try engine.start()
         }
         #if DEBUG
         if let failure = debugFailureAfterEngineStart?() { throw failure }
         #endif
+        guard shouldStart() else { throw CancellationError() }
     }
     func stop() { stopAudioCheck();sk_panic(synth); engine.stop() }
     private var deliveryPolicy = MIDIDeliveryPolicy()

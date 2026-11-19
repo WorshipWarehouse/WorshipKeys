@@ -50,13 +50,121 @@ import AVFoundation
     }
 
     static func main() throws {
+        try stopDuringStartupRemainsStopped()
+        try stopDuringRouteRecoveryRemainsStopped()
+        try newerStartSurvivesStaleCompletion()
         try busyOutputRetriesThenPlays()
         try repeatedFailureIsBoundedAndRecoversManually()
         try partialInitialisationIsCleanedUp()
         try routeChangeRecoversWithoutDuplicateEngine()
         try wakePreservesRunningAudioAndDeliberateStop()
         try padIntentSurvivesRecoveryAndStopCancelsIt()
-        print("PASS audio startup recovery: busy retry, bounded repeated failure, format stop, partial-init cleanup, preserved session and injected route-change recovery")
+        print("PASS audio startup recovery: busy retry, bounded repeated failure, format stop, partial-init cleanup, preserved session, revoked startup and injected route-change recovery")
+    }
+
+    /// Stop may be delivered reentrantly by a backend callback during startup.
+    /// Neither success nor a late failure may overwrite that explicit intent.
+    static func stopDuringStartupRemainsStopped() throws {
+        for phase in 0..<3 {
+            let store = try makeStore()
+            defer {
+                store.audio.debugStartFailure = nil
+                store.audio.debugFailureAfterEngineStart = nil
+                store.stopAudio()
+            }
+            var callbacks = 0
+            let stop: () -> Error? = {
+                callbacks += 1
+                store.stopAudio()
+                return phase == 2 ? observedBusy : nil
+            }
+            if phase == 0 { store.audio.debugStartFailure = stop }
+            else { store.audio.debugFailureAfterEngineStart = stop }
+            store.start()
+            assert(callbacks == 1)
+            assert(!store.started && !store.audio.running,
+                   "Stop during startup must prevent a running engine (phase \(phase))")
+            assert(store.audioStartup == .stopped,
+                   "A stale startup result must not overwrite Stop")
+            store.startAutomatically()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            assert(callbacks == 1 && store.audioStartup == .stopped)
+            store.audio.debugStartFailure = nil
+            store.audio.debugFailureAfterEngineStart = nil
+            store.start()
+            assert(store.started && store.audio.running)
+            store.noteOn(60)
+            let played = try energy(store)
+            assert(played > 0.01)
+            store.noteOff(60)
+        }
+    }
+
+    static func stopDuringRouteRecoveryRemainsStopped() throws {
+        let store = try makeStore()
+        defer {
+            store.audio.debugFailureAfterEngineStart = nil
+            store.stopAudio()
+        }
+        store.start()
+        let controller = store.audio, rack = store.audio.externalRack!
+        let nodes = rack.debugOwnedNodeCount, tails = rack.debugRetiredTailCount
+        store.save()
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["STAGEKEYS_DATA_DIR"]!)
+        let saved = try Data(contentsOf: root.appendingPathComponent("setlist.json"))
+        for cycle in 0..<4 {
+            var callbacks = 0
+            store.audio.debugFailureAfterEngineStart = {
+                callbacks += 1
+                store.stopAudio()
+                return cycle.isMultiple(of: 2) ? nil : observedBusy
+            }
+            simulateEngineStop(store)
+            NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: nil)
+            wait("Route recovery must reach the injected stop") { callbacks == 1 }
+            assert(!store.started && !store.audio.running && store.audioStartup == .stopped)
+            NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: nil)
+            store.startAutomatically()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            assert(callbacks == 1 && !store.started && !store.audio.running)
+            assert(store.audio === controller && store.audio.externalRack === rack)
+            assert(rack.debugOwnedNodeCount == nodes && rack.debugRetiredTailCount == tails,
+                   "Repeated cancelled recovery must not accumulate graph resources")
+            assert(rack.debugPendingInstantiationCount == 0)
+            assert(rack.debugActiveNoteCount(0) == 0 && rack.debugNoteIntentCount(0) == 0)
+            let current = try Data(contentsOf: root.appendingPathComponent("setlist.json"))
+            assert(current == saved, "Recovery must preserve saved session bytes")
+            store.audio.debugFailureAfterEngineStart = nil
+            store.start()
+            assert(store.started && store.audio.running)
+            store.noteOn(60)
+            let played = try energy(store)
+            assert(played > 0.01, "Explicit Start after cancelled route recovery must play")
+            store.noteOff(60)
+        }
+    }
+
+    static func newerStartSurvivesStaleCompletion() throws {
+        for lateFailure in [false, true] {
+            let store = try makeStore()
+            defer { store.audio.debugFailureAfterEngineStart = nil; store.stopAudio() }
+            var callbacks = 0
+            store.audio.debugFailureAfterEngineStart = {
+                callbacks += 1
+                store.stopAudio()
+                store.audio.debugFailureAfterEngineStart = nil
+                store.start()
+                return lateFailure ? observedBusy : nil
+            }
+            store.start()
+            assert(callbacks == 1 && store.started && store.audio.running)
+            assert(store.audioStartup == .running,
+                   "An older attempt must not stop or fail a newer explicit Start")
+            store.noteOn(60)
+            let played = try energy(store)
+            assert(played > 0.01)
+            store.noteOff(60)
+        }
     }
 
     /// Observed failure: the first start fails while another client owns the
