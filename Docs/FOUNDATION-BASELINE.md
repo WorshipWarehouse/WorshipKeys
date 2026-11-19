@@ -59,6 +59,8 @@ python3 /path/to/UniversalWorshipKeys/Tests/verify-foundation.py \
 
 The default invokes existing distribution, independent-model, full library, unsigned Mac artifact, reverb sanitizer and parser-corpus gates. Each gets its own log and exit status in `baseline.json`; full library results retain passed/skipped/failed counts. No application data or optional private-fixture settings are inherited. Compiler caches and generated content go outside source. Existing evidence directories and checkout/symlink-alias output paths are refused. No release signing/upload occurs.
 
+The `foundation-baseline` GitHub Actions job runs the five verifier safety/evidence tests whenever the verifier or its existing library-plan inputs change. This is an additional test integration; existing app Release gates remain unchanged.
+
 For a scoped run, for example after only a proposal-model change:
 
 ```sh
