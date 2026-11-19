@@ -74,7 +74,7 @@ struct PackageManifest: Codable, Equatable {
         case format, version, packageID, requiredCapabilities, entries, extensions
     }
 
-    static let knownCapabilities: Set<String> = ["wav-pcm", "instrument-v1"]
+    static let knownCapabilities: Set<String> = ["wav-pcm", "instrument-v1", "plugin-descriptor-v1"]
 
     init(format: String, version: Int, packageID: UUID,
          requiredCapabilities: [String] = [], entries: [PackageFileEntry] = [],
