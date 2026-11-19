@@ -42,7 +42,7 @@ jobs:
       - name: Parser corpus
         run: |
           python3 Tests/test-preset-coverage.py
-          for check in Tests/test-audit-mainstage-presets.py Tests/test-app-icon.py Tests/test-pack-document-type.py Tests/test-local-library-runner.py Tests/test-library-gate.py Tests/test-accessibility-audit.py Tests/test-catalog-tags.py Tests/test-distribution.py Tests/test-midi-clock-time.py Tests/test-sampler-calibration.py Tests/test-mainstage-outcomes.py Tests/test-session-schema.py Tests/test-effect-capture-comparison.py Tests/test-effect-residual-comparison.py Tests/test-modulation-capture-analysis.py Tests/test-library-order-persistence.py Tests/test-midi-learn-reserved.py Tests/test-snapshot-undo.py Tests/test-midi-pitch-bend.py Tests/test-pcm-pitch-evidence.py; do
+          for check in Tests/test-mac-qualification.py Tests/test-audit-mainstage-presets.py Tests/test-app-icon.py Tests/test-pack-document-type.py Tests/test-local-library-runner.py Tests/test-library-gate.py Tests/test-accessibility-audit.py Tests/test-catalog-tags.py Tests/test-distribution.py Tests/test-midi-clock-time.py Tests/test-sampler-calibration.py Tests/test-mainstage-outcomes.py Tests/test-session-schema.py Tests/test-effect-capture-comparison.py Tests/test-effect-residual-comparison.py Tests/test-modulation-capture-analysis.py Tests/test-library-order-persistence.py Tests/test-midi-learn-reserved.py Tests/test-snapshot-undo.py Tests/test-midi-pitch-bend.py Tests/test-pcm-pitch-evidence.py; do
             if [[ -f "$check" ]]; then python3 "$check"; fi
           done
       - name: Reverb memory and undefined-behavior regressions

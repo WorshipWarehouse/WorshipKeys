@@ -1,7 +1,9 @@
 import Foundation
+import AVFoundation
 
 @main struct AudioStartupTests {
-    static func main() {
+    static func main() throws {
+        try offlineFrameBoundaries()
         let route = "AudioBox USB 96"
 
         // The observed AVFAudio failure on a machine with competing audio apps.
@@ -110,4 +112,20 @@ import Foundation
 
         print("PASS: audio startup classification, route-safe messages, bounded retry policy and state transitions")
     }
+    static func offlineFrameBoundaries() throws {
+        for size:UInt32 in [128,256,512] {
+            let audio=AudioController();defer{audio.stop()}
+            try audio.prepareOffline(maximumFrames:size)
+            let block=try audio.offlineBlock(frames:size)
+            assert(block.frameLength==size && block.format.sampleRate==48000 && block.format.channelCount==2)
+            for invalid:UInt32 in [0,size+1] {
+                do {_ = try audio.offlineBlock(frames:invalid);assertionFailure("Invalid diagnostic render size accepted")} catch {}
+            }
+        }
+        for invalid:UInt32 in [0,4097] {
+            let audio=AudioController();defer{audio.stop()}
+            do {try audio.prepareOffline(maximumFrames:invalid);assertionFailure("Invalid manual render capacity accepted")} catch {}
+        }
+    }
+
 }

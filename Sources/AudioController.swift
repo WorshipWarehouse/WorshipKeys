@@ -907,16 +907,20 @@ final class AudioController {
     func midiClockStop() { sk_metronome_clock_event(metronomeEngine, 3, 0) }
     func space(_ amount: Float) { reverb.wetDryMix = amount }
     // Runs an isolated production graph without sending sound to the device.
-    func prepareOffline() throws {
+    func prepareOffline(maximumFrames: AVAudioFrameCount = 512) throws {
+        guard (1...4096).contains(maximumFrames) else { throw NSError(domain:"StageKeysOffline",code:-2) }
         let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
-        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: maximumFrames)
         try externalRack?.prepareOfflineSamples()
         try externalRackStorage?.validateSamplerDisposals()
         try engine.start()
     }
-    func offlineBlock() throws -> AVAudioPCMBuffer {
-        let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 512)!
-        let status = try engine.renderOffline(512, to: buffer)
+    func offlineBlock(frames: AVAudioFrameCount = 512) throws -> AVAudioPCMBuffer {
+        guard engine.isInManualRenderingMode, frames>0, frames<=engine.manualRenderingMaximumFrameCount else {
+            throw NSError(domain:"StageKeysOffline",code:-2)
+        }
+        let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: frames)!
+        let status = try engine.renderOffline(frames, to: buffer)
         guard status == .success else { throw NSError(domain: "StageKeysOffline", code: Int(status.rawValue)) }
         return buffer
     }
