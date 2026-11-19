@@ -1056,11 +1056,12 @@ public struct Instrument: Codable, Equatable {
         // descriptor; native multisamplers must not claim a plugin identity.
         switch instrumentType {
         case .plugin:
-            guard plugin != nil, representation == .pluginRequired, nativeEngine == nil, zones.isEmpty else { throw ModelError.invalid }
+            guard nativeEngine == nil, zones.isEmpty,
+                  representation == .unsupported || (plugin != nil && representation == .pluginRequired) else { throw ModelError.invalid }
         case .externalMIDI:
             let audio = [pipeline.compressor, pipeline.eq] + pipeline.effects.compactMap { $0 }
-            guard representation == .externalMIDI, plugin == nil, nativeEngine == nil, zones.isEmpty,
-                  audio.allSatisfy({ $0.identifier == "bypass.v1" || $0.bypass }) else { throw ModelError.invalid }
+            guard [.externalMIDI, .unsupported].contains(representation), plugin == nil, nativeEngine == nil, zones.isEmpty,
+                  representation == .unsupported || audio.allSatisfy({ $0.identifier == "bypass.v1" || $0.bypass }) else { throw ModelError.invalid }
         case .multisampler, .synthesizer:
             guard plugin == nil else { throw ModelError.invalid }
             if instrumentType == .synthesizer && representation != .unsupported {
@@ -1072,7 +1073,9 @@ public struct Instrument: Codable, Equatable {
             guard plugin != nil, instrumentType == .plugin else { throw ModelError.invalid }
         case .externalMIDI:
             guard instrumentType == .externalMIDI else { throw ModelError.invalid }
-        case .nativeVerified, .approximation, .captured, .unsupported:
+        case .captured:
+            guard instrumentType == .multisampler else { throw ModelError.invalid }
+        case .nativeVerified, .approximation, .unsupported:
             break
         }
 

@@ -409,3 +409,18 @@ extension InstrumentTests {
         }
     }
 }
+
+extension InstrumentTests {
+    func testUnsupportedDependenciesRemainRepresentableWithoutPretendCapture() throws {
+        var value = fixture(); value.assets = []; value.zones = []
+        value.instrumentType = .plugin; value.representation = .unsupported
+        value.findings = [Finding(feature: "Unknown plugin", disposition: "missing", explanation: "Identity cannot be reconstructed")]
+        XCTAssertNoThrow(try value.validate())
+        XCTAssertEqual(value.playability(), .unplayable)
+        value.instrumentType = .externalMIDI
+        XCTAssertNoThrow(try value.validate())
+        value = fixture(); value.representation = .captured; value.instrumentType = .synthesizer
+        value.nativeEngine = "synth.v1"
+        XCTAssertThrowsError(try value.validate(), "Captured audio cannot silently become a live synthesizer")
+    }
+}
