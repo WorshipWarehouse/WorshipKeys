@@ -3,6 +3,8 @@ import CoreMIDI
 @main struct PlugAndPlayTests {
  /// Exercises Primary/Secondary routing and learned controls through virtual CoreMIDI.
  static func main() throws {
+    try sameNoteOwnershipAndPanic()
+    try importedBranchOwnership()
     let store=PerformanceStore(); store.setlist=TestFixtures.setlist(); store.primarySourceID = -1; store.midiChannel = -1; store.secondarySourceID = -2
     try store.audio.prepareOffline(); store.start()
     var client=MIDIClientRef(), a=MIDIEndpointRef(), b=MIDIEndpointRef()
@@ -212,4 +214,153 @@ import CoreMIDI
            "A refused reserved-CC learn must keep the saved assignment")
     print("PASS: Primary-only note/Program Change, filtered Primary/Secondary controls, CC1/64 ownership, velocity scaling, learned Tonic/effect/snapshot/navigation routes, assignment and source/channel persistence, hot-plug, output safety and reserved-CC learn refusal")
  }
+ /// Two accepted sources/channels may own the same pitch independently.
+ static func sameNoteOwnershipAndPanic() throws {
+    let store=PerformanceStore()
+    store.setlist=TestFixtures.setlist(); store.primarySourceID = -1
+    store.midiChannel = -1; store.secondarySourceID = -2; store.reverb=0
+    try store.audio.prepareOffline(); store.start()
+    defer { store.stopAudio(); store.midi.stop() }
+    var client=MIDIClientRef(), a=MIDIEndpointRef(), b=MIDIEndpointRef()
+    assert(MIDIClientCreateWithBlock("Generated ownership matrix" as CFString,&client,nil)==noErr)
+    let token=UUID().uuidString
+    assert(MIDISourceCreate(client,"Generated owner A \(token)" as CFString,&a)==noErr)
+    assert(MIDISourceCreate(client,"Generated owner B \(token)" as CFString,&b)==noErr)
+    defer {
+        if a != 0 { MIDIEndpointDispose(a) }
+        MIDIEndpointDispose(b); MIDIClientDispose(client)
+    }
+    var tracked=Set<Int32>()
+    let receive=store.midi.onSourceEvent
+    store.midi.onSourceEvent={ source,status,a,b,time,packet in
+        if tracked.contains(source) { receive?(source,status,a,b,time,packet) }
+    }
+    func wait(_ reason:String,_ predicate:()->Bool) {
+        let deadline=Date().addingTimeInterval(5)
+        while !predicate() && Date()<deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.005)) }
+        assert(predicate(),reason)
+    }
+    wait("Both generated sources must connect") {
+        store.midiSources.contains { $0.endpoint==a && $0.connected } &&
+        store.midiSources.contains { $0.endpoint==b && $0.connected }
+    }
+    let idA=store.midiSources.first { $0.endpoint==a }!.id
+    let idB=store.midiSources.first { $0.endpoint==b }!.id
+    tracked=[idA,idB]
+    func send(_ source:MIDIEndpointRef,_ status:UInt8,_ note:UInt8,_ value:UInt8) {
+        var list=MIDIPacketList()
+        withUnsafeMutablePointer(to:&list) { pointer in
+            let packet=MIDIPacketListInit(pointer), bytes=[status,note,value]
+            bytes.withUnsafeBufferPointer {
+                assert(MIDIPacketListAdd(pointer,MemoryLayout<MIDIPacketList>.size,packet,0,3,$0.baseAddress!) != nil)
+            }
+            assert(MIDIReceived(source,pointer)==noErr)
+        }
+    }
+    func verifyAudible(_ phase:String) throws {
+        var energy=0.0
+        for _ in 0..<20 {
+            let block=try store.audio.offlineBlock()
+            for frame in 0..<Int(block.frameLength) {
+                let value=block.floatChannelData![0][frame]
+                assert(value.isFinite); energy += Double(value*value)
+            }
+        }
+        assert(energy>0.01,"A surviving note owner must remain audible: \(phase), energy \(energy)")
+    }
+    send(a,0x90,60,100); send(b,0x91,60,100); send(a,0x92,60,100)
+    wait("Source and channel must distinguish same-pitch owners") { store.held.count==3 }
+    try verifyAudible("all three owners before release")
+    send(a,0x90,60,0)
+    wait("Velocity-zero must release only A/channel 1") { store.held.count==2 }
+    assert(store.isNoteHeld(60))
+    send(a,0x82,60,0)
+    wait("A/channel 3 release must preserve B") { store.held.count==1 }
+    try verifyAudible("same-pitch ownership")
+    send(a,0x90,60,100); send(a,0xb0,64,127)
+    wait("A must acquire note and pedal ownership") { store.held.count==2 && store.sustain }
+    let stale=store.midi.debugDeferredDelivery(endpoint:a,status:0x90,a:67,b:100)!
+    let replacement=idA ^ 0x20000000
+    assert(replacement != 0 && replacement != idB)
+    tracked.insert(replacement)
+    assert(MIDIObjectSetIntegerProperty(a,kMIDIPropertyUniqueID,replacement)==noErr)
+    let selected=store.selected
+    store.midi.refresh()
+    assert(store.held.count==1 && !store.sustain,
+           "Identity replacement must release the prior note/pedal owner")
+    stale()
+    assert(store.held.count==1 && !store.isNoteHeld(67))
+    assert(store.primarySourceID == -1 && store.selected==selected)
+    try verifyAudible("same-pitch ownership")
+    send(a,0x90,60,100); send(a,0xb0,64,127)
+    wait("Replacement identity must route as a new owner") { store.held.count==2 && store.sustain }
+    MIDIEndpointDispose(a); a=0
+    store.midi.refresh()
+    wait("Unplug releases only A's note and pedal") { store.held.count==1 && !store.sustain }
+    assert(store.isNoteHeld(60) && store.audio.externalRack!.debugNoteIntentCount(0)==1)
+    try verifyAudible("same-pitch ownership")
+    send(b,0x91,60,0)
+    wait("B's velocity-zero releases the last owner") { store.held.isEmpty }
+    store.setTonicInstrument(TestFixtures.padSound()); store.toggleTonic(5)
+    send(b,0x91,64,100); send(b,0xb1,64,127)
+    wait("Panic needs active patch and pedal owners") { store.held.count==1 && store.sustain }
+    assert(store.tonic==5 && store.audio.externalRack!.debugNoteIntentCount(15)>0)
+    store.save()
+    let root=URL(fileURLWithPath:ProcessInfo.processInfo.environment["STAGEKEYS_DATA_DIR"]!)
+    let paths=["setlist.json","settings.json"].map { root.appendingPathComponent($0) }
+    let bytes=try paths.map { try Data(contentsOf:$0) }
+    let encoder=JSONEncoder(); encoder.outputFormatting=[.sortedKeys]
+    let authored=try encoder.encode(store.setlist)
+    store.panic()
+    assert(store.held.isEmpty && !store.sustain && store.tonic==nil)
+    assert(store.audio.externalRack!.debugNoteIntentCount(0)==0 && store.audio.externalRack!.debugNoteIntentCount(15)==0)
+    assert(store.audio.externalRack!.debugActiveNoteCount(0)==0 && store.audio.externalRack!.debugActiveNoteCount(15)==0)
+    for _ in 0..<10 {_ = try store.audio.offlineBlock()}
+    var panicEnergy=0.0
+    for _ in 0..<20 {
+        let block=try store.audio.offlineBlock()
+        for frame in 0..<Int(block.frameLength) {
+            let value=block.floatChannelData![0][frame]; assert(value.isFinite)
+            panicEnergy += Double(value*value)
+        }
+    }
+    assert(panicEnergy<0.00001,"Panic must silence generated patch and tonic audio")
+    assert(store.midiFX.nextDeadline==nil)
+    let current=try encoder.encode(store.setlist)
+    assert(current==authored)
+    let after=try paths.map { try Data(contentsOf:$0) }
+    assert(bytes==after,"Panic must not overwrite saved performance/session data")
+ }
+
+ static func importedBranchOwnership() throws {
+    let store=PerformanceStore(); store.setlist=TestFixtures.setlist(); store.reverb=0
+    store.setlist.patches[0].layers[0].external=TestFixtures.padSound()
+    for index in 1..<15 { store.setlist.patches[0].layers[index]=Layer.empty() }
+    try store.audio.prepareOffline(); store.start()
+    defer { store.stopAudio(); store.midi.stop() }
+    let rack=store.audio.externalRack!
+    let branch=ImportedBranch(name:"Generated branch",sampleLayers:[0],rack:ImportedRack())
+    do {try rack.configureParallel(channel:0,branches:[branch],tempo:120)}
+    catch {fatalError("Generated branch preparation: \(error)")}
+    assert(rack.parallelBranchCount(0)==1)
+    func energy() throws -> Double {
+        var sum=0.0
+        for _ in 0..<20 {
+            let block=try store.audio.offlineBlock()
+            for frame in 0..<Int(block.frameLength) {
+                let value=block.floatChannelData![0][frame]; assert(value.isFinite)
+                sum += Double(value*value)
+            }
+        }
+        return sum
+    }
+    store.noteOn(60); store.noteOn(60,hardware:true)
+    let initial=try energy(); assert(initial>0.01)
+    store.noteOff(60)
+    let retained=try energy()
+    assert(retained>0.01,"A parallel imported sampler must retain a shared pitch owner")
+    store.noteOff(60,hardware:true)
+    assert(store.held.isEmpty && rack.debugNoteIntentCount(0)==0)
+ }
+
 }
