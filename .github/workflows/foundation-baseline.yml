@@ -1,0 +1,30 @@
+name: Foundation baseline verifier
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Tests/verify-foundation.py'
+      - 'Tests/test-foundation-baseline.py'
+      - 'Tests/run-local-library.py'
+      - 'Tests/test-library.sh'
+      - '.github/workflows/foundation-baseline.yml'
+  pull_request:
+    paths:
+      - 'Tests/verify-foundation.py'
+      - 'Tests/test-foundation-baseline.py'
+      - 'Tests/run-local-library.py'
+      - 'Tests/test-library.sh'
+      - '.github/workflows/foundation-baseline.yml'
+permissions:
+  contents: read
+concurrency:
+  group: foundation-baseline-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  foundation-baseline:
+    runs-on: macos-15-intel
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify evidence safety and baseline inventory
+        run: python3 Tests/test-foundation-baseline.py
