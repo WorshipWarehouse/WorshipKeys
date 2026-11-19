@@ -76,11 +76,16 @@ private final class ImportedBranchVoice {
         midi.noteOn(channel:0,key:key,pitch:pitch,velocity:velocity,sourceID:source)
     }
     func sendNote(_ key:Int,_ pitch:Int,_ velocity:Float,_ source:Int32?) {
-        if let sampler {pitches[key]=UInt8(pitch);sampler.startNote(UInt8(pitch),withVelocity:UInt8(max(1,min(127,Int((velocity*127).rounded())))),onChannel:0)}
+        if let sampler {
+            if let previous=pitches.removeValue(forKey:key),!pitches.values.contains(previous) {sampler.stopNote(previous,onChannel:0)}
+            let note=UInt8(pitch), alreadyHeld=pitches.values.contains(UInt8(pitch))
+            pitches[key]=note
+            if !alreadyHeld {sampler.startNote(note,withVelocity:UInt8(max(1,min(127,Int((velocity*127).rounded())))),onChannel:0)}
+        }
         for child in children{child.noteOn(key,pitch,velocity,source)}
     }
     func sendOff(_ key:Int,_ force:Bool){
-        if let note=pitches.removeValue(forKey:key){sampler?.stopNote(note,onChannel:0)}
+        if let note=pitches.removeValue(forKey:key),!pitches.values.contains(note){sampler?.stopNote(note,onChannel:0)}
         for child in children{child.midi.noteOff(channel:0,key:key,force:force)}
     }
     func control(_ controller:UInt8,_ value:UInt8){controllers[Int(controller)]=Int(value);sampler?.sendController(controller,withValue:value,onChannel:0);children.forEach{$0.control(controller,value)}}
@@ -1545,10 +1550,18 @@ final class ExternalInstrumentRack {
         // Parallel imported branches run their own MIDI FX clocks and cannot
         // share this engine's sample anchor, so they keep immediate delivery.
         if let branches=voices[channel]?.parallel,!branches.isEmpty {branches.forEach{$0.noteOn(key,pitch,velocity,sourceID)};return}
-        if let previous = voices[channel]?.pitches[key] { midi(channel, 0x80, previous, 0, sampleTime: sampleTime) }
+        if let previous = voices[channel]?.pitches.removeValue(forKey: key),
+           voices[channel]?.pitches.values.contains(previous) != true {
+            midi(channel, 0x80, previous, 0, sampleTime: sampleTime)
+        }
         let note = UInt8(pitch)
+        let alreadyHeld = voices[channel]?.pitches.values.contains(note) == true
         voices[channel]?.pitches[key] = note
-        midi(channel, 0x90, note, UInt8(max(1, min(127, Int((velocity * 127).rounded())))), sampleTime: sampleTime)
+        // MIDI 1.0 identifies an output gate by pitch, not our owner keys.
+        // Coalesce owners so releasing one cannot silence another's note.
+        if !alreadyHeld {
+            midi(channel, 0x90, note, UInt8(max(1, min(127, Int((velocity * 127).rounded())))), sampleTime: sampleTime)
+        }
     }
     func noteOff(channel: Int, key: Int, forceRelease: Bool = false, sampleTime: Int64? = nil) {
         precondition(Thread.isMainThread)
@@ -1556,8 +1569,10 @@ final class ExternalInstrumentRack {
             noteIntents[channel]?[key]?.released = true
         } else { noteIntents[channel]?[key] = nil }
         if let branches=voices[channel]?.parallel,!branches.isEmpty {branches.forEach{$0.midi.noteOff(channel:0,key:key,force:forceRelease)};return}
+        let note = voices[channel]?.pitches.removeValue(forKey: key)
+        if let note, voices[channel]?.pitches.values.contains(note) == true { return }
         if forceRelease { control(channel: channel, controller: 64, value: 0) }
-        if let note = voices[channel]?.pitches.removeValue(forKey: key) { midi(channel, 0x80, note, 0, sampleTime: sampleTime) }
+        if let note { midi(channel, 0x80, note, 0, sampleTime: sampleTime) }
     }
     func noteOff(key: Int) {
         precondition(Thread.isMainThread)

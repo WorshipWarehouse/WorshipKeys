@@ -15,23 +15,31 @@ struct MIDIKnownDevice: Identifiable, Equatable {
 }
 private final class MIDIReadContext {
     weak var input: MIDIInput?
-    let endpoint: MIDIEndpointRef
-    init(_ input: MIDIInput, _ endpoint: MIDIEndpointRef) {
-        self.input = input; self.endpoint = endpoint
+    let connection: UInt
+    init(_ input: MIDIInput, _ connection: UInt) {
+        self.input = input; self.connection = connection
     }
 }
 private let receiveInput: @convention(c) (UnsafeMutableRawPointer?, UInt8, UInt8, UInt8, UInt64) -> Void = { context, status, a, b, packetTicks in
     guard let context else { return }
     let receiver = Unmanaged<MIDIReadContext>.fromOpaque(context).takeUnretainedValue()
-    let endpoint = receiver.endpoint
-    DispatchQueue.main.async { [weak input = receiver.input] in input?.deliver(endpoint: endpoint, status: status, a: a, b: b, packetTicks: packetTicks) }
+    let connection = receiver.connection
+    DispatchQueue.main.async { [weak input = receiver.input] in input?.deliver(connection: connection, status: status, a: a, b: b, packetTicks: packetTicks) }
 }
 /// CoreMIDI owns the receive thread. Device state and every public callback belong
 /// to main. Connections are diffed, so an unrelated notification cannot drop notes.
 final class MIDIInput {
     private var client = MIDIClientRef()
     private var port = MIDIPortRef()
-    private var connected: [MIDIEndpointRef: Int32] = [:]
+    private struct Connection {
+        let identity: Int32
+        let token: UInt
+    }
+    private var connected: [MIDIEndpointRef: Connection] = [:]
+    /// Only live tokens resolve to owners. The CoreMIDI refCon is an opaque
+    /// integer, never a dereferenced object with a disconnect-time lifetime.
+    private var connectionOwners: [UInt: Int32] = [:]
+    private var nextConnectionToken: UInt = 1
     private var poll: Timer?
     private var refreshWork: DispatchWorkItem?
     private var lastError: String?
@@ -70,8 +78,7 @@ final class MIDIInput {
         guard result == noErr else { report("Could not start MIDI (\(result))."); return }
         result = MIDIInputPortCreateWithProtocol(client, "StageKeys Keyboard Input" as CFString, ._1_0, &port) { [weak self] list, refCon in
             guard let self, let refCon else { return }
-            let endpoint = MIDIEndpointRef(UInt(bitPattern: refCon))
-            let receiver = MIDIReadContext(self, endpoint)
+            let receiver = MIDIReadContext(self, UInt(bitPattern: refCon))
             withExtendedLifetime(receiver) {
                 sk_read_midi_timed(list, receiveInput, Unmanaged.passUnretained(receiver).toOpaque())
             }
@@ -91,10 +98,8 @@ final class MIDIInput {
         precondition(Thread.isMainThread)
         guard ids != ignoredSourceIDs else { return }
         ignoredSourceIDs = ids
-        for (endpoint,identity) in Array(connected) where ids.contains(identity) {
-            MIDIPortDisconnectSource(port,endpoint)
-            connected.removeValue(forKey: endpoint)
-            onDisconnect?(identity)
+        for (endpoint,connection) in Array(connected) where ids.contains(connection.identity) {
+            disconnect(endpoint)
         }
         refresh()
     }
@@ -120,18 +125,27 @@ final class MIDIInput {
             guard !ignoredSourceIDs.contains(identity) else { continue }
             discovered.append(MIDIInputSource(id: identity == 0 ? Int32(bitPattern:endpoint) : identity, endpoint: endpoint, name: display.isEmpty ? (name.isEmpty ? "MIDI Keyboard" : name) : display, connected: false))
         }
-        let endpoints = Set(discovered.map(\.endpoint))
-        for endpoint in Array(connected.keys) where !endpoints.contains(endpoint) {
-            MIDIPortDisconnectSource(port, endpoint)
-            if let identity = connected.removeValue(forKey: endpoint) { onDisconnect?(identity) }
+        let identities = Dictionary(uniqueKeysWithValues: discovered.map { ($0.endpoint, $0.id) })
+        for endpoint in Array(connected.keys) where identities[endpoint] != connected[endpoint]?.identity {
+            disconnect(endpoint)
         }
         var failure: String?
         for i in discovered.indices {
             let source = discovered[i]
             if connected[source.endpoint] == nil {
-                let result = MIDIPortConnectSource(port,source.endpoint,UnsafeMutableRawPointer(bitPattern:UInt(source.endpoint)))
-                if result == noErr { connected[source.endpoint] = source.id }
-                else { failure = "Could not connect \(source.name) (\(result))." }
+                // Never reuse a token across refresh or stop/start. A packet
+                // already queued on main must not acquire a replacement owner.
+                guard nextConnectionToken < UInt.max else {
+                    failure = "MIDI connection identity exhausted. Restart the app."
+                    continue
+                }
+                let token = nextConnectionToken
+                nextConnectionToken += 1
+                let result = MIDIPortConnectSource(port,source.endpoint,UnsafeMutableRawPointer(bitPattern:token))
+                if result == noErr {
+                    connected[source.endpoint] = Connection(identity: source.id, token: token)
+                    connectionOwners[token] = source.id
+                } else { failure = "Could not connect \(source.name) (\(result))." }
             }
             discovered[i].connected = connected[source.endpoint] != nil
         }
@@ -158,8 +172,24 @@ final class MIDIInput {
         mach_timebase_info(&info)
         return (info.numer, info.denom)
     }()
-    fileprivate func deliver(endpoint: MIDIEndpointRef, status: UInt8, a: UInt8, b: UInt8, packetTicks: UInt64) {
-        guard let identity = connected[endpoint] else { return }
+    private func disconnect(_ endpoint: MIDIEndpointRef) {
+        guard let connection = connected.removeValue(forKey: endpoint) else { return }
+        connectionOwners.removeValue(forKey: connection.token)
+        MIDIPortDisconnectSource(port, endpoint)
+        onDisconnect?(connection.identity)
+    }
+    #if DEBUG
+    var debugConnectionCount: Int { connectionOwners.count }
+    /// Capture the same token a receive callback queues, without depending on
+    /// inter-thread timing in lifecycle regression tests. Delivery is production.
+    func debugDeferredDelivery(endpoint: MIDIEndpointRef, status: UInt8, a: UInt8, b: UInt8) -> (() -> Void)? {
+        precondition(Thread.isMainThread)
+        guard let token = connected[endpoint]?.token else { return nil }
+        return { [weak self] in self?.deliver(connection: token, status: status, a: a, b: b, packetTicks: 0) }
+    }
+    #endif
+    fileprivate func deliver(connection: UInt, status: UInt8, a: UInt8, b: UInt8, packetTicks: UInt64) {
+        guard let identity = connectionOwners[connection] else { return }
         let receipt = ProcessInfo.processInfo.systemUptime
         let time = MIDIClockTimestamp.at(packetTicks: packetTicks, numer: Self.timebase.numer,
                                          denom: Self.timebase.denom,
@@ -170,11 +200,13 @@ final class MIDIInput {
     }
     func stop() {
         precondition(Thread.isMainThread)
-        refreshWork?.cancel(); poll?.invalidate(); poll=nil
-        for (endpoint,id) in connected { MIDIPortDisconnectSource(port,endpoint); onDisconnect?(id) }
-        connected.removeAll(); sources=[]
+        refreshWork?.cancel(); refreshWork=nil; poll?.invalidate(); poll=nil
+        let previous = connected
+        // Revoke every queued delivery before callbacks can reenter start().
+        connected.removeAll(); connectionOwners.removeAll(); sources=[]
         if port != 0 { MIDIPortDispose(port); port=0 }
         if client != 0 { MIDIClientDispose(client); client=0 }
+        for connection in previous.values { onDisconnect?(connection.identity) }
     }
     deinit { refreshWork?.cancel(); poll?.invalidate(); if port != 0 { MIDIPortDispose(port) }; if client != 0 { MIDIClientDispose(client) } }
 }

@@ -916,14 +916,20 @@ final class PerformanceStore: ObservableObject {
             let l = self.playbackLayer(channel)
             let pitch = pitch + self.patch.transpose
             if let destination = l.midiDestinationID, (0...127).contains(pitch) {
+                if let previous=self.outputNotes[channel]?.removeValue(forKey:key),
+                   !self.outputPitchIsHeld(previous,destination:destination,channel:l.midiOutputChannel) {
+                    self.sendMIDI(destination,0x80 | UInt8(l.midiOutputChannel),UInt8(previous),0)
+                }
+                let alreadyHeld=self.outputPitchIsHeld(pitch,destination:destination,channel:l.midiOutputChannel)
                 self.outputNotes[channel, default: [:]][key] = pitch
-                self.sendMIDI(destination, 0x90 | UInt8(l.midiOutputChannel), UInt8(pitch), UInt8(max(1,min(127,Int(velocity * 127)))))
+                if !alreadyHeld {self.sendMIDI(destination, 0x90 | UInt8(l.midiOutputChannel), UInt8(pitch), UInt8(max(1,min(127,Int(velocity * 127)))))}
             } else { self.audio.noteOn(key: key, pitch: pitch, instrument: l.instrument, layer: channel, velocity: velocity,sourceID:sourceID,at:at) }
         }
         midiFX.onOffAt = { [weak self] channel, key, force, at in
             guard let self, self.patch.layers.indices.contains(channel) else { return }
             let l = self.playbackLayer(channel)
             if let destination = l.midiDestinationID, let pitch = self.outputNotes[channel]?.removeValue(forKey: key) {
+                guard !self.outputPitchIsHeld(pitch,destination:destination,channel:l.midiOutputChannel) else {return}
                 if force { self.sendMIDI(destination, 0xb0 | UInt8(l.midiOutputChannel), 64, 0) }
                 self.sendMIDI(destination, 0x80 | UInt8(l.midiOutputChannel), UInt8(pitch), 0)
             } else { self.audio.noteOff(key: key, channel: channel, force: force, at: at) }
@@ -1164,6 +1170,14 @@ final class PerformanceStore: ObservableObject {
             guard layer.loaded && (layer.low...layer.high).contains(note) && (!disableSilent || (!layer.muted && layer.gain > 0)) else { continue }
             let pitch = note + layer.effectiveTranspose
             midiFX.noteOn(channel: index, key: key, pitch: pitch, velocity: velocity)
+        }
+    }
+    /// Layers sharing an external destination/channel share its pitch gates.
+    private func outputPitchIsHeld(_ pitch:Int,destination:Int32,channel:Int)->Bool {
+        outputNotes.contains { index,notes in
+            guard patch.layers.indices.contains(index) else{return false}
+            let layer=playbackLayer(index)
+            return layer.midiDestinationID==destination && layer.midiOutputChannel==channel && notes.values.contains(pitch)
         }
     }
     func noteOff(_ note: Int, hardware: Bool = false) { let key = note + (hardware ? 128 : 0); held.remove(key); for i in patch.layers.indices { midiFX.noteOff(channel: i, key: key) } }

@@ -61,6 +61,44 @@ import Darwin
     let expected=Double(second-first)/ticksPerSecond
     assert(abs((events[7].4-events[6].4)-expected)<0.00001,"Each packet needs its own stamp, not the first stamp in the list")
     assert(events[6].5 && events[7].5)
-    print("PASS: MIDI plug-and-play after launch, two sources/channels, stable refresh, sustain, note-off, unplug and surviving input")
+    // A source can change unique ID without changing its endpoint handle.
+    // Treat that as ownership replacement, not a stable existing connection.
+    let staleIdentity = input.debugDeferredDelivery(endpoint:b,status:0x92,a:72,b:100)!
+    let replacementID = idB ^ 0x20000000
+    assert(replacementID != 0 && replacementID != idA)
+    assert(MIDIObjectSetIntegerProperty(b,kMIDIPropertyUniqueID,replacementID)==noErr)
+    tracked.insert(replacementID)
+    input.refresh()
+    assert(removed.filter { $0 == idB }.count == 1,
+           "Replacing a source identity must release the old owner's notes")
+    assert(input.sources.contains { $0.endpoint == b && $0.id == replacementID && $0.connected })
+    staleIdentity()
+    assert(events.count == 8, "A queued packet must not cross an identity replacement")
+    send(b,0x92,69,100)
+    wait { events.count == 9 }
+    assert(events.last!.0 == replacementID,
+           "New input must belong to the replacement identity, not the prior owner")
+    // A live source reconnects to the same endpoint after stop/start, but an
+    // event captured from the old connection must never be delivered there.
+    for _ in 0..<5 {
+        let staleRestart = input.debugDeferredDelivery(endpoint:b,status:0x92,a:73,b:100)!
+        let count = events.count
+        input.stop(); input.start()
+        assert(input.sources.contains { $0.endpoint == b && $0.id == replacementID && $0.connected })
+        staleRestart()
+        assert(events.count == count, "Stop/start must revoke queued packets")
+        assert(input.debugConnectionCount == input.sources.filter(\.connected).count)
+        send(b,0x92,74,100)
+        wait { events.count == count + 1 }
+        assert(events.last!.0 == replacementID)
+    }
+    let staleIgnored = input.debugDeferredDelivery(endpoint:b,status:0x92,a:75,b:100)!
+    let count = events.count
+    input.ignoreSources([replacementID]); input.ignoreSources([])
+    staleIgnored()
+    assert(events.count == count, "Ignoring and reopening a source revokes its queued events")
+    send(b,0x92,76,100)
+    wait { events.count == count + 1 }
+    print("PASS: MIDI plug-and-play after launch, two sources/channels, stable refresh, sustain, note-off, unplug, replaced identities, stale-packet rejection and surviving input")
  }
 }
