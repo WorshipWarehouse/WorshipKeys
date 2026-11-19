@@ -1576,6 +1576,15 @@ final class PerformanceStore: ObservableObject {
             }) { [weak self] success in
                 guard let self, let current = self.pendingLayerCommits[index], current.token == pending.token else { return }
                 self.pendingLayerCommits[index] = nil
+                // A newer fader/mute edit may have revoked candidate admission
+                // while its state setter owned the rack. Rollback restores the
+                // old mixer snapshot; reconcile the retained document's latest
+                // controls without ever committing the rejected proposal.
+                if !success, self.patch.id == pending.patchID, self.patch.layers.indices.contains(index),
+                   self.patch.layers[index] != previous, self.started && self.audio.running,
+                   self.audio.loadedUnit(channel: index, sound: self.patch.layers[index].external) != nil {
+                    self.audio.configure(index, self.patch.layers[index])
+                }
                 guard success, self.patch.id == pending.patchID, self.patch.layers.indices.contains(index),
                       self.patch.layers[index] == previous else { return }
                 self.finishLayerCommit(index, layer, previous: previous, preserveHeldNotes: preserveHeldNotes)
