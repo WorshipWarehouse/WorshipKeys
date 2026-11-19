@@ -756,7 +756,7 @@ final class ExternalInstrumentRack {
                     guard let unit, unit.auAudioUnit.scheduleMIDIEventBlock != nil else {
                         finish(.failure(error ?? ExternalInstrumentError.invalidComponent),failed:true); return
                     }
-                    do { try self.install(unit, channel: channel, ready: configureCandidate); finish(.success(())) }
+                    do { try self.install(unit, channel: channel, generation: generation, ready: configureCandidate); finish(.success(())) }
                     catch ExternalInstrumentError.superseded { finish(.failure(ExternalInstrumentError.superseded)) }
                     catch { finish(.failure(error),failed:true) }
                 }
@@ -783,7 +783,7 @@ final class ExternalInstrumentRack {
                     try sampler.loadSoundBankInstrument(at: file, program: sound.program, bankMSB: sound.bankMSB, bankLSB: sound.bankLSB)
                 } else if sound.kind == .samplerPreset {
                     try Self.verifySamples(file)
-                    try install(sampler, channel: channel, ready: configureCandidate) { let document=try SamplerAttack.load(sampler,file:file,minimum:attackMinimum,curve:hostVelocityCurve);self.rememberSampler(sampler,document:document) }
+                    try install(sampler, channel: channel, generation: generation, ready: configureCandidate) { let document=try SamplerAttack.load(sampler,file:file,minimum:attackMinimum,curve:hostVelocityCurve);self.rememberSampler(sampler,document:document) }
                     voices[channel]?.nativePreset=file;voices[channel]?.attackMinimum=attackMinimum;voices[channel]?.hostVelocityCurve=hostVelocityCurve
                     if sound.nativeSampler != nil {
                         // MainStage starts with unity volume/expression. Keep any
@@ -793,7 +793,7 @@ final class ExternalInstrumentRack {
                     completion(.success(()))
                     return
                 } else { try loadSample(sampler, url: file) }
-                try install(sampler, channel: channel, ready: configureCandidate)
+                try install(sampler, channel: channel, generation: generation, ready: configureCandidate)
                 completion(.success(()))
             } catch { completion(.failure(error)) }
         }
@@ -1102,18 +1102,22 @@ final class ExternalInstrumentRack {
             unit.auAudioUnit.fullStateForDocument = state
         }
         restoreControls(snapshot)
-        #if DEBUG
-        try injectGraphFault(.restoreSamplers)
-        #endif
-        try restoreSamplers(samplers)
-        restoreMixers(snapshot.mixers)
-        replayNotes()
-        try validateSamplerDisposals()
-        if wasRunning {
+        do {
             #if DEBUG
-            try injectGraphFault(.restartEngine)
+            try injectGraphFault(.restoreSamplers)
             #endif
-            engine.prepare(); try engine.start()
+            try restoreSamplers(samplers)
+            restoreMixers(snapshot.mixers)
+            replayNotes()
+            try validateSamplerDisposals()
+        } catch { throw GraphRollbackFailure.restoration(error) }
+        if wasRunning {
+            do {
+                #if DEBUG
+                try injectGraphFault(.restartEngine)
+                #endif
+                engine.prepare(); try engine.start()
+            } catch { throw GraphRollbackFailure.restart(error) }
         }
     }
     private func restoreControls(_ snapshot: Rollback) {
@@ -1140,12 +1144,29 @@ final class ExternalInstrumentRack {
             }
         }
     }
+    private enum GraphRollbackFailure: Error {
+        case restoration(Error)
+        case restart(Error)
+    }
+    /// Original documents survive commit filtering without retaining samplers
+    /// that tail pruning must destroy while the engine is stopped.
+    private struct RollbackSampler {
+        weak var sampler: AVAudioUnitSampler?
+        let document: [String: Any]
+    }
     private struct GraphEdit {
         var rollback: Rollback
         var mixers: [(AVAudioMixerNode, Float, Float)]
         var samplers: [(AVAudioUnitSampler, [String: Any])]
         var wasRunning: Bool
         var states: [(AVAudioUnit, [String: Any])] = []
+        var rollbackSamplers: [RollbackSampler]
+        init(rollback: Rollback, mixers: [(AVAudioMixerNode, Float, Float)],
+             samplers: [(AVAudioUnitSampler, [String: Any])], wasRunning: Bool) {
+            self.rollback = rollback; self.mixers = mixers
+            self.samplers = samplers; self.wasRunning = wasRunning
+            self.rollbackSamplers = samplers.map { RollbackSampler(sampler: $0.0, document: $0.1) }
+        }
     }
     private var graphBatchDepth = 0
     private(set) var graphGeneration: UInt64 = 0
@@ -1177,15 +1198,32 @@ final class ExternalInstrumentRack {
         // after `engine.start()`, which is the order #192 records.
         var edit: GraphEdit?
         swap(&edit, &pendingGraphEdit)
-        let finish = finishGraphChanges(&edit)
+        // A rejected operation is never eligible for activation. In particular,
+        // do not reload/replay/start its candidate before restoring the old graph.
+        var finish = operationError == nil ? finishGraphChanges(&edit) :
+            GraphFinish(edited: edit != nil, wasRunning: edit?.wasRunning ?? engine.isRunning)
         var rollbackSucceeded: Bool?
         var rollbackError: Error?
         if let edit, operationError != nil || finish.restoration != nil || finish.restart != nil {
             do {
-                try restoreGraph(edit.rollback, samplers: edit.samplers, states: edit.states, wasRunning: edit.wasRunning)
+                let active = Set(activeSamplers(in: edit.rollback.voices).map(ObjectIdentifier.init))
+                let originals = edit.rollbackSamplers.compactMap { saved -> (AVAudioUnitSampler, [String: Any])? in
+                    guard let sampler = saved.sampler, active.contains(ObjectIdentifier(sampler)) else { return nil }
+                    return (sampler, saved.document)
+                }
+                try restoreGraph(edit.rollback, samplers: originals, states: edit.states, wasRunning: edit.wasRunning)
                 rollbackSucceeded = true
             } catch {
-                rollbackSucceeded = false; rollbackError = error
+                rollbackSucceeded = false
+                switch error {
+                case GraphRollbackFailure.restoration(let cause):
+                    rollbackError = cause
+                    if operationError != nil { finish.restoration = cause }
+                case GraphRollbackFailure.restart(let cause):
+                    rollbackError = cause
+                    if operationError != nil { finish.restart = cause }
+                default: rollbackError = error
+                }
                 engine.stop()
             }
         }
@@ -1266,13 +1304,13 @@ final class ExternalInstrumentRack {
         }
         try operation()
     }
-    private func activeSamplers()->[AVAudioUnitSampler] {
+    private func activeSamplers(in snapshot: [Int: Voice]? = nil)->[AVAudioUnitSampler] {
         var result:[AVAudioUnitSampler]=[]
         func append(_ branch:ImportedBranchVoice) {
             if let sampler=branch.sampler {result.append(sampler)}
             for child in branch.children {append(child)}
         }
-        for voice in voices.values {
+        for voice in (snapshot ?? voices).values {
             if let sampler=voice.unit as? AVAudioUnitSampler {result.append(sampler)}
             for branch in voice.parallel {append(branch)}
         }
@@ -1342,6 +1380,9 @@ final class ExternalInstrumentRack {
         forget(ids, in: &edit.rollback)
         edit.mixers.removeAll { ids.contains(ObjectIdentifier($0.0)) }
         edit.samplers.removeAll { ids.contains(ObjectIdentifier($0.0)) }
+        edit.rollbackSamplers.removeAll { saved in
+            saved.sampler.map { ids.contains(ObjectIdentifier($0)) } ?? true
+        }
         edit.states.removeAll { ids.contains(ObjectIdentifier($0.0)) }
     }
     /// One order for a tail that will not return: mute, disconnect, detach, drop
@@ -1403,8 +1444,9 @@ final class ExternalInstrumentRack {
         engine.connect(mixer,to:destination,format:nil)
         enqueueRetiredTail(channel:channel,nodes:units.map{$0 as AVAudioNode}+[mixer as AVAudioNode],mixer:mixer)
     }
-    private func install(_ unit: AVAudioUnit, channel: Int, ready: (() throws -> Void)? = nil, configure: (() throws -> Void)? = nil) throws {
+    private func install(_ unit: AVAudioUnit, channel: Int, generation: UUID, ready: (() throws -> Void)? = nil, configure: (() throws -> Void)? = nil) throws {
         try editGraph {
+            guard generations[channel] == generation else { throw ExternalInstrumentError.superseded }
             engine.attach(unit)
             #if DEBUG
             debugLastCandidate = unit
@@ -1414,6 +1456,7 @@ final class ExternalInstrumentRack {
                 try injectGraphFault(.candidateAttached)
                 #endif
                 try configure?()
+                guard generations[channel] == generation else { throw ExternalInstrumentError.superseded }
                 if let sampler = unit as? AVAudioUnitSampler { rememberSampler(sampler) }
             } catch { engine.detach(unit); throw error }
             retire(channel)
@@ -1445,6 +1488,9 @@ final class ExternalInstrumentRack {
             voices[channel] = voice
             soundMeters.attach(meterMixer, channel: channel)
             try ready?()
+            // Vendor state setters can reenter host control code. Admission
+            // belongs to the request that still owns this channel afterward.
+            guard generations[channel] == generation else { throw ExternalInstrumentError.superseded }
             applyPitchBend(channel)
             #if DEBUG
             if let sampler = unit as? AVAudioUnitSampler {

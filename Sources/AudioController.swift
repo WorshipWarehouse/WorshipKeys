@@ -689,6 +689,9 @@ final class AudioController {
                 guard shouldInstall?() ?? true else { throw ExternalInstrumentError.superseded }
                 if self.patchLoading { rack.volume(channel: index, gain: 0, pan: layer.pan) }
                 if let state = layer.pluginState { try rack.restoreStateData(state, channel: index) }
+                // A state setter may reenter document controls. Revalidate the
+                // owner's current revision before permitting graph activation.
+                guard shouldInstall?() ?? true else { throw ExternalInstrumentError.superseded }
             }) { [weak self, weak previousUnit] result in
                 guard let self, self.configurationRequests[index] == request else { completion?(false); return }
                 switch result {
@@ -708,7 +711,15 @@ final class AudioController {
                 case .failure(let error):
                     rejected = true
                     if let e = error as? ExternalInstrumentError, case .superseded = e {
-                        self.unavailableConfigurations.remove(index)
+                        // Cancellation normally retains the old sound silently,
+                        // but must not hide a failed restart of the rollback.
+                        if let graph = rack.lastGraphFailure, graph.edited, graph.wasRunning, !self.engine.isRunning {
+                            let cause = graph.rollback ?? graph.restoration ?? graph.restart
+                            let failure = cause.map { NSError(domain: $0.domain, code: $0.code) as Error } ?? error
+                            self.onError?(self.changeFailure(failure, phase: .finishGraph, slot: index).localizedDescription)
+                        } else {
+                            self.unavailableConfigurations.remove(index)
+                        }
                         completion?(false)
                         return
                     }
