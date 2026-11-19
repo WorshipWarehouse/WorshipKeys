@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FA0400000000000000000002 /* LibraryAssetStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0400000000000000000001 /* LibraryAssetStaging.swift */; };
+		FA0400000000000000000003 /* LibraryAssetStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0400000000000000000001 /* LibraryAssetStaging.swift */; };
 		B5E7A1100000000000000001 /* SetlistShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E7A1100000000000000000 /* SetlistShare.swift */; };
 		B5E7A1100000000000000002 /* SetlistShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E7A1100000000000000000 /* SetlistShare.swift */; };
 		B5E7A1200000000000000001 /* FlexRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E7A1200000000000000000 /* FlexRouting.swift */; };
@@ -150,6 +152,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		FA0400000000000000000001 /* LibraryAssetStaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryAssetStaging.swift; sourceTree = "<group>"; };
 		B5E7A1100000000000000000 /* SetlistShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetlistShare.swift; sourceTree = "<group>"; };
 		B5E7A1200000000000000000 /* FlexRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlexRouting.swift; sourceTree = "<group>"; };
 		4D4954000000000000000000 /* StageKeys-MIT.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = StageKeys-MIT.txt; sourceTree = "<group>"; };
@@ -322,6 +325,7 @@
 			isa = PBXGroup;
 			children = (
 				9B335FDE6E2C622245507204 /* AssetDigest.swift */,
+				FA0400000000000000000001 /* LibraryAssetStaging.swift */,
 				7C1A5E9B2D3F4A6B8C0D1E01 /* NordPiano.swift */,
 				7C1A5E9B2D3F4A6B8C0D2E01 /* NordNative.swift */,
 				7C1A5E9B2D3F4A6B8C0D3E01 /* NordBundle.swift */,
@@ -502,6 +506,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				520101717224F0858CC76DB5 /* AssetDigest.swift in Sources */,
+				FA0400000000000000000002 /* LibraryAssetStaging.swift in Sources */,
 				7C1A5E9B2D3F4A6B8C0D1E02 /* NordPiano.swift in Sources */,
 				7C1A5E9B2D3F4A6B8C0D2E02 /* NordNative.swift in Sources */,
 				7C1A5E9B2D3F4A6B8C0D3E02 /* NordBundle.swift in Sources */,
@@ -564,6 +569,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A31EDCDD0A171DAAD05034EE /* AssetDigest.swift in Sources */,
+				FA0400000000000000000003 /* LibraryAssetStaging.swift in Sources */,
 				7C1A5E9B2D3F4A6B8C0D1E03 /* NordPiano.swift in Sources */,
 				7C1A5E9B2D3F4A6B8C0D2E03 /* NordNative.swift in Sources */,
 				7C1A5E9B2D3F4A6B8C0D3E03 /* NordBundle.swift in Sources */,
