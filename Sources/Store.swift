@@ -984,11 +984,12 @@ final class PerformanceStore: ObservableObject {
                 restoredAudioOutput = true
                 if let uid = preferredAudioOutputUID { try? audio.deviceController.select(uid: uid) }
             }
-            try audio.start()
+            try audio.start { self.audioStartGeneration == generation }
         } catch {
             handleAudioStartFailure(error, generation: generation)
             return
         }
+        guard audioStartGeneration == generation else { return }
         audio.master(master);audio.space(reverb)
         started = true
         audioStartup = .running
@@ -1021,6 +1022,12 @@ final class PerformanceStore: ObservableObject {
         metronome = clickEnabled
     }
     private func handleAudioStartFailure(_ error: Error, generation: UUID) {
+        // A late result belongs to the revoked attempt, not the current intent.
+        // Stop a backend that finished after Stop, but preserve a newer Start.
+        guard audioStartGeneration == generation else {
+            if audioStartup == .stopped { audio.stop() }
+            return
+        }
         cancelTransition(pinImmediately: true)
         started = false
         suspendPerformanceForUnexpectedAudioRecovery()
