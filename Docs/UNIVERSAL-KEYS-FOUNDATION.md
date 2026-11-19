@@ -2,6 +2,8 @@
 
 18 November 2026 · Review draft · Product name and `.ukpack` extension provisional.
 
+Current execution policy: macOS first, per [the project guide](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/40). Physical iPad development and qualification are deferred; Mac criteria close on Mac evidence. Preserve existing mobile code and applicable compilation checks.
+
 This document implements the blueprint's first architecture assignment, not its entire roadmap. No app identity, release status, persisted format or audio behavior changes here. The Swift package in `Proposals/UniversalKeys` is an executable contract experiment outside the app targets. Review architecture and migration before adopting it. It is deliberately incomplete and is not a package installer or a new playback engine.
 
 ## Evidence and present architecture
@@ -49,7 +51,11 @@ Target pipeline: range/velocity gate → transpose → zero or one MIDI effect �
 
 Full model must represent zones, velocity curves/crossfades, tuning, frame-based loops, release/voice groups, controllers, envelopes, filters, modulation and macro ranges/inversion; processor definitions carry identifiers, versions, units, bypass and smoothing policy. Snapshot states reference stable instrument/layer IDs and parameter IDs. Unsupported source topology is preserved with findings, never truncated to three slots without a report. Source and converted behavior have separate revision identifiers.
 
-The prototype tests only version admission, UUID identity, opaque source-byte retention, hashed asset references, basic zones/loops, pipeline slot count and finite parameters. It does not implement the complete modulation/plugin/controller model, content fingerprint, source hash verification, processor-specific ranges or playable-capability resolution. `nativeVerified` requires evidence references but those references must still be checked by a future evidence resolver. Bare Codable is not an admission API; use `decodeValidated`.
+The canonical-contract package now exposes public Foundation value types for zones/key and velocity crossfades, controller ranges, envelopes/filter, processor versions/units, slot-addressed macros, AU identity/state hashes, source/converted revisions, findings and required capabilities. The reviewed implementation reuses the existing `ukey-002-model-contract` work and fixes admission and resolution defects; see [the contract](UNIVERSAL-KEYS-MODEL.md).
+
+Admission rejects unknown structured fields rather than dropping them, preserves optional opaque extension fragments and source bytes, refuses duplicate JSON keys/deep input, validates source hashes when recorded and computes a bounded sorted-key model fingerprint. `PlaybackContext` explicitly supplies verified assets, plugin states, installed exact plugin identities and supported engine/processor/capability identifiers. Missing dependencies never default to installed. An evidence URL is metadata, not reference-test verification.
+
+This package is still outside the app targets. It is the executable data contract for downstream asset admission, migration, package transport and runtime integration; no existing imported sound is silently migrated or relabeled by this PR. No filesystem/audio rendering occurs here. `decodeValidated`/`encodedValidated` are admission APIs; bare Codable is not one. Processor schemas/units are independent StageKeys model choices, not vendor mappings or measured sonic parity.
 
 | Adapter | Representation / required report |
 | --- | --- |
@@ -99,7 +105,7 @@ Local issue drafts only; no GitHub writes or issue-state changes were made. Each
 | F11 P1 Ableton subset | F06, F07 | Synthetic parser corpus, collected assets, explicit unsupported devices; capture assistant separately reviewed; UKEY-005 |
 | F12 P1 Nord subset | F06, F07 | Per-format decoding/program evidence and missing-engine report; carry #215, #246, #247; UKEY-007 |
 | F13 P1 private cloud | F06 | Separate sync revisions/restore points, conflicts, interrupted transfer and clean-device restore; carry #121; UKEY-008 |
-| F14 P0 qualification | starts F02; release after F09 | Hardware MIDI latency, 48 kHz/128 and 256 frames, eight-hour soak, supported memory budgets and physical iPad AUv3; carry #4, #238; UKEY-010 |
+| F14 P0 qualification | starts F02; Mac release after F09 | Mac hardware MIDI latency, 48 kHz/128 and 256 frames, eight-hour soak and supported memory budgets; physical iPad AUv3 is deferred; carry #4, #238; UKEY-010 |
 
 First release scope: reliable offline sample/supported MainStage performance, processing, five-source tonic and local portable instruments. Expanded Ableton/Nord/cloud remain separately qualified capabilities. Signing, distribution and release actions require explicit requests. Licenses remain MIT for authored work with all scoped third-party notices retained; no vendor sounds or plugin binaries are added.
 
@@ -107,4 +113,4 @@ First release scope: reliable offline sample/supported MainStage performance, pr
 
 Run the independent proposal with `swift test --package-path Proposals/UniversalKeys --scratch-path /private/tmp/stagekeys-foundation-build`. Tests generate metadata only and do not use private content. Existing Xcode targets and release gates are unchanged. App builds, live audio, vendor fidelity, hardware latency, physical iPad and clean-device migration are separate checks and are not established by this prototype.
 
-Local result (18 November 2026): the independent Swift package built and all five XCTest cases passed, with zero failures and no private-fixture skips. Default cache locations were unwritable in the workspace sandbox; rerun used temporary compiler caches and disabled SwiftPM's nested sandbox as documented in the proposal README. This confirms only the listed model checks. No app release builds or hardware checks were run because no app target/source changed.
+Initial prototype result (18 November 2026): the independent Swift package built and all five original XCTest cases passed, with zero failures and no private-fixture skips. Updated contract validation and additional regressions are documented in UNIVERSAL-KEYS-MODEL.md. Default cache locations were unwritable in the workspace sandbox; rerun used temporary compiler caches and disabled SwiftPM's nested sandbox as documented in the proposal README. This confirms only the listed model checks. No app release builds or hardware checks were run because no app target/source changed.
