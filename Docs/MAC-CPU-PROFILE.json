@@ -1,0 +1,1110 @@
+{
+  "analysisScript": "import xml.etree.ElementTree as E\nfrom pathlib import Path\nfrom collections import Counter\nimport hashlib,json,sys\nfolder=Path(sys.argv[1]); root=E.parse(folder/'samples.xml').getroot()\nids={e.get('id'):e for e in root.iter() if e.get('id')}\ndef resolve(e):\n    while e is not None and e.get('ref'): e=ids[e.get('ref')]\n    return e\nleaf=Counter();inclusive=Counter();binary=Counter();count=0;weight=0\nfor row in root.iter('row'):\n    timestamp=int(resolve(row.find('sample-time')).text)\n    if not 5_000_000_000<=timestamp<15_000_000_000: continue\n    process=resolve(row.find('process'))\n    if process is None or 'MacQualification' not in process.get('fmt',''): continue\n    stack=resolve(row.find('tagged-backtrace'))\n    if stack is None: continue\n    frames=[resolve(e) for e in stack.findall('frame')]\n    if not frames: continue\n    w=int(resolve(row.find('weight')).text);count+=1;weight+=w\n    names=[e.get('name','?') for e in frames]\n    leaf[names[0]]+=w\n    image=resolve(frames[0].find('binary'));binary[image.get('name','?') if image is not None else '?']+=w\n    for name in set(names):inclusive[name]+=w\nif not weight: raise ValueError('No target samples in selected interval')\ndef rows(counter):\n    return [{'symbol':n,'weightNanoseconds':v,'percent':100*v/weight} for n,v in counter.most_common(25)]\nresult={'scope':'own-process sampled stack weight; not measured function durations or hardware deadlines','traceIntervalSeconds':[5,15],'samples':count,'totalWeightNanoseconds':weight,'leafSymbols':rows(leaf),'inclusiveSymbols':rows(inclusive),'leafBinaries':rows(binary),'inputSHA256':hashlib.sha256((folder/'samples.xml').read_bytes()).hexdigest()}\n(folder/'attribution.json').write_text(json.dumps(result,indent=2)+'\\n')\nprint(json.dumps({'samples':count,'leafBinaries':rows(binary)[:5],'leafSymbols':rows(leaf)[:5]},indent=2))\n",
+  "analysisScriptSHA256": "78b35da181e5c57ec609bbf468994ec18764defd9bc0803c62cf84fc2e5f7b3f",
+  "date": "2026-11-19",
+  "profiles": [
+    {
+      "attribution": {
+        "inclusiveSymbols": [
+          {
+            "percent": 99.97911008982662,
+            "symbol": "main",
+            "weightNanoseconds": 4786000000
+          },
+          {
+            "percent": 99.97911008982662,
+            "symbol": "specialized static MacQualification.run()",
+            "weightNanoseconds": 4786000000
+          },
+          {
+            "percent": 99.97911008982662,
+            "symbol": "start",
+            "weightNanoseconds": 4786000000
+          },
+          {
+            "percent": 99.97911008982662,
+            "symbol": "specialized static MacQualification.main()",
+            "weightNanoseconds": 4786000000
+          },
+          {
+            "percent": 97.13808230624608,
+            "symbol": "AudioController.offlineBlock(frames:)",
+            "weightNanoseconds": 4650000000
+          },
+          {
+            "percent": 96.42782536035095,
+            "symbol": "-[AVAudioEngine renderOffline:toBuffer:error:]",
+            "weightNanoseconds": 4616000000
+          },
+          {
+            "percent": 96.3651556298308,
+            "symbol": "AVAudioEngineGraph::RenderToABL(unsigned int, AudioBufferList*, int*)",
+            "weightNanoseconds": 4613000000
+          },
+          {
+            "percent": 96.3442657196574,
+            "symbol": "__26-[AUAudioUnit renderBlock]_block_invoke",
+            "weightNanoseconds": 4612000000
+          },
+          {
+            "percent": 96.3442657196574,
+            "symbol": "invocation function for block in AUGraphNodeGenericIOV3::AllocateInputBlock()",
+            "weightNanoseconds": 4612000000
+          },
+          {
+            "percent": 96.3442657196574,
+            "symbol": "AUGraphNodeGenericIOV3::RenderToABL(unsigned int, AudioBufferList*, long long)",
+            "weightNanoseconds": 4612000000
+          },
+          {
+            "percent": 96.32337580948402,
+            "symbol": "0x107e362f4",
+            "weightNanoseconds": 4611000000
+          },
+          {
+            "percent": 96.32337580948402,
+            "symbol": "0x107e374bc",
+            "weightNanoseconds": 4611000000
+          },
+          {
+            "percent": 96.32337580948402,
+            "symbol": "AudioUnitRender",
+            "weightNanoseconds": 4611000000
+          },
+          {
+            "percent": 96.30248589931064,
+            "symbol": "AUAudioUnitV2Bridge_Renderer::renderInputProc(void*, unsigned int*, AudioTimeStamp const*, unsigned int, unsigned int, AudioBufferList*)",
+            "weightNanoseconds": 4610000000
+          },
+          {
+            "percent": 96.30248589931064,
+            "symbol": "0x107df9528",
+            "weightNanoseconds": 4610000000
+          },
+          {
+            "percent": 96.30248589931064,
+            "symbol": "0x107df98d0",
+            "weightNanoseconds": 4610000000
+          },
+          {
+            "percent": 96.28159598913724,
+            "symbol": "invocation function for block in AUGraphNodeBaseV3::AllocateInputBlock()",
+            "weightNanoseconds": 4609000000
+          },
+          {
+            "percent": 96.23981616879047,
+            "symbol": "invocation function for block in CopyInnerInputBlock(AUGraphNodeBaseV3*)",
+            "weightNanoseconds": 4607000000
+          },
+          {
+            "percent": 96.17714643827031,
+            "symbol": "0x107ddff48",
+            "weightNanoseconds": 4604000000
+          },
+          {
+            "percent": 96.17714643827031,
+            "symbol": "0x107de1a68",
+            "weightNanoseconds": 4604000000
+          },
+          {
+            "percent": 96.17714643827031,
+            "symbol": "0x107e2fd90",
+            "weightNanoseconds": 4604000000
+          },
+          {
+            "percent": 96.17714643827031,
+            "symbol": "0x107de129c",
+            "weightNanoseconds": 4604000000
+          },
+          {
+            "percent": 96.0309170670566,
+            "symbol": "invocation function for block in AUGraphMultiBusNode::AllocateInputBlock()",
+            "weightNanoseconds": 4597000000
+          },
+          {
+            "percent": 95.78023814497598,
+            "symbol": "0x107e016d0",
+            "weightNanoseconds": 4585000000
+          },
+          {
+            "percent": 95.67578859410905,
+            "symbol": "0x107e357e0",
+            "weightNanoseconds": 4580000000
+          }
+        ],
+        "inputSHA256": "86d8765f733720eec09f728fbbbf1417572e5fac484f692807af4f209f52edd8",
+        "leafBinaries": [
+          {
+            "percent": 47.336536452893256,
+            "symbol": "libUWKQualificationCore.dylib",
+            "weightNanoseconds": 2266000000
+          },
+          {
+            "percent": 33.026947984123666,
+            "symbol": "CoreAudio",
+            "weightNanoseconds": 1581000000
+          },
+          {
+            "percent": 4.950908711092542,
+            "symbol": "AudioToolboxCore",
+            "weightNanoseconds": 237000000
+          },
+          {
+            "percent": 2.799247963233758,
+            "symbol": "caulk",
+            "weightNanoseconds": 134000000
+          },
+          {
+            "percent": 2.402339669939419,
+            "symbol": "libsystem_m.dylib",
+            "weightNanoseconds": 115000000
+          },
+          {
+            "percent": 2.3605598495926468,
+            "symbol": "libsystem_kernel.dylib",
+            "weightNanoseconds": 113000000
+          },
+          {
+            "percent": 2.130770837685398,
+            "symbol": "AVFAudio",
+            "weightNanoseconds": 102000000
+          },
+          {
+            "percent": 1.7338625443910591,
+            "symbol": "libsystem_platform.dylib",
+            "weightNanoseconds": 83000000
+          },
+          {
+            "percent": 0.9400459578023814,
+            "symbol": "libswiftCore.dylib",
+            "weightNanoseconds": 45000000
+          },
+          {
+            "percent": 0.5640275746814288,
+            "symbol": "libobjc.A.dylib",
+            "weightNanoseconds": 27000000
+          },
+          {
+            "percent": 0.5013578441612702,
+            "symbol": "libsystem_malloc.dylib",
+            "weightNanoseconds": 24000000
+          },
+          {
+            "percent": 0.2715688322540213,
+            "symbol": "libsystem_pthread.dylib",
+            "weightNanoseconds": 13000000
+          },
+          {
+            "percent": 0.2297890119072488,
+            "symbol": "?",
+            "weightNanoseconds": 11000000
+          },
+          {
+            "percent": 0.1880091915604763,
+            "symbol": "libvDSP.dylib",
+            "weightNanoseconds": 9000000
+          },
+          {
+            "percent": 0.1880091915604763,
+            "symbol": "libobjcMsgSend.dylib",
+            "weightNanoseconds": 9000000
+          },
+          {
+            "percent": 0.12533946104031754,
+            "symbol": "MacQualification",
+            "weightNanoseconds": 6000000
+          },
+          {
+            "percent": 0.12533946104031754,
+            "symbol": "libswiftCoreAudio.dylib",
+            "weightNanoseconds": 6000000
+          },
+          {
+            "percent": 0.04177982034677251,
+            "symbol": "Foundation",
+            "weightNanoseconds": 2000000
+          },
+          {
+            "percent": 0.020889910173386254,
+            "symbol": "CoreFoundation",
+            "weightNanoseconds": 1000000
+          },
+          {
+            "percent": 0.020889910173386254,
+            "symbol": "libsystem_blocks.dylib",
+            "weightNanoseconds": 1000000
+          },
+          {
+            "percent": 0.020889910173386254,
+            "symbol": "libobjcMsgSend6.dylib",
+            "weightNanoseconds": 1000000
+          },
+          {
+            "percent": 0.020889910173386254,
+            "symbol": "libdispatch.dylib",
+            "weightNanoseconds": 1000000
+          }
+        ],
+        "leafSymbols": [
+          {
+            "percent": 25.172341758930436,
+            "symbol": "effectProcess",
+            "weightNanoseconds": 1205000000
+          },
+          {
+            "percent": 9.358679757677042,
+            "symbol": "sk_render",
+            "weightNanoseconds": 448000000
+          },
+          {
+            "percent": 9.233340296636724,
+            "symbol": "sk_process_effects_stereo",
+            "weightNanoseconds": 442000000
+          },
+          {
+            "percent": 5.2851472738667225,
+            "symbol": "0x107dfb4ec",
+            "weightNanoseconds": 253000000
+          },
+          {
+            "percent": 3.530394819302277,
+            "symbol": "0x107e21d5c",
+            "weightNanoseconds": 169000000
+          },
+          {
+            "percent": 3.279715897221642,
+            "symbol": "0x107e0c444",
+            "weightNanoseconds": 157000000
+          },
+          {
+            "percent": 2.0263212868184666,
+            "symbol": "0x107e1ea74",
+            "weightNanoseconds": 97000000
+          },
+          {
+            "percent": 2.0263212868184666,
+            "symbol": "mach_absolute_time",
+            "weightNanoseconds": 97000000
+          },
+          {
+            "percent": 2.0263212868184666,
+            "symbol": "StereoMultiCoefsSRC_Neon",
+            "weightNanoseconds": 97000000
+          },
+          {
+            "percent": 1.6711928138709005,
+            "symbol": "0x107e1d98c",
+            "weightNanoseconds": 80000000
+          },
+          {
+            "percent": 1.566743263003969,
+            "symbol": "0x107e362f4",
+            "weightNanoseconds": 75000000
+          },
+          {
+            "percent": 1.483183622310424,
+            "symbol": "_platform_memmove",
+            "weightNanoseconds": 71000000
+          },
+          {
+            "percent": 1.4205138917902653,
+            "symbol": "<deduplicated_symbol>",
+            "weightNanoseconds": 68000000
+          },
+          {
+            "percent": 1.3787340714434928,
+            "symbol": "commands",
+            "weightNanoseconds": 66000000
+          },
+          {
+            "percent": 1.3369542510967203,
+            "symbol": "0x107de1a68",
+            "weightNanoseconds": 64000000
+          },
+          {
+            "percent": 1.2951744307499478,
+            "symbol": "__exp10f",
+            "weightNanoseconds": 62000000
+          },
+          {
+            "percent": 1.1071652391894715,
+            "symbol": "0x107e1bd44",
+            "weightNanoseconds": 53000000
+          },
+          {
+            "percent": 0.8355964069354502,
+            "symbol": "tap_cubic_capacity",
+            "weightNanoseconds": 40000000
+          },
+          {
+            "percent": 0.7938165865886777,
+            "symbol": "0x107de129c",
+            "weightNanoseconds": 38000000
+          },
+          {
+            "percent": 0.7520367662419052,
+            "symbol": "0x107e1e190",
+            "weightNanoseconds": 36000000
+          },
+          {
+            "percent": 0.6893670357217464,
+            "symbol": "0x107e2b9ac",
+            "weightNanoseconds": 33000000
+          },
+          {
+            "percent": 0.6684771255483601,
+            "symbol": "0x107d8fc8c",
+            "weightNanoseconds": 32000000
+          },
+          {
+            "percent": 0.6475872153749739,
+            "symbol": "0x107e3529c",
+            "weightNanoseconds": 31000000
+          },
+          {
+            "percent": 0.6058073950282014,
+            "symbol": "0x107e1c11c",
+            "weightNanoseconds": 29000000
+          },
+          {
+            "percent": 0.6058073950282014,
+            "symbol": "log10f",
+            "weightNanoseconds": 29000000
+          }
+        ],
+        "samples": 4787,
+        "scope": "own-process sampled stack weight; not measured function durations or hardware deadlines",
+        "totalWeightNanoseconds": 4787000000,
+        "traceIntervalSeconds": [
+          5,
+          15
+        ]
+      },
+      "command": [
+        "xcrun",
+        "xctrace",
+        "record",
+        "--template",
+        "Time Profiler",
+        "--output",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128/cpu.trace",
+        "--time-limit",
+        "25s",
+        "--env",
+        "STAGEKEYS_DATA_DIR=/private/tmp/ukeys-f14-evidence/time-profiler-128/data",
+        "--target-stdout",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128/target.log",
+        "--launch",
+        "--",
+        "/private/tmp/ukeys-f14-evidence/measurement-build/build/MacQualification",
+        "run",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128/configuration.json",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128"
+      ],
+      "configuration": {
+        "blockFrames": 128,
+        "durationSeconds": 15,
+        "effects": true,
+        "layers": 15,
+        "maximumAdjacentJump": 0.2,
+        "maximumAverageCPUPercent": 100,
+        "maximumControlGapSeconds": 2,
+        "maximumRSSBytes": 2147483648,
+        "maximumRSSGrowthBytes": 268435456,
+        "maximumReleaseRMS": 1e-05,
+        "maximumRenderP99Ratio": 0.8,
+        "minimumSignalRMS": 1e-05,
+        "polyphony": 4,
+        "recoveryIntervalSeconds": 0,
+        "reportIntervalSeconds": 5.0,
+        "tonic": true,
+        "wallPaced": true
+      },
+      "name": "time-profiler-128",
+      "provenance": {
+        "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)\nTarget: arm64-apple-darwin27.2.0\nThread model: posix\nInstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin",
+        "coreSHA256": "f8b9fa7e871bf24deb8961f991b07d6bc7f776455ffe3d20884809d481026109",
+        "dirty": true,
+        "executableSHA256": "69dde89fc2987d3becd4d261deb63bcb0269b6a6f2a0714fd8751848c88cd05a",
+        "hardwareQualified": false,
+        "machine": "Mac16,10",
+        "memoryBytes": 17179869184,
+        "optimization": "Swift -O / C -O2, DEBUG diagnostic instrumentation",
+        "os": "macOS-27.2-arm64-arm-64bit-Mach-O",
+        "python": "3.14.7 (main, Aug  5 2026, 10:29:49) [Clang 21.0.0 (clang-2100.1.1.101)]",
+        "revision": "02d4087322358e1b6df3c9ca291fc1ecf741fd22",
+        "schemaVersion": 1,
+        "sourceSHA256": {
+          "Sources/AssetDigest.swift": "cbd9ca04ecb3243c4b4b5a89ee88d3ee710d27baeed52129d80d33b86a512aa1",
+          "Sources/AudioController.swift": "b88d12b608dbe6ee43e83cc2489f11b37ef1e09eccb6592d3dd13c2f1d79e9d5",
+          "Sources/AudioDevices.swift": "a4f072c6d145a6da6c61be172e5a87fd30591fdcbe965ba32ba78af86b91bbe3",
+          "Sources/AudioDiagnosticRecorder.swift": "86238975877a7df50b8db51a94cdeb064eb3f53f453f4c20acc53d024d3a6665",
+          "Sources/AudioEffectParameters.swift": "e4006ed8b2858aceab5e1832aa2873ae05cb60d7796eefb008388f58d383c771",
+          "Sources/Bridge.h": "2b021836cedd1956349ee0d331719e6f5c2e92fe9d9726a49b3b2ccf49861819",
+          "Sources/BuiltinEffectUnit.swift": "27ed91e371fccb3904eaf56bd7688e856ec0636ebb7914d9db50b9af15b149bf",
+          "Sources/ChannelSettings.swift": "b5d35d33384ddc1b7f8751f5ae5ea9dc34215fe0ad0d1b78fd11578963033f72",
+          "Sources/CreamCoat.c": "2fa8f368aec5e45b23e546bac8e46e46bd572bd66cb4902304ba723f930a3727",
+          "Sources/CreamCoat.h": "398075e39f9b6ccc262a4baef626fe795069eb5db7cfd58d1a734e6078a93e59",
+          "Sources/EQBandwidth.swift": "3fbe46db54a2a42e19c80dcb0f9229aa2452604788b0de499014c9c680362a36",
+          "Sources/EXSCaptureCompatibility.swift": "c99070587d7d9322d90cd9e17859c0e508c9fff1a8146436e4ed3f075c7905b4",
+          "Sources/EXSNative.swift": "443b50eb1e672fd2253ca82c25ca8fb7d52bd90142c0e0841c95d5f99a2f2dce",
+          "Sources/ExternalInstruments.swift": "56dfbe7a7a2c352e21522dbefbe6381c3c18402ac789d73c25458f476ec88e34",
+          "Sources/ExternalMIDIOutput.swift": "b0a078adf41c2ffd048d3e77f6039eb5e026b87a590848187dbf511636f29124",
+          "Sources/ExternalSound.swift": "a9c6dc9c1c05c55a3b52cab50ebe80793a27e8ac721f0fd0623799adf781d83a",
+          "Sources/FlexRouting.swift": "540be0a8313b4e30e1453bb4a6e40f19225052d9c2a506a1f0e289d65ebb0d75",
+          "Sources/ImportedAudioGraph.swift": "5b43c07010819d44838d383e80790bf702643e79292fd04aa6b356a32277102b",
+          "Sources/LibraryBackup.swift": "aaecd3f8d0278437f00f939901f20a1cc89ad5d57b2b5b644f855ad9f30d9217",
+          "Sources/LibraryBrowserModel.swift": "b7d3548a44268d1c2352fc35bb6e2b6e04753ded509556aea457c987adea478b",
+          "Sources/LibraryBulkImport.swift": "423893bdd5962c494e47cab46c16247fe26a41f0c7dd19660f8ee8860561545c",
+          "Sources/MIDIAudioTimeline.swift": "002c7b70782c41da8a9778f656ebfa0b833c4bde81633e93855412e2a8f629bf",
+          "Sources/MIDIControlTarget.swift": "4cac9ed38edc0da3ebdc89f4ca13ed4e429b86bf8955be59f215373ea6add739",
+          "Sources/MIDIDeliveryPolicy.swift": "cdb6e1553074d3b25a72fe55b92eca51ee68487ae97304206011e3051d59fd61",
+          "Sources/MIDIFXProcessor.swift": "2c2cebc5d68ca17e13a9a1668435212a8482365a81e94c48c4843e5aa1393751",
+          "Sources/MIDIInput.swift": "6f21e312adf1e5aa9d24d7bf5c9292882f59833fd41a9d94d443dfa6eb18d550",
+          "Sources/MIDIPrograms.swift": "6b9006f2ba887c27371121bce2740a6525fc9705160f714976641405541e1eb8",
+          "Sources/MainStagePatch.swift": "df52f0439af5631661e267a516da57b7a95150ada0f1500007725732f081abd3",
+          "Sources/MainStageProcessing.swift": "7a300e2d625dee4b92813d0ae5c767bf07dcaa51bbd8615659c3986c8e59ff5c",
+          "Sources/Models.swift": "94d606461a9d7e1c523ef7bb862f410fd6794fc8c02bf1824b2b1240baf53704",
+          "Sources/NordBundle.swift": "977e6da10b40d76b2c43ae3be2d5f393f350ed5205f75fd08ce0dbf48af40896",
+          "Sources/NordNative.swift": "0420c78287eb98340433f85da1d2a5aeb5920c0c7e08945ffcfc47888b5b493d",
+          "Sources/NordPiano.swift": "90bbb49ba26839619d19f073bbce5d7c3bf9d101710fd03a55e3f69cf1451f18",
+          "Sources/PluginEditorModel.swift": "fcdae0072d8773f0d5ad0fafa10e8f450eaa0e6e308afc5641b764152a69df44",
+          "Sources/PluginParameterModel.swift": "e1c4520afefe9dcf244f05f5f7516b0925d8ed13dc5d03248c540701061d8714",
+          "Sources/SamplerInterchange.swift": "41f182a8d3877bcddd4bbb2d78d0201d3322b9c8a2b023338156be29dc50535f",
+          "Sources/SessionSettings.swift": "c5047a312714107d68fe36f6a40a7a5c681b03f9b95a2dd6785adb17b708fe30",
+          "Sources/SetlistLibrary.swift": "062eb144ea2cfb74f5fca584adc032bde6c03ec108d3d4661139b1f2ab2928a4",
+          "Sources/SetlistShare.swift": "c0d7b514d2a177ee9a3635a798d5f7f102de0bcaa76ed9d9225480ef2aafafc9",
+          "Sources/ShimmerPitch.h": "3be11ae239b1d0996b7775b7afd9516a305d81fdc4cf38a45604bb717ccc5cc3",
+          "Sources/SnapshotMorph.swift": "fd3a49d2a2e1cf8981764aa12f71c65627ffbd637477d5b7f34c6aa07a06ebc3",
+          "Sources/SoundLibrary.swift": "6e7d27894ded35e9809a01d739ad94980d9f5e9bf2bd383db6b069a3dfb7fd1f",
+          "Sources/StageA11y.swift": "f05be89489bcafdae50c590b5c0364345e23492b95092513cb1b6887b19362e7",
+          "Sources/StageKeysSampler.swift": "e090fb04c79cefd47a24f4d592f8584826c53f11540edf86bd667240388f52b9",
+          "Sources/Store.swift": "4525b55f84c0c30e1b056e54a2557e0c15f80c5401be602a606c5d8fa291216f",
+          "Sources/SundayFactoryVoicing.swift": "959e66aef9c22824b16feebebb653ee7f927a9b4de624dc162e340b84e0681b2",
+          "Sources/Synth.c": "d389c98c484cec427d560652665248bac49fb4e5adf3a52a4c1e1545c8f5817b",
+          "Sources/Synth.h": "b65eb1458f9f6108cf52457912fd81be0a50e4824f5565cbc8b5450069e68f1b",
+          "Tests/FixtureSupport.swift": "702acae9a7be3622c67320f886c96774ab1f751a82a947820ab1ea7fc66ad2df",
+          "Tests/run-local-library.py": "d2bd10a9fa58081e65631a97896b0691f125093b19ef942d04fc203074b0d8e3",
+          "Tests/test-library.sh": "337bb9f2519e0b83e824f5f0cbda22a962faf9212a394fe9c400fab190fb3396",
+          "Tools/MacQualification.swift": "eccedcd6ad7ee9a9dd8cfad289632b76bd49bdf9f741abab9cfc768166cab5e5",
+          "Tools/mac_capture.py": "63323443744aa51ff0abc997eaaba0c9fa502e4658e51496f769dc60ada07496",
+          "Tools/qualify-mac.py": "fa89773447bf0de0b5eee986bead4d150207254308bc9e51ec14b832e4893210"
+        },
+        "swift": "swift-driver version: 1.168.6 Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+        "xcode": "Xcode 27.2\nBuild version 27B52"
+      },
+      "rawArtifactSHA256": {
+        "attribution.json": "be4e6e58731af4e5a4e7a4f7852055919c8ceabaf40251e3924828be89cd3306",
+        "configuration.json": "d89dd607675c5b895d57611e7154e22164ded7dcdda0f9b33eba6a2d6fda50e9",
+        "journal.jsonl": "b8fbd251cd8f937f5e5401dbfd8c281286dafddde1f30749efda716d3698eb54",
+        "profile-manifest.json": "9cd07d4f88059e4e48fe1aeef29a5324fa2a11f3869707680a5a6f0ff38a485a",
+        "result.json": "7932355d7276f4d2719cacd020b23130e18e1985b0827f0243ffed9b3c74b648",
+        "samples.xml": "86d8765f733720eec09f728fbbbf1417572e5fac484f692807af4f209f52edd8",
+        "target.log": "3e93347430785b2077c12895f93c1ba60fdf28b1a523c9641b94b1327903ab1a",
+        "toc.xml": "c2271a369a635251c8ad44d436e2a8c81ec5e79773d7a64b45fba83794f4c362"
+      },
+      "recordingDurationSeconds": 18.752361,
+      "recordingEndReason": "Target app exited",
+      "result": {
+        "adjacentJumpThresholdCount": 0,
+        "appleSamplerComponentVersion": 65536,
+        "audibleClicks": null,
+        "averageProcessCPUPercent": 48.09546667969124,
+        "blocks": 5625,
+        "failures": [
+          "offline p99 render-cost budget exceeded; not a hardware underrun measurement"
+        ],
+        "hardwareQualified": false,
+        "hardwareUnderruns": null,
+        "invalidSamples": 0,
+        "maximumAdjacentJump": 0.0004644019063562155,
+        "mode": "offline",
+        "offlineBlocksOverNominalDuration": 33,
+        "overloadSamples": 0,
+        "peak": 0.022206095978617668,
+        "pendingNoteOwners": 0,
+        "processCPUSeconds": 7.319229,
+        "processLifetimePeakRSSBytes": 420167680,
+        "recoveries": 0,
+        "releaseRMS": 0,
+        "renderCostMilliseconds": {
+          "p50UpperBound": 1.23,
+          "p95UpperBound": 1.96,
+          "p99UpperBound": 2.47,
+          "worst": 19.868875
+        },
+        "rssBaselineBytes": 295567360,
+        "rssGrowthBytes": 124600320,
+        "rssObservedPeakBytes": 420167680,
+        "sampleSeconds": 15,
+        "schemaVersion": 1,
+        "signalRMS": 0.006113723091118167,
+        "status": "failed",
+        "wallPaced": true,
+        "wallSeconds": 15.218126583,
+        "wiredLatencyMilliseconds": null
+      },
+      "targetExitStatus": "1",
+      "targetTermination": "exit(1)",
+      "tool": "xctrace version 27.2 (27B52)",
+      "xctraceReturnCode": 54
+    },
+    {
+      "attribution": {
+        "inclusiveSymbols": [
+          {
+            "percent": 99.87216946676406,
+            "symbol": "main",
+            "weightNanoseconds": 5469000000
+          },
+          {
+            "percent": 99.87216946676406,
+            "symbol": "specialized static MacQualification.main()",
+            "weightNanoseconds": 5469000000
+          },
+          {
+            "percent": 99.87216946676406,
+            "symbol": "start",
+            "weightNanoseconds": 5469000000
+          },
+          {
+            "percent": 99.83564645726808,
+            "symbol": "specialized static MacQualification.run()",
+            "weightNanoseconds": 5467000000
+          },
+          {
+            "percent": 96.95032870708546,
+            "symbol": "AudioController.offlineBlock(frames:)",
+            "weightNanoseconds": 5309000000
+          },
+          {
+            "percent": 96.05551497443389,
+            "symbol": "-[AVAudioEngine renderOffline:toBuffer:error:]",
+            "weightNanoseconds": 5260000000
+          },
+          {
+            "percent": 95.96420745069393,
+            "symbol": "AVAudioEngineGraph::RenderToABL(unsigned int, AudioBufferList*, int*)",
+            "weightNanoseconds": 5255000000
+          },
+          {
+            "percent": 95.90942293644996,
+            "symbol": "AUGraphNodeGenericIOV3::RenderToABL(unsigned int, AudioBufferList*, long long)",
+            "weightNanoseconds": 5252000000
+          },
+          {
+            "percent": 95.87289992695398,
+            "symbol": "invocation function for block in AUGraphNodeGenericIOV3::AllocateInputBlock()",
+            "weightNanoseconds": 5250000000
+          },
+          {
+            "percent": 95.854638422206,
+            "symbol": "__26-[AUAudioUnit renderBlock]_block_invoke",
+            "weightNanoseconds": 5249000000
+          },
+          {
+            "percent": 95.81811541271001,
+            "symbol": "0x1056022f4",
+            "weightNanoseconds": 5247000000
+          },
+          {
+            "percent": 95.81811541271001,
+            "symbol": "0x1056034bc",
+            "weightNanoseconds": 5247000000
+          },
+          {
+            "percent": 95.81811541271001,
+            "symbol": "AudioUnitRender",
+            "weightNanoseconds": 5247000000
+          },
+          {
+            "percent": 95.79985390796202,
+            "symbol": "0x1055c5528",
+            "weightNanoseconds": 5246000000
+          },
+          {
+            "percent": 95.76333089846604,
+            "symbol": "AUAudioUnitV2Bridge_Renderer::renderInputProc(void*, unsigned int*, AudioTimeStamp const*, unsigned int, unsigned int, AudioBufferList*)",
+            "weightNanoseconds": 5244000000
+          },
+          {
+            "percent": 95.74506939371804,
+            "symbol": "invocation function for block in CopyInnerInputBlock(AUGraphNodeBaseV3*)",
+            "weightNanoseconds": 5243000000
+          },
+          {
+            "percent": 95.74506939371804,
+            "symbol": "0x1055c58d0",
+            "weightNanoseconds": 5243000000
+          },
+          {
+            "percent": 95.74506939371804,
+            "symbol": "invocation function for block in AUGraphNodeBaseV3::AllocateInputBlock()",
+            "weightNanoseconds": 5243000000
+          },
+          {
+            "percent": 95.5989773557341,
+            "symbol": "0x1055fbd90",
+            "weightNanoseconds": 5235000000
+          },
+          {
+            "percent": 95.5989773557341,
+            "symbol": "0x1055ad29c",
+            "weightNanoseconds": 5235000000
+          },
+          {
+            "percent": 95.58071585098612,
+            "symbol": "0x1055ada68",
+            "weightNanoseconds": 5234000000
+          },
+          {
+            "percent": 95.54419284149014,
+            "symbol": "0x1055abf48",
+            "weightNanoseconds": 5232000000
+          },
+          {
+            "percent": 95.50766983199415,
+            "symbol": "invocation function for block in AUGraphMultiBusNode::AllocateInputBlock()",
+            "weightNanoseconds": 5230000000
+          },
+          {
+            "percent": 95.47114682249817,
+            "symbol": "0x1055cd6d0",
+            "weightNanoseconds": 5228000000
+          },
+          {
+            "percent": 95.36157779401023,
+            "symbol": "0x1056017e0",
+            "weightNanoseconds": 5222000000
+          }
+        ],
+        "inputSHA256": "187e54b10c48a5ee5af5a693a45847fe4e68b9443a8f171e3a6c7a771b76d6e8",
+        "leafBinaries": [
+          {
+            "percent": 49.43389335281227,
+            "symbol": "libUWKQualificationCore.dylib",
+            "weightNanoseconds": 2707000000
+          },
+          {
+            "percent": 31.482834185536888,
+            "symbol": "CoreAudio",
+            "weightNanoseconds": 1724000000
+          },
+          {
+            "percent": 5.076698319941563,
+            "symbol": "AudioToolboxCore",
+            "weightNanoseconds": 278000000
+          },
+          {
+            "percent": 2.7027027027027026,
+            "symbol": "libsystem_m.dylib",
+            "weightNanoseconds": 148000000
+          },
+          {
+            "percent": 2.66617969320672,
+            "symbol": "caulk",
+            "weightNanoseconds": 146000000
+          },
+          {
+            "percent": 2.1548575602629656,
+            "symbol": "libsystem_kernel.dylib",
+            "weightNanoseconds": 118000000
+          },
+          {
+            "percent": 1.8444119795471148,
+            "symbol": "AVFAudio",
+            "weightNanoseconds": 101000000
+          },
+          {
+            "percent": 1.3513513513513513,
+            "symbol": "libsystem_platform.dylib",
+            "weightNanoseconds": 74000000
+          },
+          {
+            "percent": 0.9313367421475529,
+            "symbol": "libsystem_malloc.dylib",
+            "weightNanoseconds": 51000000
+          },
+          {
+            "percent": 0.9130752373995618,
+            "symbol": "libswiftCore.dylib",
+            "weightNanoseconds": 50000000
+          },
+          {
+            "percent": 0.2921840759678597,
+            "symbol": "libobjc.A.dylib",
+            "weightNanoseconds": 16000000
+          },
+          {
+            "percent": 0.23739956172388604,
+            "symbol": "MacQualification",
+            "weightNanoseconds": 13000000
+          },
+          {
+            "percent": 0.20087655222790357,
+            "symbol": "?",
+            "weightNanoseconds": 11000000
+          },
+          {
+            "percent": 0.14609203798392986,
+            "symbol": "libobjcMsgSend.dylib",
+            "weightNanoseconds": 8000000
+          },
+          {
+            "percent": 0.14609203798392986,
+            "symbol": "libsystem_pthread.dylib",
+            "weightNanoseconds": 8000000
+          },
+          {
+            "percent": 0.1095690284879474,
+            "symbol": "libvDSP.dylib",
+            "weightNanoseconds": 6000000
+          },
+          {
+            "percent": 0.09130752373995617,
+            "symbol": "libobjcMsgSend6.dylib",
+            "weightNanoseconds": 5000000
+          },
+          {
+            "percent": 0.0547845142439737,
+            "symbol": "libswiftCoreAudio.dylib",
+            "weightNanoseconds": 3000000
+          },
+          {
+            "percent": 0.036523009495982466,
+            "symbol": "libsystem_blocks.dylib",
+            "weightNanoseconds": 2000000
+          },
+          {
+            "percent": 0.036523009495982466,
+            "symbol": "libswift_Concurrency.dylib",
+            "weightNanoseconds": 2000000
+          },
+          {
+            "percent": 0.036523009495982466,
+            "symbol": "libc++abi.dylib",
+            "weightNanoseconds": 2000000
+          },
+          {
+            "percent": 0.018261504747991233,
+            "symbol": "libobjcMsgSend3.dylib",
+            "weightNanoseconds": 1000000
+          },
+          {
+            "percent": 0.018261504747991233,
+            "symbol": "CoreFoundation",
+            "weightNanoseconds": 1000000
+          },
+          {
+            "percent": 0.018261504747991233,
+            "symbol": "Foundation",
+            "weightNanoseconds": 1000000
+          }
+        ],
+        "leafSymbols": [
+          {
+            "percent": 26.91745799853908,
+            "symbol": "effectProcess",
+            "weightNanoseconds": 1474000000
+          },
+          {
+            "percent": 9.75164353542732,
+            "symbol": "sk_process_effects_stereo",
+            "weightNanoseconds": 534000000
+          },
+          {
+            "percent": 9.696859021183345,
+            "symbol": "sk_render",
+            "weightNanoseconds": 531000000
+          },
+          {
+            "percent": 7.341124908692477,
+            "symbol": "0x1055c74ec",
+            "weightNanoseconds": 402000000
+          },
+          {
+            "percent": 2.9948867786705624,
+            "symbol": "0x1055d8444",
+            "weightNanoseconds": 164000000
+          },
+          {
+            "percent": 2.6296566837107376,
+            "symbol": "0x1055edd5c",
+            "weightNanoseconds": 144000000
+          },
+          {
+            "percent": 2.2096420745069394,
+            "symbol": "0x1056022f4",
+            "weightNanoseconds": 121000000
+          },
+          {
+            "percent": 2.0635500365230093,
+            "symbol": "StereoMultiCoefsSRC_Neon",
+            "weightNanoseconds": 113000000
+          },
+          {
+            "percent": 1.9905040175310447,
+            "symbol": "0x1055eaa74",
+            "weightNanoseconds": 109000000
+          },
+          {
+            "percent": 1.552227903579255,
+            "symbol": "mach_absolute_time",
+            "weightNanoseconds": 85000000
+          },
+          {
+            "percent": 1.5339663988312637,
+            "symbol": "<deduplicated_symbol>",
+            "weightNanoseconds": 84000000
+          },
+          {
+            "percent": 1.3878743608473338,
+            "symbol": "__exp10f",
+            "weightNanoseconds": 76000000
+          },
+          {
+            "percent": 1.33308984660336,
+            "symbol": "0x1055e998c",
+            "weightNanoseconds": 73000000
+          },
+          {
+            "percent": 1.1504747991234479,
+            "symbol": "_platform_memmove",
+            "weightNanoseconds": 63000000
+          },
+          {
+            "percent": 1.095690284879474,
+            "symbol": "commands",
+            "weightNanoseconds": 60000000
+          },
+          {
+            "percent": 0.9861212563915267,
+            "symbol": "0x1055e7d44",
+            "weightNanoseconds": 54000000
+          },
+          {
+            "percent": 0.7852447041636231,
+            "symbol": "tap_cubic_capacity",
+            "weightNanoseconds": 43000000
+          },
+          {
+            "percent": 0.7669831994156319,
+            "symbol": "0x1055e811c",
+            "weightNanoseconds": 42000000
+          },
+          {
+            "percent": 0.6939371804236669,
+            "symbol": "0x1055ad29c",
+            "weightNanoseconds": 38000000
+          },
+          {
+            "percent": 0.6391526661796932,
+            "symbol": "log10f",
+            "weightNanoseconds": 35000000
+          },
+          {
+            "percent": 0.620891161431702,
+            "symbol": "0x10555bc8c",
+            "weightNanoseconds": 34000000
+          },
+          {
+            "percent": 0.620891161431702,
+            "symbol": "0x1055ada68",
+            "weightNanoseconds": 34000000
+          },
+          {
+            "percent": 0.5843681519357194,
+            "symbol": "0x1055f79ac",
+            "weightNanoseconds": 32000000
+          },
+          {
+            "percent": 0.547845142439737,
+            "symbol": "0x10560129c",
+            "weightNanoseconds": 30000000
+          },
+          {
+            "percent": 0.5295836376917458,
+            "symbol": "tanhf",
+            "weightNanoseconds": 29000000
+          }
+        ],
+        "samples": 5476,
+        "scope": "own-process sampled stack weight; not measured function durations or hardware deadlines",
+        "totalWeightNanoseconds": 5476000000,
+        "traceIntervalSeconds": [
+          5,
+          15
+        ]
+      },
+      "command": [
+        "xcrun",
+        "xctrace",
+        "record",
+        "--template",
+        "Time Profiler",
+        "--output",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128-repeat/cpu.trace",
+        "--time-limit",
+        "25s",
+        "--env",
+        "STAGEKEYS_DATA_DIR=/private/tmp/ukeys-f14-evidence/time-profiler-128-repeat/data",
+        "--target-stdout",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128-repeat/target.log",
+        "--launch",
+        "--",
+        "/private/tmp/ukeys-f14-evidence/measurement-build/build/MacQualification",
+        "run",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128-repeat/configuration.json",
+        "/private/tmp/ukeys-f14-evidence/time-profiler-128-repeat"
+      ],
+      "configuration": {
+        "blockFrames": 128,
+        "durationSeconds": 15,
+        "effects": true,
+        "layers": 15,
+        "maximumAdjacentJump": 0.2,
+        "maximumAverageCPUPercent": 100,
+        "maximumControlGapSeconds": 2,
+        "maximumRSSBytes": 2147483648,
+        "maximumRSSGrowthBytes": 268435456,
+        "maximumReleaseRMS": 1e-05,
+        "maximumRenderP99Ratio": 0.8,
+        "minimumSignalRMS": 1e-05,
+        "polyphony": 4,
+        "recoveryIntervalSeconds": 0,
+        "reportIntervalSeconds": 5.0,
+        "tonic": true,
+        "wallPaced": true
+      },
+      "name": "time-profiler-128-repeat",
+      "provenance": {
+        "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)\nTarget: arm64-apple-darwin27.2.0\nThread model: posix\nInstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin",
+        "coreSHA256": "f8b9fa7e871bf24deb8961f991b07d6bc7f776455ffe3d20884809d481026109",
+        "dirty": true,
+        "executableSHA256": "69dde89fc2987d3becd4d261deb63bcb0269b6a6f2a0714fd8751848c88cd05a",
+        "hardwareQualified": false,
+        "machine": "Mac16,10",
+        "memoryBytes": 17179869184,
+        "optimization": "Swift -O / C -O2, DEBUG diagnostic instrumentation",
+        "os": "macOS-27.2-arm64-arm-64bit-Mach-O",
+        "python": "3.14.7 (main, Aug  5 2026, 10:29:49) [Clang 21.0.0 (clang-2100.1.1.101)]",
+        "revision": "02d4087322358e1b6df3c9ca291fc1ecf741fd22",
+        "schemaVersion": 1,
+        "sourceSHA256": {
+          "Sources/AssetDigest.swift": "cbd9ca04ecb3243c4b4b5a89ee88d3ee710d27baeed52129d80d33b86a512aa1",
+          "Sources/AudioController.swift": "b88d12b608dbe6ee43e83cc2489f11b37ef1e09eccb6592d3dd13c2f1d79e9d5",
+          "Sources/AudioDevices.swift": "a4f072c6d145a6da6c61be172e5a87fd30591fdcbe965ba32ba78af86b91bbe3",
+          "Sources/AudioDiagnosticRecorder.swift": "86238975877a7df50b8db51a94cdeb064eb3f53f453f4c20acc53d024d3a6665",
+          "Sources/AudioEffectParameters.swift": "e4006ed8b2858aceab5e1832aa2873ae05cb60d7796eefb008388f58d383c771",
+          "Sources/Bridge.h": "2b021836cedd1956349ee0d331719e6f5c2e92fe9d9726a49b3b2ccf49861819",
+          "Sources/BuiltinEffectUnit.swift": "27ed91e371fccb3904eaf56bd7688e856ec0636ebb7914d9db50b9af15b149bf",
+          "Sources/ChannelSettings.swift": "b5d35d33384ddc1b7f8751f5ae5ea9dc34215fe0ad0d1b78fd11578963033f72",
+          "Sources/CreamCoat.c": "2fa8f368aec5e45b23e546bac8e46e46bd572bd66cb4902304ba723f930a3727",
+          "Sources/CreamCoat.h": "398075e39f9b6ccc262a4baef626fe795069eb5db7cfd58d1a734e6078a93e59",
+          "Sources/EQBandwidth.swift": "3fbe46db54a2a42e19c80dcb0f9229aa2452604788b0de499014c9c680362a36",
+          "Sources/EXSCaptureCompatibility.swift": "c99070587d7d9322d90cd9e17859c0e508c9fff1a8146436e4ed3f075c7905b4",
+          "Sources/EXSNative.swift": "443b50eb1e672fd2253ca82c25ca8fb7d52bd90142c0e0841c95d5f99a2f2dce",
+          "Sources/ExternalInstruments.swift": "56dfbe7a7a2c352e21522dbefbe6381c3c18402ac789d73c25458f476ec88e34",
+          "Sources/ExternalMIDIOutput.swift": "b0a078adf41c2ffd048d3e77f6039eb5e026b87a590848187dbf511636f29124",
+          "Sources/ExternalSound.swift": "a9c6dc9c1c05c55a3b52cab50ebe80793a27e8ac721f0fd0623799adf781d83a",
+          "Sources/FlexRouting.swift": "540be0a8313b4e30e1453bb4a6e40f19225052d9c2a506a1f0e289d65ebb0d75",
+          "Sources/ImportedAudioGraph.swift": "5b43c07010819d44838d383e80790bf702643e79292fd04aa6b356a32277102b",
+          "Sources/LibraryBackup.swift": "aaecd3f8d0278437f00f939901f20a1cc89ad5d57b2b5b644f855ad9f30d9217",
+          "Sources/LibraryBrowserModel.swift": "b7d3548a44268d1c2352fc35bb6e2b6e04753ded509556aea457c987adea478b",
+          "Sources/LibraryBulkImport.swift": "423893bdd5962c494e47cab46c16247fe26a41f0c7dd19660f8ee8860561545c",
+          "Sources/MIDIAudioTimeline.swift": "002c7b70782c41da8a9778f656ebfa0b833c4bde81633e93855412e2a8f629bf",
+          "Sources/MIDIControlTarget.swift": "4cac9ed38edc0da3ebdc89f4ca13ed4e429b86bf8955be59f215373ea6add739",
+          "Sources/MIDIDeliveryPolicy.swift": "cdb6e1553074d3b25a72fe55b92eca51ee68487ae97304206011e3051d59fd61",
+          "Sources/MIDIFXProcessor.swift": "2c2cebc5d68ca17e13a9a1668435212a8482365a81e94c48c4843e5aa1393751",
+          "Sources/MIDIInput.swift": "6f21e312adf1e5aa9d24d7bf5c9292882f59833fd41a9d94d443dfa6eb18d550",
+          "Sources/MIDIPrograms.swift": "6b9006f2ba887c27371121bce2740a6525fc9705160f714976641405541e1eb8",
+          "Sources/MainStagePatch.swift": "df52f0439af5631661e267a516da57b7a95150ada0f1500007725732f081abd3",
+          "Sources/MainStageProcessing.swift": "7a300e2d625dee4b92813d0ae5c767bf07dcaa51bbd8615659c3986c8e59ff5c",
+          "Sources/Models.swift": "94d606461a9d7e1c523ef7bb862f410fd6794fc8c02bf1824b2b1240baf53704",
+          "Sources/NordBundle.swift": "977e6da10b40d76b2c43ae3be2d5f393f350ed5205f75fd08ce0dbf48af40896",
+          "Sources/NordNative.swift": "0420c78287eb98340433f85da1d2a5aeb5920c0c7e08945ffcfc47888b5b493d",
+          "Sources/NordPiano.swift": "90bbb49ba26839619d19f073bbce5d7c3bf9d101710fd03a55e3f69cf1451f18",
+          "Sources/PluginEditorModel.swift": "fcdae0072d8773f0d5ad0fafa10e8f450eaa0e6e308afc5641b764152a69df44",
+          "Sources/PluginParameterModel.swift": "e1c4520afefe9dcf244f05f5f7516b0925d8ed13dc5d03248c540701061d8714",
+          "Sources/SamplerInterchange.swift": "41f182a8d3877bcddd4bbb2d78d0201d3322b9c8a2b023338156be29dc50535f",
+          "Sources/SessionSettings.swift": "c5047a312714107d68fe36f6a40a7a5c681b03f9b95a2dd6785adb17b708fe30",
+          "Sources/SetlistLibrary.swift": "062eb144ea2cfb74f5fca584adc032bde6c03ec108d3d4661139b1f2ab2928a4",
+          "Sources/SetlistShare.swift": "c0d7b514d2a177ee9a3635a798d5f7f102de0bcaa76ed9d9225480ef2aafafc9",
+          "Sources/ShimmerPitch.h": "3be11ae239b1d0996b7775b7afd9516a305d81fdc4cf38a45604bb717ccc5cc3",
+          "Sources/SnapshotMorph.swift": "fd3a49d2a2e1cf8981764aa12f71c65627ffbd637477d5b7f34c6aa07a06ebc3",
+          "Sources/SoundLibrary.swift": "6e7d27894ded35e9809a01d739ad94980d9f5e9bf2bd383db6b069a3dfb7fd1f",
+          "Sources/StageA11y.swift": "f05be89489bcafdae50c590b5c0364345e23492b95092513cb1b6887b19362e7",
+          "Sources/StageKeysSampler.swift": "e090fb04c79cefd47a24f4d592f8584826c53f11540edf86bd667240388f52b9",
+          "Sources/Store.swift": "4525b55f84c0c30e1b056e54a2557e0c15f80c5401be602a606c5d8fa291216f",
+          "Sources/SundayFactoryVoicing.swift": "959e66aef9c22824b16feebebb653ee7f927a9b4de624dc162e340b84e0681b2",
+          "Sources/Synth.c": "d389c98c484cec427d560652665248bac49fb4e5adf3a52a4c1e1545c8f5817b",
+          "Sources/Synth.h": "b65eb1458f9f6108cf52457912fd81be0a50e4824f5565cbc8b5450069e68f1b",
+          "Tests/FixtureSupport.swift": "702acae9a7be3622c67320f886c96774ab1f751a82a947820ab1ea7fc66ad2df",
+          "Tests/run-local-library.py": "d2bd10a9fa58081e65631a97896b0691f125093b19ef942d04fc203074b0d8e3",
+          "Tests/test-library.sh": "337bb9f2519e0b83e824f5f0cbda22a962faf9212a394fe9c400fab190fb3396",
+          "Tools/MacQualification.swift": "eccedcd6ad7ee9a9dd8cfad289632b76bd49bdf9f741abab9cfc768166cab5e5",
+          "Tools/mac_capture.py": "63323443744aa51ff0abc997eaaba0c9fa502e4658e51496f769dc60ada07496",
+          "Tools/qualify-mac.py": "fa89773447bf0de0b5eee986bead4d150207254308bc9e51ec14b832e4893210"
+        },
+        "swift": "swift-driver version: 1.168.6 Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+        "xcode": "Xcode 27.2\nBuild version 27B52"
+      },
+      "rawArtifactSHA256": {
+        "attribution.json": "d3f28030108b1992d9138f4dab939aac0a98aa5d2fea9a1a3c401bf24cfe7434",
+        "configuration.json": "d89dd607675c5b895d57611e7154e22164ded7dcdda0f9b33eba6a2d6fda50e9",
+        "journal.jsonl": "29ef2b987a5b95fe5b2467a2efd48cacee4c6d047d8922dad3c43158907eca51",
+        "profile-manifest.json": "d61e9845775a142c76cd179eba2c4a800adc23a0833989f2a1b6f6688e4315b8",
+        "result.json": "35195b354fb24e62bcda1d64e7b8de4d2c3cff6184e48a30064349a9317d549a",
+        "samples.xml": "187e54b10c48a5ee5af5a693a45847fe4e68b9443a8f171e3a6c7a771b76d6e8",
+        "target.log": "287b75ddcb2a81dd88bef3505e4d8de9ef77c820d907416a3513416536d08701",
+        "toc.xml": "3f460f39bc0293615323e02320b760918587a1a418e8f9404764b3815f0fab9c"
+      },
+      "recordingDurationSeconds": 16.870017,
+      "recordingEndReason": "Target app exited",
+      "result": {
+        "adjacentJumpThresholdCount": 0,
+        "appleSamplerComponentVersion": 65536,
+        "audibleClicks": null,
+        "averageProcessCPUPercent": 54.908819130668974,
+        "blocks": 5625,
+        "failures": [
+          "offline p99 render-cost budget exceeded; not a hardware underrun measurement"
+        ],
+        "hardwareQualified": false,
+        "hardwareUnderruns": null,
+        "invalidSamples": 0,
+        "maximumAdjacentJump": 0.0004644019063562155,
+        "mode": "offline",
+        "offlineBlocksOverNominalDuration": 70,
+        "overloadSamples": 0,
+        "peak": 0.022206095978617668,
+        "pendingNoteOwners": 0,
+        "processCPUSeconds": 8.354684,
+        "processLifetimePeakRSSBytes": 420462592,
+        "recoveries": 0,
+        "releaseRMS": 0,
+        "renderCostMilliseconds": {
+          "p50UpperBound": 1.37,
+          "p95UpperBound": 2.32,
+          "p99UpperBound": 2.79,
+          "worst": 15.380416
+        },
+        "rssBaselineBytes": 296828928,
+        "rssGrowthBytes": 123633664,
+        "rssObservedPeakBytes": 420462592,
+        "sampleSeconds": 15,
+        "schemaVersion": 1,
+        "signalRMS": 0.006113723091118167,
+        "status": "failed",
+        "wallPaced": true,
+        "wallSeconds": 15.215559417,
+        "wiredLatencyMilliseconds": null
+      },
+      "targetExitStatus": "1",
+      "targetTermination": "exit(1)",
+      "tool": "xctrace version 27.2 (27B52)",
+      "xctraceReturnCode": 54
+    }
+  ],
+  "scope": "Two own-process Time Profiler observations, not hardware qualification or a measured improvement"
+}

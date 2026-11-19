@@ -147,4 +147,6 @@ artifact gates passed. Physical iPad remains deferred. Hosted Actions are blocke
 by the account payment/spending restriction; local checks do not replace them.
 The observation manifest records the dirty source bytes used at measurement;
 subsequent documentation and an analyzer EOF whitespace cleanup do not revise
-those historical hashes. No Instruments attribution was performed in these runs.
+those historical hashes. No Instruments attribution was performed in those uninstrumented runs.
+Follow-up own-process CPU attribution is recorded separately in
+[MAC-CPU-PROFILE.md](MAC-CPU-PROFILE.md); it does not replace their timing evidence.
