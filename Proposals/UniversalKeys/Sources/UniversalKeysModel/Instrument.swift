@@ -11,33 +11,35 @@ import Foundation
 // (F05) or audio rendering. All limits are provisional and need device
 // qualification; see Docs/UNIVERSAL-KEYS-FOUNDATION.md.
 
-enum ModelError: Error, Equatable {
+public enum ModelError: Error, Equatable {
     case unsupportedVersion
     case invalid
     case unknownField(String)
 }
 
-enum SourceKind: String, Codable {
+public enum SourceKind: String, Codable {
     case native, mainStage, ableton, nord, audioUnit, sample
 }
 
 /// Portable instrument family. Distinct from `SourceKind` (where the sound
 /// came from): this declares what the converted instrument needs to play.
-enum InstrumentType: String, Codable {
+public enum InstrumentType: String, Codable {
     case multisampler, synthesizer, plugin, externalMIDI
 }
 
-enum Representation: String, Codable {
+public enum Representation: String, Codable {
     case nativeVerified, approximation, captured, pluginRequired, externalMIDI, unsupported
 }
 
 /// Playable-capability resolution. A parsed file or finite render never
 /// upgrades fidelity by itself; callers must resolve this against the
 /// actual device (installed plugins, sample assets, evidence checks).
-enum Playability: String, Codable, Equatable {
+public enum Playability: String, Codable, Equatable {
     case playableNative
     case requiresPlugin
     case requiresCapture
+    case requiresAssets, requiresCapabilities, requiresExternalMIDI
+    case playablePlugin, playableExternalMIDI
     case unplayable
 }
 
@@ -103,42 +105,51 @@ func requireHex64(_ s: String) -> Bool {
     s.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
 }
 
-private func strictKeys(_ keys: [String], allowed: Set<String>, context: String) throws {
-    for key in keys where !allowed.contains(key) {
+private struct AnyJSONKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+}
+
+private func strictKeys(_ decoder: Decoder, allowed: Set<String>, context: String) throws {
+    // Enum CodingKeys.allKeys omits unknown keys before validation can see them.
+    let keys = try decoder.container(keyedBy: AnyJSONKey.self).allKeys.map(\.stringValue)
+    for key in keys.sorted() where !allowed.contains(key) {
         throw ModelError.unknownField("\(context).\(key)")
     }
 }
 
 // MARK: - Assets
 
-struct Asset: Codable, Equatable {
-    var sha256: String
-    var byteCount: Int
-    var path: String
+public struct Asset: Codable, Equatable {
+    public var sha256: String
+    public var byteCount: Int
+    public var path: String
 
     enum CodingKeys: String, CodingKey { case sha256, byteCount, path }
 
-    init(sha256: String, byteCount: Int, path: String) {
+    public init(sha256: String, byteCount: Int, path: String) {
         self.sha256 = sha256; self.byteCount = byteCount; self.path = path
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue), allowed: ["sha256", "byteCount", "path"], context: "asset")
+        try strictKeys(decoder, allowed: ["sha256", "byteCount", "path"], context: "asset")
         sha256 = try c.decode(String.self, forKey: .sha256)
         byteCount = try c.decode(Int.self, forKey: .byteCount)
         path = try c.decode(String.self, forKey: .path)
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(sha256, forKey: .sha256)
         try c.encode(byteCount, forKey: .byteCount)
         try c.encode(path, forKey: .path)
     }
 
-    func validate() throws {
-        guard requireHex64(sha256), byteCount >= 0,
+    public func validate() throws {
+        guard requireHex64(sha256), byteCount > 0,
               path == "samples/\(sha256).wav" else { throw ModelError.invalid }
     }
 }
@@ -148,50 +159,52 @@ struct Asset: Codable, Equatable {
 /// One multisample zone. Frame indices use [start, end); nil loop means no
 /// loop. Crossfade, curve, tuning and group fields are part of the
 /// authoritative map — converters must not silently drop them.
-struct Zone: Codable, Equatable {
-    var asset: String
-    var root: Int
-    var low: Int
-    var high: Int
-    var velocityLow: Int
-    var velocityHigh: Int
-    var start: Int
-    var end: Int
-    var loopStart: Int?
-    var loopEnd: Int?
-    var tuningCents: Double
+public struct Zone: Codable, Equatable {
+    public var asset: String
+    public var root: Int
+    public var low: Int
+    public var high: Int
+    public var velocityLow: Int
+    public var velocityHigh: Int
+    public var start: Int
+    public var end: Int
+    public var loopStart: Int?
+    public var loopEnd: Int?
+    public var tuningCents: Double
     // Added in the F03 contract; defaulted so existing fixtures still decode.
-    var velocityCrossfade: Int = 0
-    var velocityCurve: String = "linear"
-    var voiceGroup: Int? = nil
-    var releaseGroup: Int? = nil
+    public var keyCrossfade: Int = 0
+    public var velocityCrossfade: Int = 0
+    public var velocityCurve: String = "linear"
+    public var voiceGroup: Int? = nil
+    public var releaseGroup: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case asset, root, low, high, velocityLow, velocityHigh, start, end,
              loopStart, loopEnd, tuningCents, velocityCrossfade, velocityCurve,
-             voiceGroup, releaseGroup
+             voiceGroup, releaseGroup, keyCrossfade
     }
 
-    init(asset: String, root: Int, low: Int, high: Int,
+    public init(asset: String, root: Int, low: Int, high: Int,
          velocityLow: Int, velocityHigh: Int, start: Int, end: Int,
          loopStart: Int? = nil, loopEnd: Int? = nil, tuningCents: Double = 0,
-         velocityCrossfade: Int = 0, velocityCurve: String = "linear",
+         keyCrossfade: Int = 0, velocityCrossfade: Int = 0, velocityCurve: String = "linear",
          voiceGroup: Int? = nil, releaseGroup: Int? = nil) {
         self.asset = asset; self.root = root; self.low = low; self.high = high
         self.velocityLow = velocityLow; self.velocityHigh = velocityHigh
         self.start = start; self.end = end
         self.loopStart = loopStart; self.loopEnd = loopEnd
         self.tuningCents = tuningCents
+        self.keyCrossfade = keyCrossfade
         self.velocityCrossfade = velocityCrossfade; self.velocityCurve = velocityCurve
         self.voiceGroup = voiceGroup; self.releaseGroup = releaseGroup
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["asset", "root", "low", "high", "velocityLow", "velocityHigh",
                                  "start", "end", "loopStart", "loopEnd", "tuningCents",
-                                 "velocityCrossfade", "velocityCurve", "voiceGroup", "releaseGroup"],
+                                 "velocityCrossfade", "velocityCurve", "voiceGroup", "releaseGroup", "keyCrossfade"],
                        context: "zone")
         asset = try c.decode(String.self, forKey: .asset)
         root = try c.decode(Int.self, forKey: .root)
@@ -204,13 +217,14 @@ struct Zone: Codable, Equatable {
         loopStart = try c.decodeIfPresent(Int.self, forKey: .loopStart)
         loopEnd = try c.decodeIfPresent(Int.self, forKey: .loopEnd)
         tuningCents = try c.decode(Double.self, forKey: .tuningCents)
+        keyCrossfade = try c.decodeIfPresent(Int.self, forKey: .keyCrossfade) ?? 0
         velocityCrossfade = try c.decodeIfPresent(Int.self, forKey: .velocityCrossfade) ?? 0
         velocityCurve = try c.decodeIfPresent(String.self, forKey: .velocityCurve) ?? "linear"
         voiceGroup = try c.decodeIfPresent(Int.self, forKey: .voiceGroup)
         releaseGroup = try c.decodeIfPresent(Int.self, forKey: .releaseGroup)
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(asset, forKey: .asset)
         try c.encode(root, forKey: .root)
@@ -223,13 +237,14 @@ struct Zone: Codable, Equatable {
         try c.encodeIfPresent(loopStart, forKey: .loopStart)
         try c.encodeIfPresent(loopEnd, forKey: .loopEnd)
         try c.encode(tuningCents, forKey: .tuningCents)
+        try c.encode(keyCrossfade, forKey: .keyCrossfade)
         try c.encode(velocityCrossfade, forKey: .velocityCrossfade)
         try c.encode(velocityCurve, forKey: .velocityCurve)
         try c.encodeIfPresent(voiceGroup, forKey: .voiceGroup)
         try c.encodeIfPresent(releaseGroup, forKey: .releaseGroup)
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard (0...127).contains(root), (0...127).contains(low), (low...127).contains(high),
               (1...127).contains(velocityLow), (velocityLow...127).contains(velocityHigh),
               start >= 0, end > start, tuningCents.isFinite,
@@ -237,6 +252,7 @@ struct Zone: Codable, Equatable {
         guard ["linear", "convex", "concave", "exponential", "sCurve"].contains(velocityCurve) else {
             throw ModelError.invalid
         }
+        guard (0...(high - low)).contains(keyCrossfade) else { throw ModelError.invalid }
         let span = velocityHigh - velocityLow
         guard (0...127).contains(velocityCrossfade), velocityCrossfade <= span else {
             throw ModelError.invalid
@@ -255,22 +271,22 @@ struct Zone: Codable, Equatable {
 
 /// Per-instrument controller routing. Ranges are stored (not just on/off) so
 /// a converter can report inversion and limits instead of dropping them.
-struct ControllerMap: Codable, Equatable {
-    var sustainEnabled: Bool = true
-    var cc1Min: Double = 0
-    var cc1Max: Double = 1
-    var aftertouchEnabled: Bool = false
-    var expressionMin: Double = 0
-    var expressionMax: Double = 1
-    var pitchBendSemitones: Int = 2
-    var pitchBendInverted: Bool = false
+public struct ControllerMap: Codable, Equatable {
+    public var sustainEnabled: Bool = true
+    public var cc1Min: Double = 0
+    public var cc1Max: Double = 1
+    public var aftertouchEnabled: Bool = false
+    public var expressionMin: Double = 0
+    public var expressionMax: Double = 1
+    public var pitchBendSemitones: Int = 2
+    public var pitchBendInverted: Bool = false
 
     enum CodingKeys: String, CodingKey {
         case sustainEnabled, cc1Min, cc1Max, aftertouchEnabled,
              expressionMin, expressionMax, pitchBendSemitones, pitchBendInverted
     }
 
-    init(sustainEnabled: Bool = true, cc1Min: Double = 0, cc1Max: Double = 1,
+    public init(sustainEnabled: Bool = true, cc1Min: Double = 0, cc1Max: Double = 1,
          aftertouchEnabled: Bool = false, expressionMin: Double = 0, expressionMax: Double = 1,
          pitchBendSemitones: Int = 2, pitchBendInverted: Bool = false) {
         self.sustainEnabled = sustainEnabled
@@ -281,9 +297,9 @@ struct ControllerMap: Codable, Equatable {
         self.pitchBendInverted = pitchBendInverted
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["sustainEnabled", "cc1Min", "cc1Max", "aftertouchEnabled",
                                  "expressionMin", "expressionMax", "pitchBendSemitones", "pitchBendInverted"],
                        context: "controllers")
@@ -297,7 +313,7 @@ struct ControllerMap: Codable, Equatable {
         pitchBendInverted = try c.decodeIfPresent(Bool.self, forKey: .pitchBendInverted) ?? false
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(sustainEnabled, forKey: .sustainEnabled)
         try c.encode(cc1Min, forKey: .cc1Min)
@@ -309,7 +325,7 @@ struct ControllerMap: Codable, Equatable {
         try c.encode(pitchBendInverted, forKey: .pitchBendInverted)
     }
 
-    func validate() throws {
+    public func validate() throws {
         for v in [cc1Min, cc1Max, expressionMin, expressionMax] {
             guard v.isFinite, (0...1).contains(v) else { throw ModelError.invalid }
         }
@@ -320,21 +336,21 @@ struct ControllerMap: Codable, Equatable {
 
 // MARK: - Envelopes, filters, modulation, macros
 
-struct Envelope: Codable, Equatable {
-    var attackMs: Double = 5
-    var decayMs: Double = 100
-    var sustain: Double = 0.8
-    var releaseMs: Double = 200
+public struct Envelope: Codable, Equatable {
+    public var attackMs: Double = 5
+    public var decayMs: Double = 100
+    public var sustain: Double = 0.8
+    public var releaseMs: Double = 200
 
     enum CodingKeys: String, CodingKey { case attackMs, decayMs, sustain, releaseMs }
 
-    init(attackMs: Double = 5, decayMs: Double = 100, sustain: Double = 0.8, releaseMs: Double = 200) {
+    public init(attackMs: Double = 5, decayMs: Double = 100, sustain: Double = 0.8, releaseMs: Double = 200) {
         self.attackMs = attackMs; self.decayMs = decayMs; self.sustain = sustain; self.releaseMs = releaseMs
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["attackMs", "decayMs", "sustain", "releaseMs"], context: "envelope")
         attackMs = try c.decodeIfPresent(Double.self, forKey: .attackMs) ?? 5
         decayMs = try c.decodeIfPresent(Double.self, forKey: .decayMs) ?? 100
@@ -342,7 +358,7 @@ struct Envelope: Codable, Equatable {
         releaseMs = try c.decodeIfPresent(Double.self, forKey: .releaseMs) ?? 200
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(attackMs, forKey: .attackMs)
         try c.encode(decayMs, forKey: .decayMs)
@@ -350,7 +366,7 @@ struct Envelope: Codable, Equatable {
         try c.encode(releaseMs, forKey: .releaseMs)
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard attackMs.isFinite, decayMs.isFinite, sustain.isFinite, releaseMs.isFinite,
               (0...20000).contains(attackMs), (0...20000).contains(decayMs),
               (0...1).contains(sustain), (0...60000).contains(releaseMs) else {
@@ -359,34 +375,34 @@ struct Envelope: Codable, Equatable {
     }
 }
 
-struct FilterSpec: Codable, Equatable {
-    var minCutoffHz: Double = 20000
-    var maxCutoffHz: Double = 20000
-    var resonance: Double = 0
+public struct FilterSpec: Codable, Equatable {
+    public var minCutoffHz: Double = 20000
+    public var maxCutoffHz: Double = 20000
+    public var resonance: Double = 0
 
     enum CodingKeys: String, CodingKey { case minCutoffHz, maxCutoffHz, resonance }
 
-    init(minCutoffHz: Double = 20000, maxCutoffHz: Double = 20000, resonance: Double = 0) {
+    public init(minCutoffHz: Double = 20000, maxCutoffHz: Double = 20000, resonance: Double = 0) {
         self.minCutoffHz = minCutoffHz; self.maxCutoffHz = maxCutoffHz; self.resonance = resonance
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["minCutoffHz", "maxCutoffHz", "resonance"], context: "filter")
         minCutoffHz = try c.decodeIfPresent(Double.self, forKey: .minCutoffHz) ?? 20000
         maxCutoffHz = try c.decodeIfPresent(Double.self, forKey: .maxCutoffHz) ?? 20000
         resonance = try c.decodeIfPresent(Double.self, forKey: .resonance) ?? 0
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(minCutoffHz, forKey: .minCutoffHz)
         try c.encode(maxCutoffHz, forKey: .maxCutoffHz)
         try c.encode(resonance, forKey: .resonance)
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard minCutoffHz.isFinite, maxCutoffHz.isFinite, resonance.isFinite,
               (20...22050).contains(minCutoffHz), (20...22050).contains(maxCutoffHz),
               minCutoffHz <= maxCutoffHz, (0...1).contains(resonance) else {
@@ -395,24 +411,27 @@ struct FilterSpec: Codable, Equatable {
     }
 }
 
-struct MacroTarget: Codable, Equatable {
-    var processor: String
-    var parameter: String
-    var min: Double
-    var max: Double
-    var inverted: Bool = false
+public struct MacroTarget: Codable, Equatable {
+    public var slot: String? = nil
+    public var processor: String
+    public var parameter: String
+    public var min: Double
+    public var max: Double
+    public var inverted: Bool = false
 
-    enum CodingKeys: String, CodingKey { case processor, parameter, min, max, inverted }
+    enum CodingKeys: String, CodingKey { case processor, parameter, min, max, inverted, slot }
 
-    init(processor: String, parameter: String, min: Double, max: Double, inverted: Bool = false) {
+    public init(processor: String, parameter: String, min: Double, max: Double, inverted: Bool = false, slot: String? = nil) {
+        self.slot = slot
         self.processor = processor; self.parameter = parameter
         self.min = min; self.max = max; self.inverted = inverted
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
-                       allowed: ["processor", "parameter", "min", "max", "inverted"], context: "macroTarget")
+        try strictKeys(decoder,
+                       allowed: ["processor", "parameter", "min", "max", "inverted", "slot"], context: "macroTarget")
+        slot = try c.decodeIfPresent(String.self, forKey: .slot)
         processor = try c.decode(String.self, forKey: .processor)
         parameter = try c.decode(String.self, forKey: .parameter)
         min = try c.decode(Double.self, forKey: .min)
@@ -420,8 +439,9 @@ struct MacroTarget: Codable, Equatable {
         inverted = try c.decodeIfPresent(Bool.self, forKey: .inverted) ?? false
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(slot, forKey: .slot)
         try c.encode(processor, forKey: .processor)
         try c.encode(parameter, forKey: .parameter)
         try c.encode(min, forKey: .min)
@@ -429,35 +449,36 @@ struct MacroTarget: Codable, Equatable {
         try c.encode(inverted, forKey: .inverted)
     }
 
-    func validate() throws {
-        guard !processor.isEmpty, processor.count <= 128,
+    public func validate() throws {
+        guard slot.map({ ["midi", "compressor", "eq", "fx1", "fx2", "fx3"].contains($0) }) ?? true,
+              !processor.isEmpty, processor.count <= 128,
               !parameter.isEmpty, parameter.count <= 128,
               min.isFinite, max.isFinite, min <= max else { throw ModelError.invalid }
     }
 }
 
-struct Macro: Codable, Equatable {
-    var name: String
-    var targets: [MacroTarget]
+public struct Macro: Codable, Equatable {
+    public var name: String
+    public var targets: [MacroTarget]
 
     enum CodingKeys: String, CodingKey { case name, targets }
 
-    init(name: String, targets: [MacroTarget]) { self.name = name; self.targets = targets }
+    public init(name: String, targets: [MacroTarget]) { self.name = name; self.targets = targets }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue), allowed: ["name", "targets"], context: "macro")
+        try strictKeys(decoder, allowed: ["name", "targets"], context: "macro")
         name = try c.decode(String.self, forKey: .name)
         targets = try c.decode([MacroTarget].self, forKey: .targets)
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name)
         try c.encode(targets, forKey: .targets)
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 64,
               !targets.isEmpty, targets.count <= 32 else { throw ModelError.invalid }
         for t in targets { try t.validate() }
@@ -470,28 +491,28 @@ struct Macro: Codable, Equatable {
 /// (for example `comp.opto.v1`); `version` is the processor revision.
 /// `bypass` is stored (not just editor state) and `smoothingMs` declares the
 /// control-smoothing policy so parameter jumps cannot click.
-struct Processor: Codable, Equatable {
-    var identifier: String
-    var parameters: [String: Double]
-    var version: String = "1"
-    var bypass: Bool = false
-    var smoothingMs: Double = 20
-    var units: [String: String] = [:]
+public struct Processor: Codable, Equatable {
+    public var identifier: String
+    public var parameters: [String: Double]
+    public var version: String = "1"
+    public var bypass: Bool = false
+    public var smoothingMs: Double = 20
+    public var units: [String: String] = [:]
 
     enum CodingKeys: String, CodingKey {
         case identifier, parameters, version, bypass, smoothingMs, units
     }
 
-    init(identifier: String, parameters: [String: Double], version: String = "1",
+    public init(identifier: String, parameters: [String: Double], version: String = "1",
          bypass: Bool = false, smoothingMs: Double = 20, units: [String: String] = [:]) {
         self.identifier = identifier; self.parameters = parameters
         self.version = version; self.bypass = bypass
         self.smoothingMs = smoothingMs; self.units = units
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["identifier", "parameters", "version", "bypass", "smoothingMs", "units"],
                        context: "processor")
         identifier = try c.decode(String.self, forKey: .identifier)
@@ -502,7 +523,7 @@ struct Processor: Codable, Equatable {
         units = try c.decodeIfPresent([String: String].self, forKey: .units) ?? [:]
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(identifier, forKey: .identifier)
         try c.encode(parameters, forKey: .parameters)
@@ -514,7 +535,7 @@ struct Processor: Codable, Equatable {
 
     /// Provisional per-family parameter bounds. These are admission gates,
     /// not sonic-equivalence claims; device qualification owns the numbers.
-    static func bounds(for identifier: String) -> [String: ClosedRange<Double>] {
+    public static func bounds(for identifier: String) -> [String: ClosedRange<Double>] {
         switch identifier {
         case "bypass.v1": return [:]
         case "comp.opto.v1", "comp.clean.v1", "comp.vca.v1", "comp.fet.v1", "comp.bus.v1":
@@ -534,7 +555,28 @@ struct Processor: Codable, Equatable {
         }
     }
 
-    func validate() throws {
+    public func parameterRange(_ key: String) -> ClosedRange<Double>? {
+        if let range = Self.bounds(for: identifier)[key] { return range }
+        if identifier == "eq.8band.v1" {
+            if key.hasSuffix("GainDb") { return -24...24 }
+            if key.hasSuffix("FreqHz") { return 20...22050 }
+            if key.hasSuffix("Q") { return 0.1...12 }
+        }
+        return nil
+    }
+
+    public func parameterUnit(_ key: String) -> String? {
+        guard parameterRange(key) != nil else { return nil }
+        if key.hasSuffix("Db") { return "dB" }
+        if key.hasSuffix("Ms") { return "ms" }
+        if key.hasSuffix("Hz") { return "Hz" }
+        if key == "ratio" { return "ratio" }
+        if key == "q" || key.hasSuffix("Q") { return "Q" }
+        if key == "shift" || key == "octaves" { return "octaves" }
+        return "normalized"
+    }
+
+    public func validate() throws {
         guard !identifier.isEmpty, identifier.count <= 128,
               !version.isEmpty, version.count <= 32,
               parameters.count <= 256, units.count <= 256,
@@ -547,7 +589,8 @@ struct Processor: Codable, Equatable {
             _ = v
         }
         for (k, u) in units {
-            guard parameters.keys.contains(k), !u.isEmpty, u.count <= 16 else {
+            guard parameters.keys.contains(k), !u.isEmpty, u.count <= 16,
+                  parameterUnit(k).map({ $0 == u }) ?? true else {
                 throw ModelError.invalid
             }
         }
@@ -555,11 +598,16 @@ struct Processor: Codable, Equatable {
             guard parameters.isEmpty else { throw ModelError.invalid }
             return
         }
-        let bounds = Self.bounds(for: identifier)
-        for (param, range) in bounds where parameters.keys.contains(param) {
-            guard let v = parameters[param], range.contains(v) else {
-                throw ModelError.invalid
+        let known = !Self.bounds(for: identifier).isEmpty
+        for (key, value) in parameters {
+            if let range = parameterRange(key) {
+                guard range.contains(value) else { throw ModelError.invalid }
+            } else if known {
+                throw ModelError.invalid // A typo must not silently bypass a known algorithm's bounds.
             }
+        }
+        if identifier == "midi.octave.v1", let shift = parameters["shift"] {
+            guard shift.rounded() == shift else { throw ModelError.invalid }
         }
         // EQ-style gain/frequency guardrails apply even to future eq families.
         if identifier.hasPrefix("eq.") {
@@ -571,24 +619,24 @@ struct Processor: Codable, Equatable {
     }
 }
 
-struct Pipeline: Codable, Equatable {
-    var midiEffect: Processor?
-    var compressor: Processor
-    var eq: Processor
-    var effects: [Processor?]
-    var transpose: Int = 0
+public struct Pipeline: Codable, Equatable {
+    public var midiEffect: Processor?
+    public var compressor: Processor
+    public var eq: Processor
+    public var effects: [Processor?]
+    public var transpose: Int = 0
 
     enum CodingKeys: String, CodingKey { case midiEffect, compressor, eq, effects, transpose }
 
-    init(midiEffect: Processor? = nil, compressor: Processor, eq: Processor,
+    public init(midiEffect: Processor? = nil, compressor: Processor, eq: Processor,
          effects: [Processor?], transpose: Int = 0) {
         self.midiEffect = midiEffect; self.compressor = compressor
         self.eq = eq; self.effects = effects; self.transpose = transpose
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["midiEffect", "compressor", "eq", "effects", "transpose"],
                        context: "pipeline")
         midiEffect = try c.decodeIfPresent(Processor.self, forKey: .midiEffect)
@@ -598,7 +646,7 @@ struct Pipeline: Codable, Equatable {
         transpose = try c.decodeIfPresent(Int.self, forKey: .transpose) ?? 0
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(midiEffect, forKey: .midiEffect)
         try c.encode(compressor, forKey: .compressor)
@@ -607,8 +655,10 @@ struct Pipeline: Codable, Equatable {
         try c.encode(transpose, forKey: .transpose)
     }
 
-    func validate() throws {
-        guard effects.count == 3, (-24...24).contains(transpose) else {
+    public func validate() throws {
+        guard effects.count == 3, (-24...24).contains(transpose),
+              compressor.identifier == "bypass.v1" || compressor.identifier.hasPrefix("comp."),
+              eq.identifier == "bypass.v1" || eq.identifier.hasPrefix("eq.") else {
             throw ModelError.invalid
         }
         try midiEffect?.validate()
@@ -632,30 +682,33 @@ struct Pipeline: Codable, Equatable {
 /// Installed-plugin identity. A `.ukpack` carrying only this descriptor is
 /// plugin-required: the receiving device must have a compatible plugin
 /// installed unless a separate native/captured representation exists.
-struct PluginDescriptor: Codable, Equatable {
-    var kind: String // "auv3" or "macAU"
-    var manufacturer: String
-    var subtype: String
-    var version: String
-    var stateBlobSHA256: String?
-    var capabilities: [String] = []
+public struct PluginDescriptor: Codable, Equatable {
+    public var type: String = "aumu"
+    public var kind: String // "auv3" or "macAU"
+    public var manufacturer: String
+    public var subtype: String
+    public var version: String
+    public var stateBlobSHA256: String?
+    public var capabilities: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case kind, manufacturer, subtype, version, stateBlobSHA256, capabilities
+        case kind, manufacturer, subtype, version, stateBlobSHA256, capabilities, type
     }
 
-    init(kind: String, manufacturer: String, subtype: String, version: String,
-         stateBlobSHA256: String? = nil, capabilities: [String] = []) {
+    public init(kind: String, manufacturer: String, subtype: String, version: String,
+         stateBlobSHA256: String? = nil, capabilities: [String] = [], type: String = "aumu") {
+        self.type = type
         self.kind = kind; self.manufacturer = manufacturer; self.subtype = subtype
         self.version = version; self.stateBlobSHA256 = stateBlobSHA256
         self.capabilities = capabilities
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
-                       allowed: ["kind", "manufacturer", "subtype", "version", "stateBlobSHA256", "capabilities"],
+        try strictKeys(decoder,
+                       allowed: ["kind", "manufacturer", "subtype", "version", "stateBlobSHA256", "capabilities", "type"],
                        context: "plugin")
+        type = try c.decodeIfPresent(String.self, forKey: .type) ?? "aumu"
         kind = try c.decode(String.self, forKey: .kind)
         manufacturer = try c.decode(String.self, forKey: .manufacturer)
         subtype = try c.decode(String.self, forKey: .subtype)
@@ -664,8 +717,9 @@ struct PluginDescriptor: Codable, Equatable {
         capabilities = try c.decodeIfPresent([String].self, forKey: .capabilities) ?? []
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(type, forKey: .type)
         try c.encode(kind, forKey: .kind)
         try c.encode(manufacturer, forKey: .manufacturer)
         try c.encode(subtype, forKey: .subtype)
@@ -674,10 +728,12 @@ struct PluginDescriptor: Codable, Equatable {
         try c.encode(capabilities, forKey: .capabilities)
     }
 
-    func validate() throws {
-        guard ["auv3", "macAU"].contains(kind),
-              !manufacturer.isEmpty, manufacturer.count <= 64,
-              !subtype.isEmpty, subtype.count <= 64,
+    public func validate() throws {
+        func fourCC(_ value: String) -> Bool {
+            value.utf8.count == 4 && value.utf8.allSatisfy { (32...126).contains($0) }
+        }
+        guard ["auv3", "macAU"].contains(kind), fourCC(type),
+              fourCC(manufacturer), fourCC(subtype),
               !version.isEmpty, version.count <= 32,
               capabilities.count <= 64,
               capabilities.allSatisfy({ !$0.isEmpty && $0.count <= 64 }) else {
@@ -689,24 +745,24 @@ struct PluginDescriptor: Codable, Equatable {
 
 // MARK: - Provenance, findings, instrument
 
-struct Provenance: Codable, Equatable {
-    var source: SourceKind
-    var sourceVersion: String?
+public struct Provenance: Codable, Equatable {
+    public var source: SourceKind
+    public var sourceVersion: String?
     // Exact source bytes remain opaque; never silently normalize unknown source fields.
-    var sourceDocument: Data?
-    var sourceSHA256: String?
-    var permissionNote: String
-    var redistribution: String // "unknown", "privateOnly", "permitted"; not inferred from import success
+    public var sourceDocument: Data?
+    public var sourceSHA256: String?
+    public var permissionNote: String
+    public var redistribution: String // "unknown", "privateOnly", "permitted"; not inferred from import success
     // Separate revisions for source behavior vs converted behavior.
-    var sourceRevision: String? = nil
-    var convertedRevision: String? = nil
+    public var sourceRevision: String? = nil
+    public var convertedRevision: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case source, sourceVersion, sourceDocument, sourceSHA256,
              permissionNote, redistribution, sourceRevision, convertedRevision
     }
 
-    init(source: SourceKind, sourceVersion: String? = nil, sourceDocument: Data? = nil,
+    public init(source: SourceKind, sourceVersion: String? = nil, sourceDocument: Data? = nil,
          sourceSHA256: String? = nil, permissionNote: String, redistribution: String,
          sourceRevision: String? = nil, convertedRevision: String? = nil) {
         self.source = source; self.sourceVersion = sourceVersion
@@ -715,9 +771,9 @@ struct Provenance: Codable, Equatable {
         self.sourceRevision = sourceRevision; self.convertedRevision = convertedRevision
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["source", "sourceVersion", "sourceDocument", "sourceSHA256",
                                  "permissionNote", "redistribution", "sourceRevision", "convertedRevision"],
                        context: "provenance")
@@ -731,7 +787,7 @@ struct Provenance: Codable, Equatable {
         convertedRevision = try c.decodeIfPresent(String.self, forKey: .convertedRevision)
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(source, forKey: .source)
         try c.encodeIfPresent(sourceVersion, forKey: .sourceVersion)
@@ -743,7 +799,7 @@ struct Provenance: Codable, Equatable {
         try c.encodeIfPresent(convertedRevision, forKey: .convertedRevision)
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard ["unknown", "privateOnly", "permitted"].contains(redistribution),
               !permissionNote.isEmpty, permissionNote.count <= 2000 else {
             throw ModelError.invalid
@@ -756,48 +812,40 @@ struct Provenance: Codable, Equatable {
         if let doc = sourceDocument {
             guard doc.count <= 64 * 1024 * 1024 else { throw ModelError.invalid }
         }
-        // A distributable package must externalize authorized source blobs by
-        // hash; embedding a large private document with a shareable flag is
-        // refused here so sharing stays explicit.
-        if redistribution == "permitted", let doc = sourceDocument, let h = sourceSHA256 {
-            _ = doc; _ = h
-            // Permitted sharing with an embedded source blob is allowed only
-            // when both are present and consistent; verification below enforces
-            // the hash match.
-            try verifySourceDocumentHash()
-        }
+        // Permission metadata is not permission enforcement. Export/share policy
+        // and source-blob inclusion are handled separately by package admission.
     }
 
     /// Verifies exact source bytes against the recorded hash when both are
     /// present. Absent bytes or absent hash is not proof of anything — the
     /// caller must treat it as unverified, not as a pass.
-    func verifySourceDocumentHash() throws {
+    public func verifySourceDocumentHash() throws {
         guard let doc = sourceDocument, let hex = sourceSHA256 else { return }
         guard SHA256.hex(doc) == hex else { throw ModelError.invalid }
     }
 }
 
-struct Finding: Codable, Equatable {
-    var feature: String
-    var disposition: String
-    var explanation: String
-    var evidence: String?
+public struct Finding: Codable, Equatable {
+    public var feature: String
+    public var disposition: String
+    public var explanation: String
+    public var evidence: String?
 
     enum CodingKeys: String, CodingKey { case feature, disposition, explanation, evidence }
 
-    static let allowedDispositions: Set<String> = [
+    public static let allowedDispositions: Set<String> = [
         "supported", "approximated", "captured", "requiresPlugin",
         "requiresCapture", "missing", "unsupported"
     ]
 
-    init(feature: String, disposition: String, explanation: String, evidence: String? = nil) {
+    public init(feature: String, disposition: String, explanation: String, evidence: String? = nil) {
         self.feature = feature; self.disposition = disposition
         self.explanation = explanation; self.evidence = evidence
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["feature", "disposition", "explanation", "evidence"],
                        context: "finding")
         feature = try c.decode(String.self, forKey: .feature)
@@ -806,7 +854,7 @@ struct Finding: Codable, Equatable {
         evidence = try c.decodeIfPresent(String.self, forKey: .evidence)
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(feature, forKey: .feature)
         try c.encode(disposition, forKey: .disposition)
@@ -814,7 +862,7 @@ struct Finding: Codable, Equatable {
         try c.encodeIfPresent(evidence, forKey: .evidence)
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard !feature.isEmpty, feature.count <= 128,
               Self.allowedDispositions.contains(disposition),
               !explanation.isEmpty, explanation.count <= 2000 else {
@@ -824,54 +872,59 @@ struct Finding: Codable, Equatable {
     }
 }
 
-struct Instrument: Codable, Equatable {
-    var version: Int
-    var id: UUID
-    var name: String
-    var representation: Representation
-    var provenance: Provenance
-    var assets: [Asset]
-    var zones: [Zone]
-    var pipeline: Pipeline
-    var findings: [Finding]
+public struct Instrument: Codable, Equatable {
+    public var version: Int
+    public var id: UUID
+    public var name: String
+    public var representation: Representation
+    public var provenance: Provenance
+    public var assets: [Asset]
+    public var zones: [Zone]
+    public var pipeline: Pipeline
+    public var findings: [Finding]
     // F03 additions; defaulted so v1 fixtures still decode.
-    var instrumentType: InstrumentType = .multisampler
-    var controllers: ControllerMap = ControllerMap()
-    var envelope: Envelope = Envelope()
-    var filter: FilterSpec = FilterSpec()
-    var macros: [Macro] = []
-    var plugin: PluginDescriptor? = nil
+    public var instrumentType: InstrumentType = .multisampler
+    public var controllers: ControllerMap = ControllerMap()
+    public var envelope: Envelope = Envelope()
+    public var filter: FilterSpec = FilterSpec()
+    public var macros: [Macro] = []
+    public var plugin: PluginDescriptor? = nil
     /// Forward-compat extensions: unknown future payloads must land here
     /// verbatim (raw JSON text per key) instead of being dropped or silently
     /// promoted. Empty by default.
-    var extensions: [String: String] = [:]
+    public var extensions: [String: String] = [:]
+    public var requiredCapabilities: [String] = []
+    public var nativeEngine: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case version, id, name, representation, provenance, assets, zones,
              pipeline, findings, instrumentType, controllers, envelope,
-             filter, macros, plugin, extensions
+             filter, macros, plugin, extensions, requiredCapabilities, nativeEngine
     }
 
-    init(version: Int, id: UUID, name: String, representation: Representation,
+    public init(version: Int, id: UUID, name: String, representation: Representation,
          provenance: Provenance, assets: [Asset], zones: [Zone], pipeline: Pipeline,
          findings: [Finding], instrumentType: InstrumentType = .multisampler,
          controllers: ControllerMap = ControllerMap(), envelope: Envelope = Envelope(),
          filter: FilterSpec = FilterSpec(), macros: [Macro] = [],
-         plugin: PluginDescriptor? = nil, extensions: [String: String] = [:]) {
+         plugin: PluginDescriptor? = nil, extensions: [String: String] = [:],
+         requiredCapabilities: [String] = [], nativeEngine: String? = nil) {
         self.version = version; self.id = id; self.name = name
         self.representation = representation; self.provenance = provenance
         self.assets = assets; self.zones = zones; self.pipeline = pipeline
         self.findings = findings; self.instrumentType = instrumentType
         self.controllers = controllers; self.envelope = envelope; self.filter = filter
         self.macros = macros; self.plugin = plugin; self.extensions = extensions
+        self.requiredCapabilities = requiredCapabilities; self.nativeEngine = nativeEngine
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        try strictKeys(c.allKeys.map(\.stringValue),
+        try strictKeys(decoder,
                        allowed: ["version", "id", "name", "representation", "provenance",
                                  "assets", "zones", "pipeline", "findings", "instrumentType",
-                                 "controllers", "envelope", "filter", "macros", "plugin", "extensions"],
+                                 "controllers", "envelope", "filter", "macros", "plugin", "extensions",
+                                 "requiredCapabilities", "nativeEngine"],
                        context: "instrument")
         version = try c.decode(Int.self, forKey: .version)
         id = try c.decode(UUID.self, forKey: .id)
@@ -888,10 +941,12 @@ struct Instrument: Codable, Equatable {
         filter = try c.decodeIfPresent(FilterSpec.self, forKey: .filter) ?? FilterSpec()
         macros = try c.decodeIfPresent([Macro].self, forKey: .macros) ?? []
         plugin = try c.decodeIfPresent(PluginDescriptor.self, forKey: .plugin)
+        requiredCapabilities = try c.decodeIfPresent([String].self, forKey: .requiredCapabilities) ?? []
+        nativeEngine = try c.decodeIfPresent(String.self, forKey: .nativeEngine)
         extensions = try c.decodeIfPresent([String: String].self, forKey: .extensions) ?? [:]
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(version, forKey: .version)
         try c.encode(id, forKey: .id)
@@ -909,11 +964,14 @@ struct Instrument: Codable, Equatable {
         try c.encode(macros, forKey: .macros)
         try c.encodeIfPresent(plugin, forKey: .plugin)
         try c.encode(extensions, forKey: .extensions)
+        try c.encode(requiredCapabilities, forKey: .requiredCapabilities)
+        try c.encodeIfPresent(nativeEngine, forKey: .nativeEngine)
     }
 
     // All callers use decodeValidated rather than bare Codable for admission.
-    static func decodeValidated(_ bytes: Data) throws -> Instrument {
+    public static func decodeValidated(_ bytes: Data) throws -> Instrument {
         guard bytes.count <= 16 * 1024 * 1024 else { throw ModelError.invalid }
+        try JSONAdmission.validate(bytes)
         struct Header: Decodable { var version: Int }
         let decoder = JSONDecoder()
         let header: Header
@@ -937,11 +995,15 @@ struct Instrument: Codable, Equatable {
         return value
     }
 
-    func validate() throws {
+    public func validate() throws {
         guard version == 1 else { throw ModelError.unsupportedVersion }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 200,
               assets.count <= 4096, zones.count <= 65536, findings.count <= 4096,
               macros.count <= 16, extensions.count <= 64,
+              requiredCapabilities.count <= 64,
+              Set(requiredCapabilities).count == requiredCapabilities.count,
+              requiredCapabilities.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 }),
+              nativeEngine.map({ !$0.isEmpty && $0.utf8.count <= 128 }) ?? true,
               Set(assets.map(\.sha256)).count == assets.count,
               ["unknown", "privateOnly", "permitted"].contains(provenance.redistribution) else {
             throw ModelError.invalid
@@ -952,7 +1014,8 @@ struct Instrument: Codable, Equatable {
             }
             // Extension payloads must be retained verbatim JSON fragments.
             guard let data = v.data(using: .utf8),
-                  (try? JSONSerialization.jsonObject(with: data)) != nil else {
+                  (try? JSONAdmission.validate(data)) != nil,
+                  (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) != nil else {
                 throw ModelError.invalid
             }
         }
@@ -967,18 +1030,25 @@ struct Instrument: Codable, Equatable {
         try controllers.validate()
         try envelope.validate()
         try filter.validate()
+        try pipeline.validate()
         for macro in macros { try macro.validate() }
-        // Macro targets must reference the instrument's own pipeline slots.
-        let slotIDs = Set(
-            ([pipeline.midiEffect, pipeline.compressor, pipeline.eq] + pipeline.effects)
-                .compactMap { $0?.identifier }
-        )
+        let slots: [(String, Processor?)] = [
+            ("midi", pipeline.midiEffect), ("compressor", pipeline.compressor), ("eq", pipeline.eq)
+        ] + pipeline.effects.enumerated().map { ("fx\($0.offset + 1)", $0.element) }
         for macro in macros {
             for target in macro.targets {
-                guard slotIDs.contains(target.processor) else { throw ModelError.invalid }
+                let matches = slots.filter { slot, processor in
+                    processor?.identifier == target.processor && (target.slot == nil || slot == target.slot)
+                }.compactMap { $0.1 }
+                guard matches.count == 1, let processor = matches.first,
+                      processor.parameters[target.parameter] != nil || processor.parameterRange(target.parameter) != nil else {
+                    throw ModelError.invalid
+                }
+                if let range = processor.parameterRange(target.parameter) {
+                    guard range.contains(target.min), range.contains(target.max) else { throw ModelError.invalid }
+                }
             }
         }
-        try pipeline.validate()
         if let plugin = plugin { try plugin.validate() }
         for finding in findings { try finding.validate() }
 
@@ -986,15 +1056,20 @@ struct Instrument: Codable, Equatable {
         // descriptor; native multisamplers must not claim a plugin identity.
         switch instrumentType {
         case .plugin:
-            guard plugin != nil else { throw ModelError.invalid }
+            guard plugin != nil, representation == .pluginRequired, nativeEngine == nil, zones.isEmpty else { throw ModelError.invalid }
         case .externalMIDI:
-            guard representation == .externalMIDI else { throw ModelError.invalid }
+            let audio = [pipeline.compressor, pipeline.eq] + pipeline.effects.compactMap { $0 }
+            guard representation == .externalMIDI, plugin == nil, nativeEngine == nil, zones.isEmpty,
+                  audio.allSatisfy({ $0.identifier == "bypass.v1" || $0.bypass }) else { throw ModelError.invalid }
         case .multisampler, .synthesizer:
-            break
+            guard plugin == nil else { throw ModelError.invalid }
+            if instrumentType == .synthesizer && representation != .unsupported {
+                guard nativeEngine != nil else { throw ModelError.invalid }
+            }
         }
         switch representation {
         case .pluginRequired:
-            guard plugin != nil else { throw ModelError.invalid }
+            guard plugin != nil, instrumentType == .plugin else { throw ModelError.invalid }
         case .externalMIDI:
             guard instrumentType == .externalMIDI else { throw ModelError.invalid }
         case .nativeVerified, .approximation, .captured, .unsupported:
@@ -1003,7 +1078,7 @@ struct Instrument: Codable, Equatable {
 
         // A verification label must point to evidence; this cannot verify that evidence itself.
         if representation == .nativeVerified {
-            guard !findings.isEmpty, findings.allSatisfy({ $0.evidence?.isEmpty == false }) else {
+            guard !findings.isEmpty, findings.allSatisfy({ $0.disposition == "supported" && $0.evidence?.isEmpty == false }) else {
                 throw ModelError.invalid
             }
         }
@@ -1020,31 +1095,90 @@ struct Instrument: Codable, Equatable {
     /// semantic fields (excludes whitespace/order artifacts). Manifests must
     /// define their own canonical encoding before using this as a revision
     /// fingerprint; this is the provisional model-level computation.
-    func contentFingerprint() throws -> String {
+    public func encodedValidated() throws -> Data {
+        try validate()
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let bytes = try encoder.encode(self)
-        return SHA256.hex([UInt8](bytes))
+        guard bytes.count <= 16 * 1024 * 1024 else { throw ModelError.invalid }
+        return bytes
     }
 
-    /// Resolves what the device still needs before this instrument is
-    /// playable. Pure model logic — the caller supplies whether the plugin
-    /// (for plugin-required) or captured assets are actually installed.
-    func playability(pluginInstalled: Bool = false, capturedAssetsPresent: Bool = true) -> Playability {
-        switch representation {
-        case .unsupported:
-            return .unplayable
-        case .pluginRequired:
-            return pluginInstalled ? .playableNative : .requiresPlugin
+    public func contentFingerprint() throws -> String {
+        SHA256.hex(try encodedValidated())
+    }
+
+    /// Admission and execution are separate: callers supply verified local capabilities.
+    /// An empty context never treats missing samples, engines or plugins as installed.
+    public func playability(in context: PlaybackContext = PlaybackContext()) -> Playability {
+        guard (try? validate()) != nil, representation != .unsupported else { return .unplayable }
+        if findings.contains(where: { ["missing", "unsupported"].contains($0.disposition) }) { return .unplayable }
+        let requirements = Set(requiredCapabilities + (plugin?.capabilities ?? []))
+        guard requirements.isSubset(of: context.capabilities) else { return .requiresCapabilities }
+        let processors = ([pipeline.midiEffect, pipeline.compressor, pipeline.eq] + pipeline.effects).compactMap { $0 }
+        for processor in processors where processor.identifier != "bypass.v1" && !processor.bypass {
+            guard context.processors.contains(ProcessorIdentity(identifier: processor.identifier, version: processor.version)) else { return .requiresCapabilities }
+        }
+        guard Set(assets.map(\.sha256)).isSubset(of: context.verifiedAssets) else { return .requiresAssets }
+        if findings.contains(where: { $0.disposition == "requiresCapture" }) { return .requiresCapture }
+        if plugin == nil && findings.contains(where: { $0.disposition == "requiresPlugin" }) { return .requiresPlugin }
+        switch instrumentType {
+        case .plugin:
+            guard let plugin = plugin, context.plugins.contains(plugin.identity) else { return .requiresPlugin }
+            if let state = plugin.stateBlobSHA256, !context.verifiedPluginStates.contains(state) { return .requiresAssets }
+            return .playablePlugin
         case .externalMIDI:
-            return .playableNative
-        case .captured:
-            return capturedAssetsPresent ? .playableNative : .requiresCapture
-        case .nativeVerified, .approximation:
-            if instrumentType == .plugin {
-                return pluginInstalled ? .playableNative : .requiresPlugin
-            }
+            return context.externalMIDIDestinationAvailable ? .playableExternalMIDI : .requiresExternalMIDI
+        case .multisampler, .synthesizer:
+            guard !zones.isEmpty || instrumentType == .synthesizer else { return .requiresAssets }
+            let engine = nativeEngine ?? "multisampler.v1"
+            guard context.nativeEngines.contains(engine) else { return .requiresCapabilities }
             return .playableNative
         }
+    }
+}
+
+public struct PluginIdentity: Hashable {
+    public init(kind: String, type: String, manufacturer: String, subtype: String, version: String) {
+        self.kind = kind; self.type = type; self.manufacturer = manufacturer
+        self.subtype = subtype; self.version = version
+    }
+    public var kind: String
+    public var type: String
+    public var manufacturer: String
+    public var subtype: String
+    public var version: String
+}
+
+public extension PluginDescriptor {
+    var identity: PluginIdentity {
+        PluginIdentity(kind: kind, type: type, manufacturer: manufacturer, subtype: subtype, version: version)
+    }
+}
+
+/// Supplied by the runtime after actual asset/plugin/engine checks; never persisted as proof.
+public struct PlaybackContext {
+    public init(verifiedAssets: Set<String> = [], verifiedPluginStates: Set<String> = [],
+                plugins: Set<PluginIdentity> = [], nativeEngines: Set<String> = [],
+                processors: Set<ProcessorIdentity> = [], capabilities: Set<String> = [],
+                externalMIDIDestinationAvailable: Bool = false) {
+        self.verifiedAssets = verifiedAssets; self.verifiedPluginStates = verifiedPluginStates
+        self.plugins = plugins; self.nativeEngines = nativeEngines; self.processors = processors
+        self.capabilities = capabilities; self.externalMIDIDestinationAvailable = externalMIDIDestinationAvailable
+    }
+    public var verifiedAssets: Set<String> = []
+    public var verifiedPluginStates: Set<String> = []
+    public var plugins: Set<PluginIdentity> = []
+    public var nativeEngines: Set<String> = []
+    public var processors: Set<ProcessorIdentity> = []
+    public var capabilities: Set<String> = []
+    public var externalMIDIDestinationAvailable = false
+}
+
+public struct ProcessorIdentity: Hashable {
+    public var identifier: String
+    public var version: String
+    public init(identifier: String, version: String) {
+        self.identifier = identifier; self.version = version
     }
 }

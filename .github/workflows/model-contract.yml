@@ -1,0 +1,24 @@
+name: Canonical instrument contract
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Proposals/UniversalKeys/**'
+      - '.github/workflows/model-contract.yml'
+  pull_request:
+    paths:
+      - 'Proposals/UniversalKeys/**'
+      - '.github/workflows/model-contract.yml'
+permissions:
+  contents: read
+concurrency:
+  group: model-contract-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  model-contract:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify canonical metadata admission and public API
+        run: swift test --package-path Proposals/UniversalKeys --scratch-path "$RUNNER_TEMP/ukeys-model"

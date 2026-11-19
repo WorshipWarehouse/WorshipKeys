@@ -1,19 +1,11 @@
-# Universal Keys model review prototype
+# Universal Keys canonical instrument contract
 
-See [architecture and migration](../../Docs/UNIVERSAL-KEYS-FOUNDATION.md) and [package proposal](../../Docs/UNIVERSAL-KEYS-PACKAGE.md).
-
-This isolated Swift package is not linked into StageKeys. It tests a partial metadata contract, not playback, migration, archive security or sonic compatibility. No external package dependencies or private fixtures are required. Existing app formats and Xcode targets remain authoritative.
-
-Run on macOS with Xcode:
+Public Foundation-only metadata API for admission, source-byte preservation, instrument/controller/processing definitions, versioned fingerprints and explicit playback capability resolution. See [contract and validation](../../Docs/UNIVERSAL-KEYS-MODEL.md), [architecture](../../Docs/UNIVERSAL-KEYS-FOUNDATION.md) and [package proposal](../../Docs/UNIVERSAL-KEYS-PACKAGE.md).
 
 ```sh
-swift test --package-path Proposals/UniversalKeys --scratch-path /private/tmp/stagekeys-foundation-build
+swift test --package-path Proposals/UniversalKeys --scratch-path /private/tmp/ukeys-model-tests
 ```
 
-For a restricted workspace where default compiler caches are unwritable:
+For a restricted workspace, use the temporary compiler-cache command in the contract document. No external dependencies or private fixtures are needed. The public consumer test imports the package without `@testable`.
 
-```sh
-CLANG_MODULE_CACHE_PATH=/private/tmp/stagekeys-foundation-clang SWIFTPM_MODULECACHE_OVERRIDE=/private/tmp/stagekeys-foundation-modules swift test --disable-sandbox --manifest-cache none --package-path Proposals/UniversalKeys --scratch-path /private/tmp/stagekeys-foundation-build
-```
-
-Review is required before promoting this prototype into app modules. Complete the capability, controller, plugin, fingerprint, source-hash and preservation contracts described in the architecture before admitting real instruments.
+This contract is outside app targets pending review and downstream integration. It does not install packages, migrate existing libraries, instantiate plugins or render audio. Existing StageKeys formats and the committed Xcode project stay authoritative. Current execution is macOS-first; physical iPad development is deferred.
