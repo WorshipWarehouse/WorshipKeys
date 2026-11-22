@@ -72,11 +72,15 @@ struct SoundImportView:View {
                         ForEach(plan.document.sources) {source in
                             VStack(alignment:.leading,spacing:3) {
                                 if source.role == .instrument {
-                                    Toggle(source.name+" · "+source.status.rawValue,isOn:Binding(get:{stripSelection?.contains(source.id) ?? true},set:{on in
+                                    Toggle(source.name+" · "+source.compatibilityTitle,isOn:Binding(get:{stripSelection?.contains(source.id) ?? true},set:{on in
                                         var ids=stripSelection ?? Set(plan.document.sources.filter{$0.role == .instrument}.map(\.id))
                                         if on {ids.insert(source.id)} else {ids.remove(source.id)};stripSelection=ids
                                     }))
                                 } else {Text(source.name+" · shared processing (not playable)").font(.headline)}
+                                if let state=source.stripState {
+                                    Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · Pan \(String(format:"%.2f",state.pan)) · Transpose \(state.effectiveTranspose)").font(.caption)
+                                }
+                                SourceComponentReport(source:source)
                                 Text(source.sampleReferences.isEmpty ? "No sample reference recovered" : source.sampleReferences.joined(separator:", ")).font(.caption)
                                 ForEach(Array(source.findings.enumerated()),id:\.offset) {_,finding in Text(finding).font(.caption).foregroundStyle(.secondary)}
                             }
@@ -329,5 +333,29 @@ struct MainStageEffectSelectionSheet:View {
     private func apply() {
         do {try store.setMainStageEffectSelection(selection,for:request.channel);dismiss()}
         catch {self.error=error.localizedDescription}
+    }
+}
+
+
+/// Data-only compatibility detail shared by import preview and saved patch reports.
+struct SourceComponentReport:View {
+    let source:PerformanceDeconstruction.Source
+    var body:some View {
+        if let components=source.components {
+            DisclosureGroup("Parameters and Processing") {
+                ForEach(components) {component in
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(component.name+" · "+component.classification.title).font(.caption.weight(.semibold))
+                        Text("Scope: "+component.scope.title+" · "+(component.destination?.title ?? "No active destination")).font(.caption)
+                        Text(component.detail).font(.caption).foregroundStyle(.secondary)
+                        ForEach(component.parameters.keys.sorted(),id:\.self) {key in
+                            Text(key+": "+(component.parameters[key] ?? "")).font(.caption).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,3)
+                }
+            }
+        } else {
+            Text("Legacy source report: detailed classifications were not recorded. Original source metadata remains retained.").font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

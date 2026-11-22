@@ -20,7 +20,7 @@ workflow = (repo / '.github/workflows/distribution.yml').read_text()
 doc_path = repo / 'Docs/SESSION-SCHEMA.md'
 changelog = (repo / 'CHANGELOG.md').read_text()
 
-for fragment in ['enum SetlistSchema', 'static let oldestSupported = 1', 'static let current = 5',
+for fragment in ['enum SetlistSchema', 'static let oldestSupported = 1', 'static let current = 6',
                  'static var supported: ClosedRange<Int> { oldestSupported...current }']:
     if fragment not in models:
         fail(f'Sources/Models.swift no longer declares {fragment!r}')
@@ -100,5 +100,5 @@ if errors:
     for error in errors:
         print('FAIL:', error)
     raise SystemExit(1)
-print('PASS: the session schema boundary reads 1–5, names newer sessions instead of calling them damaged, '
+print('PASS: the session schema boundary reads 1–6, names newer sessions instead of calling them damaged, '
       'keeps their bytes through recovery and autosave, and is wired into the gates')

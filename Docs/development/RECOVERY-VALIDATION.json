@@ -1,6 +1,6 @@
 {
   "date": "2026-11-22",
-  "scope": "Recovered MainStage and backend controls; later adapters not yet restored",
+  "scope": "Recovered MainStage, backend controls and component reports; Nord/Ableton pending",
   "runs": [
     {
       "run": "mainstage",
@@ -76,6 +76,35 @@
           "seconds": 2.701
         }
       ]
+    },
+    {
+      "run": "components-final",
+      "results": [
+        {
+          "test": "PerformanceDeconstructionTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 0.715
+        },
+        {
+          "test": "MainStageEffectSelectionImportTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 1.504
+        },
+        {
+          "test": "MainStageGuidedImportTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 1.84
+        },
+        {
+          "test": "SessionSchemaVersionTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 0.648
+        }
+      ]
     }
   ],
   "finalInputSHA256": {
@@ -92,7 +121,7 @@
     "Sources/EQBandwidth.swift": "3fbe46db54a2a42e19c80dcb0f9229aa2452604788b0de499014c9c680362a36",
     "Sources/EXSCaptureCompatibility.swift": "c99070587d7d9322d90cd9e17859c0e508c9fff1a8146436e4ed3f075c7905b4",
     "Sources/EXSNative.swift": "443b50eb1e672fd2253ca82c25ca8fb7d52bd90142c0e0841c95d5f99a2f2dce",
-    "Sources/Editors.swift": "c87ab0c46d717e2871aa093d11d96644e2ee69ca5a41e8e2938369ba30be53e9",
+    "Sources/Editors.swift": "c083fe8e721f67b98f909a3b30b6322599e0de94b3d11ecb61e2cd637ce88651",
     "Sources/EqualizerEditor.swift": "4261d16c11f2cf1934ae6f07abcd925818a0abbd7957287cf3eb4594b03f3ed9",
     "Sources/ExternalInstruments.swift": "56dfbe7a7a2c352e21522dbefbe6381c3c18402ac789d73c25458f476ec88e34",
     "Sources/ExternalMIDIOutput.swift": "b0a078adf41c2ffd048d3e77f6039eb5e026b87a590848187dbf511636f29124",
@@ -109,9 +138,9 @@
     "Sources/MIDIFXProcessor.swift": "2c2cebc5d68ca17e13a9a1668435212a8482365a81e94c48c4843e5aa1393751",
     "Sources/MIDIInput.swift": "6f21e312adf1e5aa9d24d7bf5c9292882f59833fd41a9d94d443dfa6eb18d550",
     "Sources/MIDIPrograms.swift": "6b9006f2ba887c27371121bce2740a6525fc9705160f714976641405541e1eb8",
-    "Sources/MainStagePatch.swift": "3e98c7b5fe36416778c9b7b405586f6d3d961990e1070bd7b56f70aa7764dcbb",
-    "Sources/MainStageProcessing.swift": "7a300e2d625dee4b92813d0ae5c767bf07dcaa51bbd8615659c3986c8e59ff5c",
-    "Sources/Models.swift": "9dcb21b583b1a849e8959864252ca0db8aaa113eeb00764118d12bd25b14bfcd",
+    "Sources/MainStagePatch.swift": "2e87303a0fe1587f25dc69c8995e0464e7f9afc7ec909c13c28e9ecedc95cb7a",
+    "Sources/MainStageProcessing.swift": "89ac084883a8c32c3f55872366818b2736d115f2b45292117834692df328d5a8",
+    "Sources/Models.swift": "61f026566b7d29c77711ba556c9a623d31152dceb6c27b61ff7f3b6debb47c53",
     "Sources/NordBundle.swift": "977e6da10b40d76b2c43ae3be2d5f393f350ed5205f75fd08ce0dbf48af40896",
     "Sources/NordNative.swift": "0420c78287eb98340433f85da1d2a5aeb5920c0c7e08945ffcfc47888b5b493d",
     "Sources/NordPiano.swift": "90bbb49ba26839619d19f073bbce5d7c3bf9d101710fd03a55e3f69cf1451f18",
@@ -128,7 +157,7 @@
     "Sources/ShimmerPitch.h": "3be11ae239b1d0996b7775b7afd9516a305d81fdc4cf38a45604bb717ccc5cc3",
     "Sources/SnapshotMorph.swift": "fd3a49d2a2e1cf8981764aa12f71c65627ffbd637477d5b7f34c6aa07a06ebc3",
     "Sources/SoundBrowser.swift": "caa4ac43ad568051cd6b3893f7dd0c67fd2fdae7a5183b21c681392099a418f0",
-    "Sources/SoundImportView.swift": "65809fdf04f9b27036d1d6b6be5ed14fb4d35ad64c0b7e455c2e827ec9a5a99d",
+    "Sources/SoundImportView.swift": "83236eb1385d4cb34308e1dfbb1a228fbf9ea1148393d2600907d914234aaa02",
     "Sources/SoundLibrary.swift": "6e7d27894ded35e9809a01d739ad94980d9f5e9bf2bd383db6b069a3dfb7fd1f",
     "Sources/SoundSettingsControls.swift": "105f4f010fb0e1aabec0023c176e6f392540b6468061a06b98735ce10359c04e",
     "Sources/StageA11y.swift": "f05be89489bcafdae50c590b5c0364345e23492b95092513cb1b6887b19362e7",
@@ -218,7 +247,7 @@
     "Tests/MainStageAutoConversionTests.swift": "3df3902c58625af666bdebe291d5b613da4ba1f9dfafbd67820b641b2cf7b5ee",
     "Tests/MainStageControllerDefaultsTests.swift": "43007618362c0748676a08ea984eb036aa5819462b46854f1a2f8d2639d78441",
     "Tests/MainStageEffectAudioTests.c": "f4d761d4a3e2f582349060ea61f83e1000ebe8fccba1af7e5d337e06a9b8cf9b",
-    "Tests/MainStageEffectSelectionImportTests.swift": "e780e6d591116b64298ce7cc31dcb0035ca0246f994608cfc4b947e03cb14b4f",
+    "Tests/MainStageEffectSelectionImportTests.swift": "c7df6fd0e7879c8c83ee44fba1caa9822ee1f2eb6f6b8da806fd37d740bc5a4d",
     "Tests/MainStageEffectSelectionTests.swift": "fe0a2cd983dccc315229122dcf6444caa6f052ded0a05b542fb2430796619683",
     "Tests/MainStageFaderTests.swift": "6dbce5b02ba8d463c7938e8b97fc83f840a4fb144016aaddc7a1f67a69877f26",
     "Tests/MainStageGuidedImportTests.swift": "fe255d72b25242ca24dca19cdc46bafa19b62ea00129db7635d11f53afd0269f",
@@ -261,6 +290,7 @@
     "Tests/PatchRemovalTests.swift": "0f5cae4dc031756ddf8ffe20c25048523f8437dc1ad501d2f5c25039361210c5",
     "Tests/PatchTranspositionTests.swift": "7cffba692bf57db34a8f5e1a5e4edf34b8a080c265032c4854e4e4cc68c59755",
     "Tests/PendingAudioUnitLoadTests.swift": "2c703feb719ea8571d08b60d5dc6c6a0d6e13108a54f8b39c37a7f355ae0ed68",
+    "Tests/PerformanceDeconstructionTests.swift": "250bebff7220c7c014eda61fbc5ca5b46756944f3c1b5a5af17f3ea15c6ac9aa",
     "Tests/PersonalSoundPackTests.swift": "ccf7f97e83bcd1da8afab6b0ed2194126368790027c2a6cc74f1835b0b983aa1",
     "Tests/PianoFidelityTests.swift": "27c29a32aac629e15232f4481c3ab26c577e136b525e1cd6627a3c96d82408de",
     "Tests/PianoHeldNoteTests.swift": "1e0f8e61ce6898f68e305d664142adf5c3ee98c18b8d54d065d1f2b007eca280",
@@ -289,7 +319,7 @@
     "Tests/SamplerStreamingStressTests.swift": "87be8e5651461d85fba0cfc3b33b8952d544679d1a249b9ab61fb715122672a1",
     "Tests/SessionMigrationTests.swift": "75d887377c136a76aa2d9ad62c33de03a5db94a2966c64feaa74ce829403cf3a",
     "Tests/SessionRecoveryTests.swift": "0d1093fd46ad0b81be5491663618c3d487c4cf480293695498860ee42132b536",
-    "Tests/SessionSchemaVersionTests.swift": "418ab73e11ef7e910e9195dc224e164ca98c4725f596cece97ca1ada39b653e3",
+    "Tests/SessionSchemaVersionTests.swift": "9d7b0938f44f356c74d6c583376569a97f4347f2965113df733655c254c31eb8",
     "Tests/SetlistActivationTests.swift": "b6cc75704f115f64ed9be729786c9db5f782b12292f5521c6f7ec37dd109b0c8",
     "Tests/SetlistLibraryTests.swift": "18b39f8ef4b7a08a3e0234c9dcbe88097e9fdc8a1f44ac18f390e04808894520",
     "Tests/SetlistPathAliasTests.swift": "470f9807ce9bb20b213200c17815ce1e9640421049754a0fc5d6317ad937bffb",
@@ -346,7 +376,7 @@
     "Tests/test-foundation-baseline.py": "cc155198ba9cc692f269409801b5a28af48606622528d65fa2f1c048a04bce99",
     "Tests/test-library-gate.py": "5528685be37e449dc98a09d69d62e1b543a36ab80087be24e38d7e09402e5d26",
     "Tests/test-library-order-persistence.py": "cde2edf210cd489c25bbfd72a2c60555d72bd84cd3902f357f843c4380f98204",
-    "Tests/test-library.sh": "d3fa23741ec834d71d4eddbf1977a799dfdee790a1c42ec90787fd7c4ce64f46",
+    "Tests/test-library.sh": "598ce2e4fbe9c7e8507b8c04a311971c3bfda0ee5695e20a7cd940877e31d05d",
     "Tests/test-local-library-runner.py": "b26ffc055a4862dd7b86338cd7aeede415c900716f5a45087d5b4b0ee21560a9",
     "Tests/test-mainstage-outcomes.py": "ff28d9eb902bffc042e3bed054775bd407ad6c377fbd0bc1712fbd84d9e42fee",
     "Tests/test-midi-clock-time.py": "b711ccab3cfe7e2c543844959d9af4099a156601d5fa35af5ab07008554f02a1",
@@ -358,7 +388,7 @@
     "Tests/test-preset-coverage.py": "e785d49cb0a47f02989a8483b9ac48b4dbe6b7b0f17e6e610d56c2241b45f2cd",
     "Tests/test-reverb.sh": "60d52efa482fdd130b5851a9ab1d1e6b39a1116511f73aae6483e9502a1d7142",
     "Tests/test-sampler-calibration.py": "15e5da76d62e3796ad46d770212a4bfb7a11866d3979b014c97dabd6de16a947",
-    "Tests/test-session-schema.py": "d4384fbb16c192fc5f8a76141bfc4eb157a1b781f7935e2742bc9839faa6482b",
+    "Tests/test-session-schema.py": "89734b06bb488a6430304f9bd4b5e4367f2c3ed193030b88db6f060f631259ec",
     "Tests/test-snapshot-undo.py": "75177228c5edc18c929a38ba5727ec589ddcff3164d96823fb4a4125553bfd9c",
     "Tests/verify-foundation.py": "93b0c152d8d4011dc99c3f6002ee9634883ddd8b095f06dd99de7fb3914bf7ac"
   },

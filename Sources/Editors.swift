@@ -499,7 +499,8 @@ struct PatchEditor: View {
                                 VStack(alignment:.leading,spacing:3) {
                                     let destination=source.destinationLayerID.flatMap{id in store.patch.layers.firstIndex{$0.id==id}}
                                     Text(source.name+" · "+source.role.rawValue+" · "+(destination.map{"Strip \($0+1)"} ?? "Not assigned")).font(.headline)
-                                    Text(source.status.rawValue).font(.caption)
+                                    Text(source.compatibilityTitle).font(.caption)
+                                    SourceComponentReport(source:source)
                                     ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption).textSelection(.enabled)}
                                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
                             }

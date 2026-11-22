@@ -305,6 +305,7 @@ enum MainStageProcessing {
         }
         var independentReverbSlots=Set<Int>()
         for (slot,device) in devices.enumerated() {
+            if device.isInstrument {continue}
             let end=min(data.count,device.offset+device.byteCount)
             if device.format=="PSDD" {
                 let identity=device.audioUnitIdentity.map{" (\($0))"} ?? ""

@@ -29,6 +29,7 @@ import Foundation
         guard let report=store.mainStageImportReport else{fatalError(store.libraryImportProgress ?? "No preflight report")}
         assert(report.channels.count==1 && report.channels[0].isConvertible)
         let draft=try store.mainStageProcessing(0)
+        assert(!draft.issues.contains{$0.contains("EXS24: no supported native effect")},"Instrument records must not be reported as unsupported effects")
         assert(draft.effects.map(\.kind)==[9,5],"Expected the source Gain and Chorus in source order")
         var selection=MainStageProcessing.Selection()
         selection.audio=[1]

@@ -45,7 +45,7 @@ import Darwin
         let root = envRoot.appendingPathComponent("session-schema", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
-        assert(SetlistSchema.supported.lowerBound == 1 && SetlistSchema.supported.upperBound == 5
+        assert(SetlistSchema.supported.lowerBound == 1 && SetlistSchema.supported.upperBound == 6
                && Setlist().version == SetlistSchema.current,
                "The schema boundary must name the versions this build reads")
 
@@ -80,8 +80,8 @@ import Darwin
             assert(error.localizedDescription.contains("left unchanged"),
                    "A refused session must state that its files were not changed")
         }
-        let incompatibleFuture=Data("{\"version\":6,\"patches\":{\"futureShape\":true},\"name\":17}".utf8)
-        assert(refusal(incompatibleFuture) == .unsupportedVersion(saved:6,supported:SetlistSchema.supported),"Future version must be refused before interpreting its changed payload")
+        let incompatibleFuture=Data("{\"version\":7,\"patches\":{\"futureShape\":true},\"name\":17}".utf8)
+        assert(refusal(incompatibleFuture) == .unsupportedVersion(saved:7,supported:SetlistSchema.supported),"Future version must be refused before interpreting its changed payload")
         // Below the oldest supported schema the message must not claim "newer".
         guard let old = refusal(try fixture(version: 0)), case let .unsupportedVersion(saved, _) = old,
               saved == 0 else { fail("schema 0 was not refused as an unsupported version") }

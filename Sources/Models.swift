@@ -596,7 +596,7 @@ enum ProgramChangeMapping {
 /// downgrade cannot be mistaken for corruption.
 enum SetlistSchema {
     static let oldestSupported = 1
-    static let current = 5
+    static let current = 6
     static var supported: ClosedRange<Int> { oldestSupported...current }
 }
 

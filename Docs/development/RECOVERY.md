@@ -34,3 +34,11 @@ imported sources play, transient solo follows reorder, missing-source metadata
 remains visible and saving retains the arrangement. No Solo/Mute buttons were
 added. Detailed results and final input hashes are in RECOVERY-VALIDATION.json.
 Full regression and app artifacts remain pending until subsequent recovery.
+
+Component reports and schema 6 are restored. Four final focused tests pass with
+zero skips/failures: PerformanceDeconstructionTests, MainStageEffectSelectionImportTests,
+MainStageGuidedImportTests and SessionSchemaVersionTests. They check scope, retained
+versus active processor mappings, evidence requirements, instrument/effect identity,
+legacy-report decoding, current-schema persistence and generated native playback.
+The first replay stopped before the last two edits because its filesystem guard
+blocked a Python runtime import; those edits were applied and the final tests rerun.

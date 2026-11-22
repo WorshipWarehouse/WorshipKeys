@@ -37,6 +37,11 @@ enum MainStagePatch {
         var audioUnitType:String? = nil
         var audioUnitSubtype:String? = nil
         var pluginState:PluginState? = nil
+        var isInstrument:Bool {
+            if let type=audioUnitType ?? pluginState?.componentType {return type=="aumu"}
+            let normalized=name.lowercased().filter{$0.isLetter || $0.isNumber}
+            return ["exs24","exs","sampler","es2","retrosynth","retrosyn","sculpture","sculpt","alchemy"].contains(normalized)
+        }
         var audioUnitIdentity:String? {
             guard let audioUnitType else{return nil}
             guard let audioUnitSubtype else{return audioUnitType}
@@ -53,6 +58,8 @@ enum MainStagePatch {
         var hasMIDIState:Bool
         /// Explicitly identified bus channels never become playable strips.
         var isBus:Bool? = nil
+        /// Small scalar preview only; complete metadata remains in data.plist.
+        var parameterSummary:[String:String]? = nil
         var nativeInstrumentStatus: String {
             if let family = unsupportedInstrumentFamily {
                 return "Archive only: \(family) has no native StageKeys engine. Use an installed compatible AU or retain the source."
@@ -180,12 +187,96 @@ enum MainStagePatch {
                     }
                 } catch {source.findings.append(error.localizedDescription)}
             }
+            if var state=layers[id] {
+                source.sourceRecord=state.mainStageSource
+                state.external=nil;state.pluginState=nil;state.mainStageSource=nil
+                source.stripState=state
+            }
+            source.components=components(for:channel,sourceID:id,layer:layers[id],report:report)
             sources.append(source)
         }
         let document=PerformanceDeconstruction(name:report.name,format:"MainStage patch",sourceArchiveID:archive,
             sourceFiles:report.preservedFiles,sources:sources,definitions:definitions,findings:report.blockers)
         guard document.valid else {throw Failure.invalid("The deconstruction report exceeds supported metadata bounds.")}
         return .init(document:document,preparedLayers:layers)
+    }
+    private static func components(for channel:Channel,sourceID:String,layer:Layer?,report:Report)->[PerformanceDeconstruction.Component] {
+        typealias C=PerformanceDeconstruction.Component
+        typealias Classification=PerformanceDeconstruction.Classification
+        let scope:PerformanceDeconstruction.Scope=channel.isBus == true ? .sharedBus:.strip
+        var result:[C]=[]
+        func add(_ key:String,_ name:String,_ kind:PerformanceDeconstruction.ComponentKind,_ classification:Classification,
+                 _ detail:String,parameters:[String:String]=[:],effect:AudioEffect?=nil,destination:PerformanceDeconstruction.Destination?=nil,index:Int?=nil,
+                 componentScope:PerformanceDeconstruction.Scope?=nil) {
+            result.append(C(id:digest(Data((sourceID+"/"+key).utf8)),name:name,kind:kind,scope:componentScope ?? scope,
+                            classification:classification,detail:detail,parameters:parameters,effect:effect,destination:destination,sourceEffectIndex:index))
+        }
+        if report.preservedFiles[channel.file]==channel.sha256 {
+            add("archive","Original channel source",.sourceParameters,.preservedExactly,"Original channel bytes are retained; this is data preservation, not sound equivalence.",parameters:["file":channel.file,"sha256":channel.sha256],destination:.sourceArchive)
+        }
+        if channel.isBus != true {
+            let classification:Classification
+            if channel.unsupportedInstrumentFamily != nil {classification = .unsupported}
+            else if layer?.external?.kind == .audioUnit || (layer==nil && channel.instruments.isEmpty && !channel.thirdPartyAudioUnits.isEmpty) {classification = .requiresOriginalPlugin}
+            else if layer != nil {classification = .approximated}
+            else {classification = channel.isConvertible ? .missingAssets:.unsupported}
+            let instrumentDetail:String
+            if layer?.external?.kind == .audioUnit {
+                instrumentDetail="A compatible original Audio Unit is required. Saved plug-in state is hosted, not translated. "+channel.nativeInstrumentStatus
+            } else if layer?.external?.kind == .samplerPreset {
+                instrumentDetail="A native sampler translation is prepared. Source sound behavior remains unverified; original instrument/sample references are retained."
+            } else {instrumentDetail=channel.nativeInstrumentStatus}
+            add("instrument","Instrument source",.instrument,classification,instrumentDetail,
+                parameters:["references":channel.instruments.joined(separator:", ")],destination:layer == nil ? nil:.instrumentDefinition)
+        }
+        if let layer {
+            add("strip","Translated strip settings",.stripSettings,.approximated,"These are the prepared destination settings. Source behavior is not independently verified.",parameters:[
+                "keyLow":String(layer.low),"keyHigh":String(layer.high),"transposeSemitones":String(layer.effectiveTranspose),
+                "gainAmplitude":String(layer.gain),"pan":String(layer.pan),"muted":String(layer.muted),"blockSustain":String(layer.blockSustain)
+            ],destination:.strip)
+            if layer.external?.kind == .audioUnit {
+                add("sampler","Internal sample mapping",.sampleMapping,.requiresOriginalPlugin,"The plug-in's internal instrument/sample mapping is opaque. Its saved state stays with the original plug-in; no sample zones are invented.",destination:.sourceArchive,componentScope:.instrumentDefinition)
+            } else {
+                add("sampler","Internal sample mapping",.sampleMapping,.approximated,"Internal groups and velocity regions remain within the reusable instrument definition; they do not become separate strips.",parameters:["groups":String(layer.external?.nativeSampler?.groups.count ?? 0)],destination:.instrumentDefinition,componentScope:.instrumentDefinition)
+            }
+            add("midi","MIDI processing and mappings",.midi,.approximated,"Only translated mappings are active; source scripts and unrecognized routing remain in the archive.",parameters:["program":(layer.midiProgram ?? MIDIProgram()).kind.rawValue,"enabled":String(layer.midiEffectEnabled),"translatedMacros":String(layer.mainStageSource?.macros.count ?? 0)],destination:.strip)
+        } else if channel.hasMappings || channel.hasMIDIState {
+            add("midi","MIDI processing and mappings",.midi,.unsupported,"Source MIDI/controller records are retained but are not active without a supported instrument translation.",destination:.sourceArchive)
+        }
+        if let summary=channel.parameterSummary,!summary.isEmpty {
+            add("channel-fields","Source channel scalar fields",.sourceParameters,report.preservedFiles["data.plist"] == nil ? .unsupported:.preservedExactly,"Scalar values are shown as stored, without assuming units. Other metadata remains in the original data.plist.",parameters:summary,destination:.sourceArchive)
+        }
+        if let retained=layer?.mainStageSource?.retainedShaping,!retained.isEmpty {
+            add("shaping","Source envelopes and filters",.sourceParameters,.unsupported,"These source values have unverified units/encodings and were retained, not guessed into destination controls.",parameters:retained,destination:.sourceArchive)
+        }
+        let record=layer?.mainStageSource
+        var used=Set<Int>()
+        for (ordinal,device) in channel.devices.enumerated() {
+            if device.isInstrument {continue}
+            let matched=record.flatMap {record in record.sourceNames.indices.first{!used.contains($0) && record.sourceNames[$0]==device.name}}
+            if let record,let index=matched {
+                used.insert(index)
+                let effect=record.effects[index]
+                var destination:PerformanceDeconstruction.Destination = .sourceArchive
+                if let slot=record.selectedAudio.firstIndex(of:index),let layer,layer.effects.indices.contains(slot),layer.effects[slot].kind==effect.kind {destination = .audioSlot(slot)}
+                else if effect.kind==7 && record.effects.firstIndex(where:{$0.kind==7})==index {destination = .equalizer}
+                else if effect.kind==6 && record.effects.firstIndex(where:{$0.kind==6})==index {destination = .compressor}
+                var parameters:[String:String]=["Retained enabled":String(effect.enabled),"sourceOrder":String(ordinal),"offset":String(device.offset),"byteCount":String(device.byteCount)]
+                for descriptor in AudioEffectCatalog.descriptors(for:effect.kind) where descriptor.index<effect.values.count {
+                    let value=effect.values[descriptor.index]
+                    parameters["Retained "+descriptor.name]=String(format:"%.6g",Double(descriptor.unit == "%" ? value*100:value))+" "+descriptor.unit
+                }
+                let details=destination == .sourceArchive ? "Retained translation only; no matching destination is active (the processor was omitted or replaced).":"Retained source translation maps to the destination shown. Current prepared strip settings are recorded separately and may include edits. Algorithm/response equivalence is not established."
+                add("device/\(ordinal)",device.name,.processor,.approximated,details,parameters:parameters,effect:effect,destination:destination,index:index)
+            } else {
+                add("device/\(ordinal)",device.name,.processor,device.format=="PSDD" ? .requiresOriginalPlugin:.unsupported,
+                    "Original processor state is retained in the source archive; no substitute or duplicated shared insert was created.",
+                    parameters:["format":device.format,"offset":String(device.offset),"byteCount":String(device.byteCount)],destination:.sourceArchive)
+            }
+        }
+        add("routing","Mixer routing and sends",.routing,.unsupported,
+            channel.isBus == true ? "Shared bus processing remains scoped to this bus. It is not a playable instrument or copied onto individual strips.":"Patch buses, sends and master routing remain in the original patch archive. Shared topology is not reconstructed or flattened.",destination:.sourceArchive)
+        return result
     }
     static func digest(_ data:Data)->String {SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()}
     private static func contained(_ file:URL,in root:URL)->Bool {
@@ -364,6 +455,14 @@ enum MainStagePatch {
         }
         return state
     }
+    private static func channelParameterSummary(_ channel:[String:Any])->[String:String] {
+        var result:[String:String]=[:]
+        for key in ["volume","Channel_pan","Channel_isMuted","Channel_filterSustainPedal","Channel_expressionValue"] {
+            if let value=channel[key] as? NSNumber {result[key]=value.stringValue}
+            else if let value=channel[key] as? String,value.count<=160 {result[key]=value}
+        }
+        return result
+    }
     static func inspect(_ patch:URL)throws->Report {
         guard patch.pathExtension.lowercased()=="patch",(try patch.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])).isDirectory==true,
               (try patch.resourceValues(forKeys:[.isSymbolicLinkKey])).isSymbolicLink != true else{throw Failure.invalid("Choose a MainStage .patch folder.")}
@@ -386,7 +485,7 @@ enum MainStagePatch {
             let instruments=instrumentReferences(data)
             let mappings=data.range(of:Data("MAPlugInParameterMapping".utf8)) != nil || data.range(of:Data("MABaseplateParameterMapping".utf8)) != nil
             let midi=channel["MIDITransform"] != nil
-            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi,isBus:channel["Channel_inputIsBus"] as? Bool))
+            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel)))
             if let family=result.channels.last?.unsupportedInstrumentFamily {
                 result.blockers.append("\(name): \(family) has no native StageKeys engine; no substitute instrument will be created.")
             }
@@ -657,6 +756,66 @@ struct MainStageChannelOutcome:Identifiable,Codable {
 struct PerformanceDeconstruction: Codable, Equatable {
     enum Role:String,Codable {case instrument,sharedBus,master}
     enum Status:String,Codable {case translated,missingAssets,unsupported}
+    enum Classification:String,Codable,CaseIterable {
+        case preservedExactly,verifiedEquivalent,approximated,requiresOriginalPlugin,requiresAuthorizedResampling,unsupported,missingAssets
+        var title:String {
+            switch self {
+            case .preservedExactly:return "Preserved exactly"
+            case .verifiedEquivalent:return "Verified equivalent translation"
+            case .approximated:return "Approximated / unverified translation"
+            case .requiresOriginalPlugin:return "Requires original plug-in"
+            case .requiresAuthorizedResampling:return "Requires authorized resampling"
+            case .unsupported:return "Unsupported"
+            case .missingAssets:return "Missing required assets"
+            }
+        }
+    }
+    enum Scope:String,Codable {
+        case instrumentDefinition,strip,sharedBus,master
+        var title:String {
+            switch self {
+            case .instrumentDefinition:return "Instrument-local"
+            case .strip:return "Instrument strip"
+            case .sharedBus:return "Shared bus"
+            case .master:return "Master"
+            }
+        }
+    }
+    enum ComponentKind:String,Codable {case instrument,sampleMapping,stripSettings,midi,processor,routing,sourceParameters}
+    enum Destination:Codable,Equatable {
+        case instrumentDefinition,strip,equalizer,compressor,audioSlot(Int),sourceArchive
+        var title:String {
+            switch self {
+            case .instrumentDefinition:return "Instrument definition"
+            case .strip:return "Strip controls"
+            case .equalizer:return "Dedicated EQ"
+            case .compressor:return "Dedicated compressor"
+            case .audioSlot(let index):return "Audio slot \(index+1)"
+            case .sourceArchive:return "Source archive only"
+            }
+        }
+        var valid:Bool {if case .audioSlot(let index)=self {return (0..<3).contains(index)};return true}
+    }
+    struct Component:Codable,Equatable,Identifiable {
+        var id:String
+        var name:String
+        var kind:ComponentKind
+        var scope:Scope
+        var classification:Classification
+        var detail:String
+        var parameters:[String:String]=[:]
+        var effect:AudioEffect?
+        var destination:Destination?
+        var sourceEffectIndex:Int?
+        var evidence:String?
+        var valid:Bool {
+            id.count==64 && id.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)} && name.count<=200 && detail.count<=4000 &&
+            parameters.count<=128 && parameters.allSatisfy{!$0.key.isEmpty && $0.key.count<=100 && $0.value.count<=2000} &&
+            (effect?.validate() ?? true) && (destination?.valid ?? true) &&
+            (sourceEffectIndex.map{(0..<12).contains($0)} ?? true) && (evidence.map{!$0.isEmpty && $0.count<=2000} ?? true) &&
+            (classification != .verifiedEquivalent || evidence != nil)
+        }
+    }
     struct Definition:Codable,Equatable,Identifiable {var id:String;var sound:ExternalSound}
     struct Source:Codable,Equatable,Identifiable {
         var id:String
@@ -669,8 +828,14 @@ struct PerformanceDeconstruction: Codable, Equatable {
         var findings:[String]
         var definitionID:String?
         var destinationLayerID:UUID?
+        var stripState:Layer?
+        var sourceRecord:MainStageSourceRecord?
+        var components:[Component]?
+        var compatibilityTitle:String {
+            components?.first(where:{$0.kind == .instrument})?.classification.title ?? (status == .translated ? "Translated; behavior unverified":status.rawValue)
+        }
     }
-    var version=1
+    var version=2
     var name:String
     var format:String
     var sourceArchiveID:String
@@ -681,9 +846,10 @@ struct PerformanceDeconstruction: Codable, Equatable {
     var valid:Bool {
         func digest(_ value:String)->Bool {value.count==64 && value.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}}
         func notes(_ values:[String])->Bool {values.count<=1024 && values.allSatisfy{$0.count<=4000}}
-        return version==1 && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
-            sources.count<=128 && definitions.count<=128 && sourceFiles.count<=1024 && notes(findings) &&
+        return (1...2).contains(version) && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
+            sources.count<=128 && sources.reduce(0,{$0+($1.components?.count ?? 0)})<=1024 && definitions.count<=128 && sourceFiles.count<=1024 && notes(findings) &&
             Set(sources.map(\.id)).count==sources.count && Set(definitions.map(\.id)).count==definitions.count &&
+            Set(sources.flatMap{$0.components ?? []}.map(\.id)).count==sources.reduce(0,{$0+($1.components?.count ?? 0)}) &&
             Set(sources.compactMap(\.destinationLayerID)).count==sources.compactMap(\.destinationLayerID).count &&
             sourceFiles.allSatisfy{$0.key.count<=1000 && digest($0.value)} &&
             sources.allSatisfy { source in
@@ -691,13 +857,31 @@ struct PerformanceDeconstruction: Codable, Equatable {
                 digest(source.id) && source.name.count<=200 && source.file.count<=1000 && digest(source.sha256) &&
                 source.sampleReferences.count<=256 && source.sampleReferences.allSatisfy{$0.count<=1000} && notes(source.findings) &&
                 (source.definitionID.map{id in definitions.contains{$0.id==id}} ?? true) &&
-                (source.role == .instrument || source.destinationLayerID==nil)
+                (source.role == .instrument || (source.destinationLayerID==nil && source.stripState==nil && source.definitionID==nil)) &&
+                (source.components?.allSatisfy { component in
+                    switch source.role {
+                    case .instrument:return component.scope == .strip || component.scope == .instrumentDefinition
+                    case .sharedBus:return component.scope == .sharedBus && component.destination == .sourceArchive
+                    case .master:return component.scope == .master && component.destination == .sourceArchive
+                    }
+                } ?? true) &&
+                (source.sourceRecord?.valid ?? true) &&
+                (version != 1 || (source.components==nil && source.stripState==nil && source.sourceRecord==nil)) &&
+                (version != 2 || source.components?.isEmpty==false) &&
+                (source.components.map{components in components.count<=128 && Set(components.map(\.id)).count==components.count && components.allSatisfy(\.valid)} ?? true) &&
+                validStripState(source.stripState)
             } && definitions.allSatisfy { definition in
                 guard digest(definition.id),definition.sound.nativeSampler?.valid ?? true else{return false}
                 var layer=Layer(name:"Definition validation",instrument:-1,gain:1);layer.external=definition.sound
                 var setlist=Setlist();setlist.patches=[Patch(name:"Validation",layers:[layer],snapshots:[])]
                 return (try? setlist.validate()) != nil
             }
+    }
+    private func validStripState(_ state:Layer?)->Bool {
+        guard let state else{return true}
+        guard state.external==nil,state.pluginState==nil,state.mainStageSource==nil else{return false}
+        var setlist=Setlist();setlist.patches=[Patch(name:"Strip state validation",layers:[state],snapshots:[])]
+        return (try? setlist.validate()) != nil
     }
     struct Plan {
         var document:PerformanceDeconstruction
