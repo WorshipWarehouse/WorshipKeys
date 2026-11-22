@@ -22,12 +22,15 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 | Runtime resource restoration | NativeBankRestorationTests, GraphCompletionFailureTests, SamplerBoundaryRegressionTests | No new bank-import UI or format expansion requested |
 
 The recovery validation JSON records fresh focused results and exact inputs.
-The fresh complete local suite on code commit78fee70 reports155 passed,12 private
-fixture skips and0 failures across157 Swift and10 C entries. The unsigned universal
-Mac artifact passes for that same code. IMPORTERS-FULL-VALIDATION.json records
-individual outcomes and source/test hashes. These verify the bounded adapters;
-that full-suite result predates the subsequent ALP workflow. The new workflow has
-separate focused evidence; the remaining scope above is not complete. Console/file existence, historical validation, normalized control values
+The fresh complete local suite on code commit0183c61 reports156 passed,12 private
+fixture skips and0 failures across158 Swift and10 C entries, including the ALP
+workflow. The unsigned universal Mac artifact passes for that same code.
+IMPORTERS-FULL-VALIDATION.json records individual outcomes and source/test hashes.
+The generated native Mac walkthrough in ABLETON-PACK-UI-VALIDATION.json confirms
+explicit alternatives, strip review and distinct performance strips. A remaining
+requirement gap is partial concert preparation when a selected CST is unavailable;
+that currently blocks healthy inherited/selected channels and needs an unresolved
+source descriptor. Console/file existence, historical validation, normalized control values
 or spectral tests alone do not establish complete compatibility or source DSP
 sound equivalence. The external OpenNord decoder has a separate generated-binary
 end-to-end check; its current dependencies must be installed before claiming a

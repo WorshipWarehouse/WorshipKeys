@@ -132,3 +132,14 @@ silent; retesting at MIDI64 required no change to source mapping. This verifies 
 preset's bounded playback path, not source-app DSP or every preset in the pack.
 No vendor payload is committed. See ABLETON-PACK-WORKFLOW-VALIDATION.json for exact
 inputs, test outcomes, aggregate private-source evidence and remaining limits.
+
+
+The complete default suite on workflow code commit0183c61 reports156 passed,
+12 private-fixture skips and0 failures. IMPORTERS-FULL-VALIDATION.json records the
+fresh outcomes and input hashes. The isolated generated native Mac walkthrough
+confirmed both alternative preset choices, an initially disabled review action,
+explicit selection, intended strip numbers, missing-source visibility and separate
+performance controls after creation. The rendered import sheet scrolls to its
+create action. Saved strip names/ranges matched the observed screen. See
+ABLETON-PACK-UI-VALIDATION.json; this is a Mac pointer/keyboard walkthrough, not
+physical iPad or complete accessibility qualification.

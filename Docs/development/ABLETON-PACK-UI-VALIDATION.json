@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-22",
+  "codeCommit": "0183c61a1013e9dbbabeab5e3186f0ee5945d8bb",
+  "platform": "macOS27.2.1 build26B131",
+  "artifact": "/private/tmp/uwk-alp-workflow-mac-20261122/Build/Products/Release/StageKeysMac.app",
+  "data": "/private/tmp/uwk-pack-workflow-ui-20261122",
+  "fixture": "Synthetic ALP with two alternative ADG presets, two playable sample sources and one missing sample; no vendor content",
+  "observed": [
+    "Ableton source card advertises ALP, ALS, ADG and ADV",
+    "Initial pack picker has Choose an alternative selected; review action is disabled",
+    "Picker exposes First.adg and Alternative.adg separately",
+    "Explicitly selecting First.adg enables review",
+    "Review shows intended strips1,2,3: Lower0...59,Upper60...127,Missing0...127",
+    "Two ready library instruments and explicit Missing required assets status",
+    "Shared rack context remains separate and archived; source approximation notes remain visible",
+    "Rendered780x760 import sheet scrolls to a reachable Create Patch action",
+    "Creating reviewed patch shows success and returns to performance screen",
+    "Performance displays separate Lower and Upper controls, three audio effect slots and one MIDI effect slot per playable strip",
+    "Missing strip remains visible with the missing-file reason; source ranges shown in keyboard map",
+    "No strip Solo/Mute buttons were observed",
+    "Saved isolated setlist contains the same three strip names and ranges",
+    "Isolated test app stopped after walkthrough"
+  ],
+  "limits": [
+    "No physical iPad/iPhone or touch qualification",
+    "Not a full VoiceOver, contrast or all-error-state audit",
+    "Cancellation/failure/rollback are covered by generated Store regressions, not all repeated manually",
+    "No original application DSP comparison"
+  ],
+  "savedSessionSHA256": "b9e5d4aa0a05712f497f51d8c5f1f4e4aaea48ddcf52795d568380b4e87dad90"
+}
