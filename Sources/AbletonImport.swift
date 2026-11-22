@@ -133,7 +133,13 @@ enum AbletonImport {
                         if fadeA != a || fadeB != b {findings.append("Selector fades and automation remain archived; no response law was guessed.")}
                     }
                 }
-                if node.all("MultiSamplePart").contains(where:{$0.at("SelectorRange") != nil}) {findings.append("Sample selector ranges remain unsupported; no selector state was guessed.")}
+                let selectedZones=node.all("MultiSamplePart").filter{$0.at("SelectorRange") != nil}
+                if selectedZones.contains(where:{part in
+                    [("Min",0),("Max",127),("CrossfadeMin",0),("CrossfadeMax",127)].contains{key,expected in
+                        guard let raw=part.at("SelectorRange/"+key)?.attributes["Value"],let value=Int(raw) else{return true}
+                        return value != expected
+                    }
+                }) {findings.append("Non-neutral or incomplete sample selector ranges remain unsupported; no selector state was guessed.")}
                 guard (0...127).contains(low),(low...127).contains(high),gain.isFinite,(0...1).contains(gain),pan.isFinite,(-1...1).contains(pan) else{throw Failure(detail:"Unrepresentable branch/track range, gain or pan. No values were clipped.")}
                 if node.name != branchTag,try !node.flag("On/Manual"){enabled=false}
                 let sampler=["OriginalSimpler","MultiSampler"].contains(node.name)
@@ -267,7 +273,7 @@ enum AbletonImport {
                         guard (0...16).contains(partVolume),(-4800...4800).contains(fine),(-1...1).contains(pan),(-144...36).contains(gain),try part.number("SustainLoop/Crossfade",0)==0 else{throw Failure(detail:"Unsupported zone gain, tuning, pan or loop crossfade; source values remain archived.")}
                         var zone:[String:Any]=["ID":zones.count,"name":ref.string("Name"),"enabled":partVolume>0,"waveform":wave,"min key":lo,"max key":hi,"min vel":vl,"max vel":vh,"root key":root,"sample start":start,"sample end":end,"gain":gain,"pan":pan*100,"fine tune":fine]
                         let mode=try part.integer("SustainLoop/Mode",3)
-                        guard mode==1 || mode==3 else{throw Failure(detail:"Unsupported loop direction/mode.")};zone["loop enabled"]=mode==1
+                        guard mode==0 || mode==1 || mode==3 else{throw Failure(detail:"Unsupported loop direction/mode.")};zone["loop enabled"]=mode==1
                         if mode==1 {let a=try part.integer("SustainLoop/Start",start),b=try part.integer("SustainLoop/End",end);guard a>=start,b>a,b<=end else{throw Failure(detail:"Invalid loop bounds.")};zone["loop start"]=a;zone["loop end"]=b}
                         zones.append(zone);refs["Sample:\(wave)"]=destination.path
                     }

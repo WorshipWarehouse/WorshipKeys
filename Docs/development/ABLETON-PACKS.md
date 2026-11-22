@@ -25,8 +25,8 @@ created partial output on failure/cancellation. Staging uses atomic exclusive
 The inventory returns audio correspondence candidates, not a first filename
 match. Case/Unicode-equivalent names remain ambiguous. An `.aif.flac` member can
 suggest an `.aif` reference, but its payload is still FLAC. That hint does not
-permit renaming compressed bytes to AIFF or claiming playable conversion. Actual
-decode, derived PCM validation, safe reference layout, original-pack linkage to
+permit renaming compressed bytes to AIFF or claiming playable conversion. Verified native decode is implemented separately as described below. Safe reference
+layout, original-pack linkage to
 the saved report, catalog transaction ownership and app selection UI remain work.
 Contained presets are alternatives; the app must not automatically layer them all.
 
@@ -59,3 +59,40 @@ modes/crossfades that require further adapter work. Those values are not silentl
 flattened or declared reproduced. See ABLETON-PACKS-VALIDATION.json for fresh input
 hashes and checks. Prior full-suite results precede this backend change; no new full
 suite or complete pack-to-performance workflow is claimed here.
+
+
+## Derived audio precision
+
+`AbletonPackAudio` uses Apple's native decoder to produce actual float PCM AIFF,
+WAV or CAF. It checks the first FLAC STREAMINFO block, bounds decoded size before
+allocation, verifies rate/channels/frame count, checks integer precision and the
+source PCM MD5 when present, then rereads the derivative and compares a canonical
+hash of every sample. Raw source and derivative SHA-256 hashes are retained in its
+artifact record. Output publication is exclusive and atomic; failed/cancelled
+operations remove only their own temporary directory. Original FLAC bytes remain
+unchanged. Inputs above 24-bit precision, more than two channels, unknown frame
+counts or unsupported rates are refused. This helper is not yet connected to the
+app's pack workflow. The metadata layout/checksum follows RFC 9639 sections 8.2
+and 9.5; decoder execution and source-app sound behavior are separate questions.
+
+Generated genuine 16-bit stereo and 24-bit mono FLAC fixtures exercise all three
+containers, compare every expected sample and play a derived instrument through
+the native sampler. The test also covers mismatched hashes/checksums, truncation,
+size budgets, cancellation, existing/symlink destinations and temporary cleanup.
+A native FLAC read at the exact end of the file returned eofErr; reads now stop at
+the independently checked declared frame count instead of requesting another block.
+
+Complete full-range sample SelectorRange values (0,127,0,127) are treated as
+neutral. Other or incomplete selectors remain unsupported. The bounded sampler
+adapter accepts explicit loop mode 0 as no-loop in addition to its legacy mode 3
+no-loop fallback; mode 1 remains forward looping. Nonzero loop crossfades remain
+unsupported. These are independent adapter conventions, not a measured equivalence
+claim for Ableton's sampler response or effects.
+
+
+The three focused codec/pack/sampler regressions and the codec AddressSanitizer
+run pass. The unsigned universal macOS release artifact passes. A private local
+probe decoded the first, middle and last audio members of the authorized pack to
+AIFF and verified their supplied PCM checksums and reread sample hashes. This
+checks those three codec paths, not all119 samples or original-app DSP behavior.
+See `ABLETON-PACK-AUDIO-VALIDATION.json` for source hashes and fresh results.

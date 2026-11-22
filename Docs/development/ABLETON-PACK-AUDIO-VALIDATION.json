@@ -1,0 +1,83 @@
+{
+  "date": "2026-11-22",
+  "scope": "Verified FLAC-to-PCM helper and bounded sampler selector/no-loop handling; app ALP workflow remains incomplete",
+  "tests": [
+    {
+      "test": "AbletonPackAudioTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.938
+    },
+    {
+      "test": "AbletonPackTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.448
+    },
+    {
+      "test": "AbletonSamplerControlTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.873
+    }
+  ],
+  "addressSanitizer": {
+    "status": "passed",
+    "scope": "AbletonPackAudioTests with instrumented Swift core and C objects; native framework internals not instrumented",
+    "log": "/private/tmp/uwk-alp-audio-asan-20261122.log"
+  },
+  "macOS": {
+    "status": "passed",
+    "scope": "Unsigned universal release artifact gate",
+    "log": "/private/tmp/uwk-alp-audio-mac-20261122.log"
+  },
+  "authorizedPrivatePack": {
+    "sourceSHA256": "63a2d20fce3e603a2cfaa88e4877b6982972205ca5833ec55fe35e4541570f59",
+    "scope": "First, middle and last audio members decoded to AIFF, original checksum and derivative sample hashes verified; no source-app playback comparison",
+    "artifacts": [
+      {
+        "channels": 2,
+        "derivedSHA256": "e519fc116493961798b8fdf2ef91bf5fea48fa3a0265ae306dabac701ebda53d",
+        "frames": 523296,
+        "pcmSHA256": "0f70f4bd37f8635e16788a76e8269096744dceec4f5d62a1631f236a1bf3651d",
+        "sampleRate": 96000,
+        "sourceBits": 24,
+        "sourceMD5Verified": true,
+        "sourceSHA256": "1ff652b4a818d63f45e8e38f7d4183697e12a60fea8f3bcbc8f7b6aa683de34a"
+      },
+      {
+        "channels": 2,
+        "derivedSHA256": "a0e0dcf42fae0fbf184ea9123df73b0f4875be717ff0daeff9c6482aba473337",
+        "frames": 521952,
+        "pcmSHA256": "f2053189549db7f5c36c2020a05d6520a179ae90c19c045b897fc0c53572c914",
+        "sampleRate": 96000,
+        "sourceBits": 24,
+        "sourceMD5Verified": true,
+        "sourceSHA256": "8f4e4b618681fbb20bec1cb6ba1270fa183c3dcb295949ce9b3603d7c1e01663"
+      },
+      {
+        "channels": 2,
+        "derivedSHA256": "e41fbd534e0d201d4df9e12e24a6413acedbb6b6b87c1a122cfcd3abba7e3bc5",
+        "frames": 501632,
+        "pcmSHA256": "2207dbc54712a3f67d27e7e12dc8bc31c5f6ede257335e816e0a679eaa64d634",
+        "sampleRate": 96000,
+        "sourceBits": 24,
+        "sourceMD5Verified": true,
+        "sourceSHA256": "d7f1d344a0672121ba864e86a06a69b2ddd0bc13de0bf17feddb0a33de8ae203"
+      }
+    ]
+  },
+  "inputs": {
+    "Sources/AbletonPackAudio.swift": "643bb25051ab058b0a44feefed3712d8ebcde141ab43e496237dbeb08fcf80c6",
+    "Sources/AbletonImport.swift": "8ea3ddc3dd630a098e34c030a837116a2e0cb831d2b9a2b76a040add2565993d",
+    "Tests/AbletonPackAudioTests.swift": "50186cf4245b48e15f764cefd2eafa20f1be126743d98bd4c6144116ce813e23",
+    "Tests/test-library.sh": "ec2809f4bc1122e5d6cceccf8deb1ecebba7618df0c18ebdd4583332543baa25",
+    "StageKeys.xcodeproj/project.pbxproj": "92ddeba16b9ef91868f8836d7afc44d8c5abf7ee2ae1d5c2e7a459635d15218a"
+  },
+  "remaining": [
+    "Pack preset/set choice UI and transaction ownership",
+    "Safe reference layout and original-parent linkage",
+    "Nonzero loop crossfades and source DSP remain unsupported",
+    "Fresh complete suite after remaining integration"
+  ]
+}
