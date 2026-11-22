@@ -39,7 +39,7 @@ struct ModelTests {
         }
         object["patches"] = patches
         let migrated = try JSONDecoder().decode(Setlist.self, from: JSONSerialization.data(withJSONObject: object)).upgraded()
-        assert(migrated.version == 4 && migrated.patches[0].layers.count == 15)
+        assert(migrated.version == SetlistSchema.current && migrated.patches[0].layers.count == 15)
         assert(migrated.patches[0].layers[0].id == legacy.patches[0].layers[0].id)
         assert(migrated.patches[0].snapshots[0].gains.count == 15)
         assert(migrated.patches[0].layers[14].instrument == -1)
@@ -62,7 +62,7 @@ struct ModelTests {
         bad = original; bad.patches[0].layers[0].pan = 2; rejected(bad)
         var v3 = original; v3.version=3
         let upgrade3=try JSONDecoder().decode(Setlist.self,from:JSONEncoder().encode(v3)).upgraded()
-        assert(upgrade3.version==4 && upgrade3.patches[0].id==original.patches[0].id)
+        assert(upgrade3.version==SetlistSchema.current && upgrade3.patches[0].id==original.patches[0].id)
         // Snapshot recall captures performance state, not sound-editor shaping.
         var shaped = original.patches[0].layers[0]
         shaped.channelSettings.attack = 3; shaped.channelSettings.filterMin = 90; shaped.channelSettings.resonance = 6

@@ -521,7 +521,8 @@ struct Patch: Codable, Identifiable {
     var tonicState:TonicPatchState?
     var silencePrevious = false
     var conversionNotes:[String]?
-    enum CodingKeys: String, CodingKey { case id,name,tempo,transpose,playIn,hearIn,keyDirection,octaveShift,tempoLocked,layers,snapshots,visualMode,silencePrevious,volumeDB,programChangeEnabled,programChangeNumber,tonicState,conversionNotes }
+    var deconstruction:PerformanceDeconstruction?
+    enum CodingKeys: String, CodingKey { case id,name,tempo,transpose,playIn,hearIn,keyDirection,octaveShift,tempoLocked,layers,snapshots,visualMode,silencePrevious,volumeDB,programChangeEnabled,programChangeNumber,tonicState,conversionNotes,deconstruction }
     init(name: String, layers: [Layer], snapshots: [Snapshot]) { self.name = name; self.layers = layers; self.snapshots = snapshots }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -541,6 +542,7 @@ struct Patch: Codable, Identifiable {
         tonicState = try c.decodeIfPresent(TonicPatchState.self,forKey:.tonicState)
         silencePrevious = try c.decodeIfPresent(Bool.self, forKey: .silencePrevious) ?? false
         conversionNotes = try c.decodeIfPresent([String].self,forKey:.conversionNotes)
+        deconstruction = try c.decodeIfPresent(PerformanceDeconstruction.self,forKey:.deconstruction)
     }
     var keyDirectionResolved: KeyDirection { keyDirection ?? .nearest }
     /// Octave offset that explains the stored transposition when none was saved.
@@ -554,7 +556,13 @@ struct Patch: Codable, Identifiable {
     }
     func duplicate() -> Patch {
         var p = self; p.id = UUID(); p.name += " Copy"
-        p.layers = layers.map { var l = $0; l.id = UUID(); return l }
+        var destinations:[UUID:UUID]=[:]
+        p.layers = layers.map { var l = $0; l.id = UUID(); destinations[$0.id]=l.id; return l }
+        if p.deconstruction != nil {
+            for i in p.deconstruction!.sources.indices {
+                if let old=p.deconstruction!.sources[i].destinationLayerID {p.deconstruction!.sources[i].destinationLayerID=destinations[old]}
+            }
+        }
         p.snapshots = snapshots.map { var s = $0; s.id = UUID(); return s }
         return p
     }
@@ -588,7 +596,7 @@ enum ProgramChangeMapping {
 /// downgrade cannot be mistaken for corruption.
 enum SetlistSchema {
     static let oldestSupported = 1
-    static let current = 4
+    static let current = 5
     static var supported: ClosedRange<Int> { oldestSupported...current }
 }
 
@@ -618,6 +626,7 @@ struct Setlist: Codable {
         guard !patches.isEmpty, patches.count <= 128, name.count <= 200 else { throw SetlistError.invalid }
         guard Set(patches.map(\.id)).count == patches.count else { throw SetlistError.invalid }
         for p in patches {
+            guard p.deconstruction?.valid ?? true else {throw SetlistError.invalid}
             guard p.conversionNotes.map({$0.count<=128 && $0.allSatisfy{$0.count<=2000}}) ?? true else {throw SetlistError.invalid}
             guard p.tonicState?.valid ?? true else{throw SetlistError.invalid}
             guard p.volumeDB.isFinite,(-24...12).contains(p.volumeDB),p.programChangeNumber == nil || (0...127).contains(p.programChangeNumber!), !p.name.isEmpty, p.name.count <= 200, p.tempo.isFinite, (20...300).contains(p.tempo), (-24...24).contains(p.transpose), (0...11).contains(p.playIn), (0...11).contains(p.hearIn), p.octaveShift.map({ (PatchTransposition.minimumOctave...PatchTransposition.maximumOctave).contains($0) }) ?? true, (1...15).contains(p.layers.count), p.snapshots.count <= 16, (0...2).contains(p.visualMode), Set(p.layers.map(\.id)).count == p.layers.count, Set(p.snapshots.map(\.id)).count == p.snapshots.count else { throw SetlistError.invalid }

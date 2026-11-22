@@ -58,11 +58,29 @@ import Darwin
         assert(store.patch.layers[0].name=="First" && store.patch.layers[1].name=="Second")
         assert(abs(store.patch.layers[1].gain-pow(10,-18.0/20))<0.00001)
         assert(store.patch.conversionNotes?.contains{$0.contains("Not included: Missing")}==true)
+        store.previewMainStageStrips()
+        assert(store.mainStageDeconstruction?.document.sources.count==3)
+        store.assembleMainStageStrips()
+        assert(store.patch.layers.prefix(3).map(\.name)==["First","Second","Missing"])
+        assert(store.unresolvedImportedSources.count==1 && store.unresolvedImportedSources[0].name=="Missing")
+        assert(store.patch.layers.prefix(2).allSatisfy(\.loaded),"Missing channel must not block the two converted instruments")
+        let importedSnapshot=store.patch
+        let persisted=try JSONDecoder().decode(Setlist.self,from:Data(contentsOf:root.appendingPathComponent("setlist.json")))
+        assert(persisted.patches.last!.deconstruction==importedSnapshot.deconstruction)
+        assert(persisted.patches.last!.layers==importedSnapshot.layers)
+        assert(store.saveSoundToLibrary(store.patch.layers[0],index:0),"Imported strip must save as an independent reusable sound")
         try store.audio.prepareOffline();store.audio.configure(0,store.patch.layers[0]);store.audio.gain(0,0.3,seconds:0);store.audio.master(0.1)
         store.audio.noteOn(key:60,pitch:60,instrument:-1,layer:0,velocity:0.7)
         var energy=0.0
         for _ in 0..<40 {let buffer=try store.audio.offlineBlock();for frame in 0..<Int(buffer.frameLength){let value=Double(buffer.floatChannelData![0][frame]);assert(value.isFinite);energy+=value*value}}
-        store.audio.stop();assert(energy>0.001,"Auto-discovered native EXS must play")
+        assert(energy>0.001,"Auto-discovered native EXS must play")
+        store.audio.panic()
+        assert(store.audio.configure(1,store.patch.layers[1]))
+        store.audio.gain(0,0,seconds:0);store.audio.gain(1,0.3,seconds:0)
+        store.audio.noteOn(key:64,pitch:64,instrument:-1,layer:1,velocity:0.7)
+        var secondEnergy=0.0
+        for _ in 0..<40 {let buffer=try store.audio.offlineBlock();for frame in 0..<Int(buffer.frameLength){let value=Double(buffer.floatChannelData![0][frame]);assert(value.isFinite);secondEnergy+=value*value}}
+        store.audio.stop();assert(secondEnergy>0.001,"Second independent source must play through the real engine")
         let count=store.librarySounds.count
         store.importMainStageAutomatically(patch,locations:[.init(instruments:patch,samples:patch,label:"Synthetic source")]);try await wait()
         assert(store.librarySounds.count==count && store.mainStageOutcomes[0].state == .duplicate)

@@ -1,0 +1,26 @@
+# Local source recovery — 22 November 2026
+
+The prior local-only checkout and Git objects were stored under `/private/tmp`
+and are unavailable after that directory was cleared. This checkout starts from
+GitHub main `02d4087322358e1b6df3c9ca291fc1ecf741fd22` in persistent workspace
+storage. Nothing has been pushed or merged during recovery.
+
+Source edits are recovered from the saved Codex session command record. Recovery
+selects reviewed Python source-edit blocks; it does not rerun historical shell
+commands, hardware actions, network writes, or Git operations. The action catalog,
+curated replay scripts and recovery journal live in the parent `Workspaces`
+directory. They are operational records, not application dependencies.
+
+The first recovered slice contains MainStage independent-source deconstruction,
+source/definition relationships, explicit selection within fifteen positions,
+missing-source placeholders, shared-bus exclusion, schema migration and generated
+regressions. Nord, Ableton, subsequent source-component classification, sampler
+lifetime fixes and concert work have not yet been restored. Historical development
+notes are recovered records; their earlier validation does not validate this
+checkout. Fresh checks are required before claiming recovery is complete.
+
+Current owner scope is Nord, MainStage and Ableton. Decent Sampler and other new
+format expansion are not part of active development. Solo/Mute strip buttons stay
+removed. Backend performance behavior is retained when its recovery is verified.
+The five-layer tonic engine remains independent. No hardware, sonic-equivalence,
+release, physical iPad or hosted-CI qualification is claimed.

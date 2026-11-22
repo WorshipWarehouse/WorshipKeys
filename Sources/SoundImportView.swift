@@ -8,6 +8,7 @@ struct SoundImportView:View {
     @State private var choice:ImportChoice = .file
     @State private var pending:URL?
     @State private var status:String?
+    @State private var stripSelection:Set<String>?
     @State private var portableSelection:Set<String>?
     @State private var effectRequest:MainStageEffectSelectionRequest?
     var body:some View {
@@ -64,6 +65,24 @@ struct SoundImportView:View {
                     HStack {Image(systemName:"checklist").foregroundStyle(StageTheme.selected);Text("MainStage conversion").font(StageTheme.font(16,weight:.bold));Spacer();Text(report.name).font(.caption).foregroundStyle(.secondary)}
                     if store.mainStageOutcomes.contains(where:{[.converted,.duplicate].contains($0.state)}) {
                         Button("Create Patch from Ready Channels") {store.assembleConvertedMainStagePatch(readyOnly:true)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock)
+                    }
+                    Button("Review Independent Strips…") {store.previewMainStageStrips();stripSelection=nil}.buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy)
+                    if let plan=store.mainStageDeconstruction {
+                        Text("Each instrument channel becomes a strip; sample zones stay inside its instrument. Unresolved sources remain silent and visible. Shared buses are retained as unsupported routing, not duplicated effects.").font(.caption)
+                        ForEach(plan.document.sources) {source in
+                            VStack(alignment:.leading,spacing:3) {
+                                if source.role == .instrument {
+                                    Toggle(source.name+" · "+source.status.rawValue,isOn:Binding(get:{stripSelection?.contains(source.id) ?? true},set:{on in
+                                        var ids=stripSelection ?? Set(plan.document.sources.filter{$0.role == .instrument}.map(\.id))
+                                        if on {ids.insert(source.id)} else {ids.remove(source.id)};stripSelection=ids
+                                    }))
+                                } else {Text(source.name+" · shared processing (not playable)").font(.headline)}
+                                Text(source.sampleReferences.isEmpty ? "No sample reference recovered" : source.sampleReferences.joined(separator:", ")).font(.caption)
+                                ForEach(Array(source.findings.enumerated()),id:\.offset) {_,finding in Text(finding).font(.caption).foregroundStyle(.secondary)}
+                            }
+                        }
+                        Text("Choose at most 15 instruments. Omitted sources remain in the saved report; tonic slots are not used.").font(.caption)
+                        Button("Create Patch with Reviewed Strips") {store.assembleMainStageStrips(including:stripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(stripSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                     }
                     ForEach(store.mainStageOutcomes) {outcome in
                         VStack(alignment:.leading,spacing:4) {Text("\(outcome.name) · \(outcome.state.rawValue)").font(.headline);Text(outcome.detail).font(.caption)}.frame(maxWidth:.infinity,alignment:.leading)

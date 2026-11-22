@@ -52,7 +52,7 @@ import Darwin
 
         let migratedStore = PerformanceStore()
         assert(!migratedStore.sessionRecoveryRequired)
-        assert(migratedStore.setlist.version == 4 && migratedStore.setlist.name == "Legacy session")
+        assert(migratedStore.setlist.version == SetlistSchema.current && migratedStore.setlist.name == "Legacy session")
         assert(migratedStore.patch.layers.count == 15 && migratedStore.patch.layers[0].gain == 0.37)
         assert(migratedStore.patch.snapshots[0].gains.count == 15)
         migratedStore.save()
@@ -61,12 +61,12 @@ import Darwin
         let legacyBackup = migrationRoot.appendingPathComponent("setlist-v1-backup.json")
         let migratedBytes = try Data(contentsOf: primary)
         let migrated = try JSONDecoder().decode(Setlist.self, from: migratedBytes)
-        assert(migrated.version == 4 && migrated.patches[0].layers.count == 15)
+        assert(migrated.version == SetlistSchema.current && migrated.patches[0].layers.count == 15)
         assert(try! Data(contentsOf: previous) == legacyBytes, "The first migrated save must retain exact legacy source bytes")
         assert(try! Data(contentsOf: legacyBackup) == legacyBytes, "The versioned migration archive must retain exact legacy source bytes")
 
         let restarted = PerformanceStore()
-        assert(!restarted.sessionRecoveryRequired && restarted.setlist.version == 4)
+        assert(!restarted.sessionRecoveryRequired && restarted.setlist.version == SetlistSchema.current)
         assert(restarted.setlist.patches[0].id == old.patches[0].id)
         assert(restarted.setlist.patches[0].snapshots[0].gains.count == 15)
 
@@ -76,14 +76,14 @@ import Darwin
             .filter { $0.lastPathComponent.contains(".damaged-") }
         assert(retainedMigrated.count == 1 && (try! Data(contentsOf: retainedMigrated[0])) == migratedBytes)
         let rollbackRestart = PerformanceStore()
-        assert(!rollbackRestart.sessionRecoveryRequired && rollbackRestart.setlist.version == 4)
+        assert(!rollbackRestart.sessionRecoveryRequired && rollbackRestart.setlist.version == SetlistSchema.current)
         assert(rollbackRestart.setlist.name == "Legacy session")
         rollbackRestart.save()
         rollbackRestart.setlist.name = "Autosaved after migration"
         rollbackRestart.master = 0.43
         rollbackRestart.save()
         let latest = PerformanceStore()
-        assert(latest.setlist.version == 4 && latest.setlist.name == "Autosaved after migration")
+        assert(latest.setlist.version == SetlistSchema.current && latest.setlist.name == "Autosaved after migration")
         assert(latest.master == 0.43, "Autosaved settings must survive restart")
         assert(try! Data(contentsOf: legacyBackup) == legacyBytes, "Later autosaves must not replace the first-migration archive")
 

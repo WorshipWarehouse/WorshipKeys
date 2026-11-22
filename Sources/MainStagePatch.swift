@@ -51,6 +51,8 @@ enum MainStagePatch {
         var devices:[Device]
         var hasMappings:Bool
         var hasMIDIState:Bool
+        /// Explicitly identified bus channels never become playable strips.
+        var isBus:Bool? = nil
         var nativeInstrumentStatus: String {
             if let family = unsupportedInstrumentFamily {
                 return "Archive only: \(family) has no native StageKeys engine. Use an installed compatible AU or retain the source."
@@ -78,7 +80,7 @@ enum MainStagePatch {
         var thirdPartyAudioUnits:[Device] { devices.filter{$0.format=="PSDD"} }
         /// A channel can be converted when its sampler can be located or its saved Audio
         /// Unit is installed. Whether the component is actually present is decided later.
-        var isConvertible:Bool { !instruments.isEmpty || !thirdPartyAudioUnits.isEmpty }
+        var isConvertible:Bool { isBus != true && (!instruments.isEmpty || !thirdPartyAudioUnits.isEmpty) }
     }
     struct Report:Codable,Equatable {
         var version=1
@@ -140,6 +142,50 @@ enum MainStagePatch {
         patch.conversionNotes=Array((notes+report.blockers).prefix(128)).map{String($0.prefix(2000))}
         var validation=Setlist();validation.patches=[patch];try validation.validate()
         return patch
+    }
+
+    /// Uses the existing real parser/converter. Zones remain inside the converted
+    /// ExternalSound; only source channel strips produce performance sources.
+    static func deconstruction(_ report:Report, entries:[LibrarySound], confirmedEntries:[Int:String]=[:]) throws -> PerformanceDeconstruction.Plan {
+        guard let archive=report.sourceArchiveID,UUID(uuidString:archive) != nil,report.channels.count<=128 else {
+            throw Failure.invalid("Retain the source patch before preparing its strips.")
+        }
+        var sources:[PerformanceDeconstruction.Source]=[], definitions:[PerformanceDeconstruction.Definition]=[], layers:[String:Layer]=[:]
+        for (index,channel) in report.channels.enumerated() {
+            let id=digest(Data(((report.preservedFiles["data.plist"] ?? archive)+"/"+channel.file+"/"+String(index)).utf8))
+            var source=PerformanceDeconstruction.Source(id:id,name:channel.name,role:channel.isBus == true ? .sharedBus:.instrument,
+                file:channel.file,sha256:channel.sha256,sampleReferences:channel.instruments,
+                status:channel.isConvertible && channel.unsupportedInstrumentFamily==nil ? .missingAssets:.unsupported,
+                findings:[channel.nativeInstrumentStatus])
+            if channel.hasMappings {source.findings.append("Source controller mappings retained; review their translation.")}
+            if channel.hasMIDIState {source.findings.append("Source MIDI routing retained; review its translation.")}
+            if channel.isBus == true {
+                source.findings=["Shared bus retained in the source archive. Shared routing is unsupported; it is not duplicated onto instrument strips."]
+            } else if channel.isConvertible && channel.unsupportedInstrumentFamily==nil {
+                do {
+                    let patch=try assembledChannels(report,entries:entries,selected:[index],confirmedEntries:confirmedEntries)
+                    var layer=patch.layers[0]
+                    // Stable source mapping during repeated previews. Live edits use
+                    // the Layer identity, independently of reusable definitions.
+                    let token=id.prefix(32)
+                    let uuid=String(token.prefix(8))+"-"+String(token.dropFirst(8).prefix(4))+"-"+String(token.dropFirst(12).prefix(4))+"-"+String(token.dropFirst(16).prefix(4))+"-"+String(token.dropFirst(20))
+                    layer.id=UUID(uuidString:uuid)!
+                    if let sound=layer.external {
+                        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+                        let definitionID=digest(try encoder.encode(sound))
+                        if !definitions.contains(where:{$0.id==definitionID}) {definitions.append(.init(id:definitionID,sound:sound))}
+                        source.definitionID=definitionID;source.status = .translated
+                        source.findings=(patch.conversionNotes ?? []).filter{!report.blockers.contains($0)}
+                        layers[id]=layer
+                    }
+                } catch {source.findings.append(error.localizedDescription)}
+            }
+            sources.append(source)
+        }
+        let document=PerformanceDeconstruction(name:report.name,format:"MainStage patch",sourceArchiveID:archive,
+            sourceFiles:report.preservedFiles,sources:sources,definitions:definitions,findings:report.blockers)
+        guard document.valid else {throw Failure.invalid("The deconstruction report exceeds supported metadata bounds.")}
+        return .init(document:document,preparedLayers:layers)
     }
     static func digest(_ data:Data)->String {SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()}
     private static func contained(_ file:URL,in root:URL)->Bool {
@@ -340,7 +386,7 @@ enum MainStagePatch {
             let instruments=instrumentReferences(data)
             let mappings=data.range(of:Data("MAPlugInParameterMapping".utf8)) != nil || data.range(of:Data("MABaseplateParameterMapping".utf8)) != nil
             let midi=channel["MIDITransform"] != nil
-            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi))
+            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi,isBus:channel["Channel_inputIsBus"] as? Bool))
             if let family=result.channels.last?.unsupportedInstrumentFamily {
                 result.blockers.append("\(name): \(family) has no native StageKeys engine; no substitute instrument will be created.")
             }
@@ -601,4 +647,87 @@ struct MainStageChannelOutcome:Identifiable,Codable {
     var state:State
     var detail:String
     var soundIDs:[String]=[]
+}
+
+
+/// Common import boundary. Definitions own internal sample zones via the existing
+/// ExternalSound/NativeSampler model. Sources represent independently controllable
+/// instruments, never individual regions or effect devices. Unsupported shared
+/// processing stays scoped to its archived source instead of being flattened.
+struct PerformanceDeconstruction: Codable, Equatable {
+    enum Role:String,Codable {case instrument,sharedBus,master}
+    enum Status:String,Codable {case translated,missingAssets,unsupported}
+    struct Definition:Codable,Equatable,Identifiable {var id:String;var sound:ExternalSound}
+    struct Source:Codable,Equatable,Identifiable {
+        var id:String
+        var name:String
+        var role:Role
+        var file:String
+        var sha256:String
+        var sampleReferences:[String]
+        var status:Status
+        var findings:[String]
+        var definitionID:String?
+        var destinationLayerID:UUID?
+    }
+    var version=1
+    var name:String
+    var format:String
+    var sourceArchiveID:String
+    var sourceFiles:[String:String]
+    var sources:[Source]
+    var definitions:[Definition]
+    var findings:[String]
+    var valid:Bool {
+        func digest(_ value:String)->Bool {value.count==64 && value.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}}
+        func notes(_ values:[String])->Bool {values.count<=1024 && values.allSatisfy{$0.count<=4000}}
+        return version==1 && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
+            sources.count<=128 && definitions.count<=128 && sourceFiles.count<=1024 && notes(findings) &&
+            Set(sources.map(\.id)).count==sources.count && Set(definitions.map(\.id)).count==definitions.count &&
+            Set(sources.compactMap(\.destinationLayerID)).count==sources.compactMap(\.destinationLayerID).count &&
+            sourceFiles.allSatisfy{$0.key.count<=1000 && digest($0.value)} &&
+            sources.allSatisfy { source in
+                (source.status != .translated || source.definitionID != nil) &&
+                digest(source.id) && source.name.count<=200 && source.file.count<=1000 && digest(source.sha256) &&
+                source.sampleReferences.count<=256 && source.sampleReferences.allSatisfy{$0.count<=1000} && notes(source.findings) &&
+                (source.definitionID.map{id in definitions.contains{$0.id==id}} ?? true) &&
+                (source.role == .instrument || source.destinationLayerID==nil)
+            } && definitions.allSatisfy { definition in
+                guard digest(definition.id),definition.sound.nativeSampler?.valid ?? true else{return false}
+                var layer=Layer(name:"Definition validation",instrument:-1,gain:1);layer.external=definition.sound
+                var setlist=Setlist();setlist.patches=[Patch(name:"Validation",layers:[layer],snapshots:[])]
+                return (try? setlist.validate()) != nil
+            }
+    }
+    struct Plan {
+        var document:PerformanceDeconstruction
+        var preparedLayers:[String:Layer]
+        /// An explicit selection can omit sources, but the original metadata is
+        /// retained. More than fifteen sources is refused without silent truncation.
+        func assemble(including selection:Set<String>?=nil)throws->Patch {
+            guard document.valid else{throw MainStagePatch.Failure.invalid("Invalid deconstruction report.")}
+            let instruments=document.sources.filter{$0.role == .instrument}
+            if let selection, !selection.isSubset(of:Set(instruments.map(\.id))) {throw MainStagePatch.Failure.invalid("Unknown source selection.")}
+            let chosen=instruments.filter{selection?.contains($0.id) ?? true}
+            guard (1...15).contains(chosen.count) else{throw MainStagePatch.Failure.invalid("Choose 1–15 independent instruments. All source metadata is retained; explicitly omit sources to fit the position limit.")}
+            var metadata=document, layers:[Layer]=[]
+            for source in chosen {
+                var layer=preparedLayers[source.id] ?? Layer(name:source.name,instrument:-1,gain:0)
+                layer.id=UUID() // Each imported performance owns distinct strip instances.
+                if preparedLayers[source.id]==nil {
+                    // Unresolved placeholders cannot trigger a fallback synth.
+                    // Their report remains visible, and replacing them is explicit.
+                    layer.name=source.name
+                }
+                metadata.sources[metadata.sources.firstIndex(where:{$0.id==source.id})!].destinationLayerID=layer.id
+                layers.append(layer)
+            }
+            layers += (layers.count..<15).map{_ in Layer.empty()}
+            var patch=Patch(name:String(document.name.prefix(180))+" · Imported",layers:layers,snapshots:[])
+            patch.deconstruction=metadata
+            patch.conversionNotes=["Partial reconstruction. Review the retained source/strip report; unresolved sources are silent, and shared processing is not recreated."]
+            var validation=Setlist();validation.patches=[patch];try validation.validate()
+            return patch
+        }
+    }
 }

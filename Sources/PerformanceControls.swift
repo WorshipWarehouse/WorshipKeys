@@ -100,10 +100,11 @@ struct SoundModule: View {
     let open: (StageSheet) -> Void
     private var layer: Layer { store.patch.layers[index] }
     private var color: Color { StageTheme.colors[index] }
+    private var unresolved:PerformanceDeconstruction.Source? {store.unresolvedImportedSources.first{$0.destinationLayerID==layer.id}}
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 0) {
-                Button { open(.browser(index)) } label: { Text(layer.loaded ? layer.name : "").font(StageTheme.font(13, weight: .bold)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).frame(height: 40) }.buttonStyle(.plain)
+                Button { open(.browser(index)) } label: { Text(layer.loaded || unresolved != nil ? layer.name : "").font(StageTheme.font(13, weight: .bold)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).frame(height: 40) }.buttonStyle(.plain)
                 Button { open(.sound(index)) } label: { Image(systemName: "slider.horizontal.3").foregroundStyle(color).frame(width: CGFloat(StageA11y.denseWidth(.mixerSoundSettings)), height: CGFloat(StageA11y.denseHeight(.mixerSoundSettings))).background(StageTheme.raised.opacity(0.25)) }.buttonStyle(.plain).disabled(!layer.loaded).accessibilityLabel("Sound \(index+1) settings")
             }
             Divider().opacity(0.2)
@@ -136,6 +137,10 @@ struct SoundModule: View {
                 Color.clear.frame(height: 1)
             } else {
                 Spacer()
+                if let unresolved {
+                    Text("Unresolved instrument").font(.caption).foregroundStyle(.orange)
+                    Text(unresolved.findings.joined(separator:"\n")).font(.caption2).lineLimit(6)
+                }
                 Button { open(.browser(index)) } label: { VStack(spacing: 12) { Image(systemName: "plus.square").font(.system(size: 30)).foregroundStyle(color); Text("Add Sound").font(.headline) }.frame(maxWidth: .infinity) }.buttonStyle(.plain)
                 Spacer()
             }

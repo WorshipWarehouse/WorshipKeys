@@ -492,6 +492,20 @@ struct PatchEditor: View {
                     row("Visual state when Patch is selected","Have this Patch recall a specific visual state when it is selected") {
                         Picker("Visual state",selection:$store.setlist.patches[store.selected].visualMode){Text("Don't change").tag(0);Text("Show Effects").tag(1);Text("Show Notes").tag(2)}.pickerStyle(.segmented).labelsHidden().frame(width:335)
                     }
+                    if let imported=store.patch.deconstruction {
+                        DisclosureGroup("Imported Sources · "+imported.name) {
+                            Text("Original import report. Replacements and edits use the current strips; archived source settings remain available for future translation.").font(.caption)
+                            ForEach(imported.sources) {source in
+                                VStack(alignment:.leading,spacing:3) {
+                                    let destination=source.destinationLayerID.flatMap{id in store.patch.layers.firstIndex{$0.id==id}}
+                                    Text(source.name+" · "+source.role.rawValue+" · "+(destination.map{"Strip \($0+1)"} ?? "Not assigned")).font(.headline)
+                                    Text(source.status.rawValue).font(.caption)
+                                    ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption).textSelection(.enabled)}
+                                }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
+                            }
+                            ForEach(Array(imported.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption).textSelection(.enabled)}
+                        }.padding(16)
+                    }
                     if let notes=store.patch.conversionNotes,!notes.isEmpty {
                         VStack(alignment:.leading,spacing:8) {
                             Text("Conversion Notes").font(.headline)

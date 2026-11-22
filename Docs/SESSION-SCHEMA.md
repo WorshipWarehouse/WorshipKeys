@@ -15,7 +15,7 @@ the boundary refuses a file.
 | `5` and above | newer than this build | refused as a newer session; nothing is loaded and nothing is written |
 | below `1` | not a schema this project ever wrote | refused as unreadable |
 
-The oldest document this build reads is schema 1, the current one is schema 4, and
+The oldest document this build reads is schema 1, the current one is schema 5, and
 `SetlistSchema.supported` (`SetlistSchema.oldestSupported`...`SetlistSchema.current`)
 is the closed range between them. The migration itself
 is unchanged: each patch keeps fifteen playable slots and each snapshot's gains
@@ -67,4 +67,7 @@ voices, gains and snapshots it was saved with.
 - `Tests/SessionMigrationTests.swift` keeps the separate end-to-end migration,
   rollback and interrupted-write coverage for a schema-1 session.
 
-The decoder checks the version key before interpreting any current payload fields. A future document may change the shape of patches or names and still receives the newer-schema refusal, preserving both primary and previous bytes. Generated coverage includes a schema-5 object-shaped patches payload.
+The decoder checks the version key before interpreting any current payload fields. A future document may change the shape of patches or names and still receives the newer-schema refusal, preserving both primary and previous bytes. Generated coverage includes a schema-6 object-shaped patches payload.
+
+Schema 5 adds a versioned performance-deconstruction report: original instrument sources, reusable definitions, source hashes and source-to-strip mappings. Schemas 1–4 remain readable and are upgraded through the existing exact-byte recovery path. New saves use schema 5 so older schema-4 builds refuse them rather than silently dropping imported-source metadata. The actual playable layers keep their existing representation.
+A schema 4 reader cannot edit schema 5 sessions. Keep the existing recovery copies for an intentional downgrade.

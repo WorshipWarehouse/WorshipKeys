@@ -13,6 +13,7 @@ extension UTType {
 enum SetlistShareError: LocalizedError {
     case invalidFormat, unsupportedVersion, tooLarge, linkTooLarge, checksum, unsafeContent, invalidContent
     case activationBlocked(String)
+    case localSourceReport
     var errorDescription: String? {
         switch self {
         case .invalidFormat: return "This file is not a StageKeys setlist share package."
@@ -21,6 +22,7 @@ enum SetlistShareError: LocalizedError {
         case .linkTooLarge: return "This setlist is too large for an offline link. Share it as a .stagekeyssetlist file instead."
         case .checksum: return "This setlist share is damaged or was changed after it was exported."
         case .unsafeContent: return "This setlist share contains content StageKeys does not accept from a shared file."
+        case .localSourceReport: return "This patch contains a local imported-source report. Portable report sharing is not supported yet; the local patch is unchanged. Save individual instrument strips to your sound library instead."
         case .invalidContent: return "This setlist share contains an invalid setlist."
         case .activationBlocked(let reason): return reason
         }
@@ -192,8 +194,9 @@ enum SetlistShare {
     }
 
     static func validateForExport(_ setlist: Setlist) throws {
+        guard setlist.patches.allSatisfy({$0.deconstruction==nil}) else {throw SetlistShareError.localSourceReport}
         do { try setlist.validate() } catch { throw SetlistShareError.invalidContent }
-        guard (1...4).contains(setlist.version), setlist.name.count <= 200 else {
+        guard SetlistSchema.supported.contains(setlist.version), setlist.name.count <= 200 else {
             throw SetlistShareError.invalidContent
         }
     }
@@ -359,8 +362,8 @@ enum SetlistShare {
         setlist.name = proposedName
         try setlist.validate()
         var warnings = reviewed.content.warnings
-        if reviewed.content.setlist.version < 4 {
-            warnings.append("Setlist schema version \(reviewed.content.setlist.version) will be upgraded to 4 on import.")
+        if reviewed.content.setlist.version < SetlistSchema.current {
+            warnings.append("Setlist schema version \(reviewed.content.setlist.version) will be upgraded to \(SetlistSchema.current) on import.")
         }
         if !missing.isEmpty {
             warnings.append("Save and Load is unavailable until the missing dependencies are installed. Save to Library remains available.")

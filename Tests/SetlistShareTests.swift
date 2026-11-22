@@ -159,8 +159,8 @@ import Foundation
         let legacyPackage = try SetlistShare.make(legacy)
         assert(legacyPackage.content.setlist.version == 1)
         let upgraded = try SetlistShare.preview(legacyPackage, library: cleanLibrary)
-        assert(upgraded.setlist.version == 4)
-        assert(upgraded.warnings.contains { $0.contains("upgraded to 4") })
+        assert(upgraded.setlist.version == SetlistSchema.current)
+        assert(upgraded.warnings.contains { $0.contains("upgraded to \(SetlistSchema.current)") })
 
         // A patch export is a local one-patch document, not a share. It keeps the
         // authored settings but takes fresh patch/layer/snapshot identities, so

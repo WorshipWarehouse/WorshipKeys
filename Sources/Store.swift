@@ -652,6 +652,7 @@ final class PerformanceStore: ObservableObject {
     }
     func previewLibraryRange(_ index:Int,_ layer:Layer?) {libraryRangePreviewIndex=layer == nil ? nil:index;libraryRangePreview=layer}
     @Published var mainStageImportReport:MainStagePatch.Report?
+    @Published private(set) var mainStageDeconstruction:PerformanceDeconstruction.Plan?
     @Published var mainStageChannelSelection:Set<Int>?
     @Published var mainStageOutcomes:[MainStageChannelOutcome]=[]
     @Published var mainStageSearches:[MainStageDiscovery.Search]=[]
@@ -851,7 +852,7 @@ final class PerformanceStore: ObservableObject {
         do { librarySounds = try SoundLibrary(url: base.appendingPathComponent("sound-library.json")).read() }
         catch { libraryRecoveryRequired=true;message = "Could not read sound library: \(error.localizedDescription). Catalog writes are blocked to preserve it. Open Settings to recover the previous catalog." }
         if FileManager.default.fileExists(atPath: saveURL.path) {
-            do { let data = try RecoverableSessionFile.read(saveURL); let loaded = try JSONDecoder().decode(Setlist.self, from: data); setlist = try loaded.upgraded(); if loaded.version < 4 { legacyData = data; legacyVersion = loaded.version } }
+            do { let data = try RecoverableSessionFile.read(saveURL); let loaded = try JSONDecoder().decode(Setlist.self, from: data); setlist = try loaded.upgraded(); if loaded.version < SetlistSchema.current { legacyData = data; legacyVersion = loaded.version } }
             catch {
                 sessionRecoveryRequired = true
                 if let schema = error as? SetlistError,
@@ -2750,6 +2751,7 @@ final class PerformanceStore: ObservableObject {
         }
     }
     func importMainStagePatch(_ url:URL) {
+        mainStageDeconstruction=nil
         guard !libraryImportBusy else{return}
         let access=url.startAccessingSecurityScopedResource();defer{if access{url.stopAccessingSecurityScopedResource()}}
         do {
@@ -2776,6 +2778,33 @@ final class PerformanceStore: ObservableObject {
             }
             libraryImportProgress="Preserved \(report.channels.count) channel strips and their original effects, macros and MIDI data. Playback conversion requires \(report.blockers.count) unsupported settings to be translated. No incomplete sound was added."
         }catch{mainStageImportReport=nil;libraryImportProgress=error.localizedDescription}
+    }
+    private func prepareMainStagePlan() throws -> PerformanceDeconstruction.Plan {
+        guard let report=mainStageImportReport else{throw MainStagePatch.Failure.invalid("Import a MainStage patch first.")}
+        let confirmed=Dictionary(uniqueKeysWithValues:mainStageOutcomes.filter{[.converted,.duplicate].contains($0.state) && $0.soundIDs.count==1}.map{($0.id,$0.soundIDs[0])})
+        return try MainStagePatch.deconstruction(report,entries:librarySounds,confirmedEntries:confirmed)
+    }
+    func previewMainStageStrips() {
+        do {mainStageDeconstruction=try prepareMainStagePlan()}
+        catch {mainStageDeconstruction=nil;message=error.localizedDescription}
+    }
+    func assembleMainStageStrips(including selection:Set<String>?=nil) {
+        guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=mainStageDeconstruction else{return}
+        do {
+            let current=try prepareMainStagePlan()
+            guard current.document==reviewed.document,current.preparedLayers==reviewed.preparedLayers else {
+                mainStageDeconstruction=current
+                throw MainStagePatch.Failure.invalid("The source or library changed. Review the updated strips before importing.")
+            }
+            let assembled=try current.assemble(including:selection)
+            setlist.patches.append(assembled);choose(setlist.patches.count-1);save()
+            message="Imported independent strips. Unresolved instruments are silent placeholders; review the source report before performing."
+        } catch {message=error.localizedDescription}
+    }
+    var unresolvedImportedSources:[PerformanceDeconstruction.Source] {
+        (patch.deconstruction?.sources ?? []).filter {source in
+            source.destinationLayerID.map{id in patch.layers.contains{$0.id==id && !$0.loaded && $0.name==source.name}} ?? false
+        }
     }
     func assembleConvertedMainStagePatch(readyOnly:Bool=false) {
         guard !patchLock,let report=mainStageImportReport,setlist.patches.count<128 else{return}
