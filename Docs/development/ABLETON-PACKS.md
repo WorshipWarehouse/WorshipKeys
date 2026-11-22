@@ -1,7 +1,9 @@
-# Ableton pack inventory and exact member extraction
+# Selective Ableton pack import
 
-`AbletonPack` is a backend foundation, not yet an ALP import screen. It reads the
-observed gzip/pl-a container into a new caller-owned staging directory. It keeps
+Import Sounds → Ableton accepts `.alp`. Choose one contained preset or set,
+review its independent sources, then create a patch with 1–15 selected instruments.
+Alternatives are never automatically layered. `AbletonPack` reads the observed
+gzip/pl-a container into a new caller-owned staging directory. It keeps
 the original compressed bytes, a derived spool, and a versioned inventory with
 source/spool/member hashes, original names, offsets, sizes, types and issue records.
 Unknown index records remain in the unchanged original; they are not claimed as
@@ -25,10 +27,25 @@ created partial output on failure/cancellation. Staging uses atomic exclusive
 The inventory returns audio correspondence candidates, not a first filename
 match. Case/Unicode-equivalent names remain ambiguous. An `.aif.flac` member can
 suggest an `.aif` reference, but its payload is still FLAC. That hint does not
-permit renaming compressed bytes to AIFF or claiming playable conversion. Verified native decode is implemented separately as described below. Safe reference
-layout, original-pack linkage to
-the saved report, catalog transaction ownership and app selection UI remain work.
-Contained presets are alternatives; the app must not automatically layer them all.
+permit renaming compressed bytes to AIFF. The selection path extracts original
+FLAC and creates verified float PCM CAF derivatives for sampler preparation.
+Source reference paths are not used as output paths: unique name matches map to
+owned files identified by member IDs. Missing or ambiguous names remain explicit
+issues. Case/Unicode-equivalent aliases are not resolved by picking the first.
+
+Selection bounds audio extraction plus derivatives to 4 GB. Shared payloads are
+prepared once per selection. The retained archive contains `source.alp`, the exact
+selected `source.adg` or `source.als`, and `pack-manifest.json`. The manifest records
+parent/member identities, source reference paths, resolved member/audio hashes,
+codec artifacts and unresolved references. Original bytes of other members remain
+inside the complete pack. The saved deconstruction report hashes all three archive
+files; assembly streams and verifies them before creating a performance. Parent
+pack/member identity salts source IDs, preventing reuse from identical preset XML
+with different pack dependencies. Saved library edits are reused only under that
+identity and a verified archive. Managed assets/archive/catalog preparation uses
+the existing import transaction; cancellation or catalog refusal removes only
+newly owned files. Preview staging can be discarded explicitly. Crash-orphan
+staging collection remains separate work.
 
 ## Verification
 
@@ -40,7 +57,7 @@ It extracts a generated preset and WAV, then plays that instrument through the
 existing actual sampler engine. The signature-only FLAC fixture tests metadata
 admission only; it is never treated as decoded or playable audio.
 
-Three final native regressions pass: AbletonPackTests, AbletonLiveSetTests and
+The initial backend validation recorded three passing native regressions: AbletonPackTests, AbletonLiveSetTests and
 AbletonReviewImportTests. The pack regression also passes with AddressSanitizer
 on the Swift core and C objects. The final unsigned universal macOS artifact
 passes. The Swift-owned input/output byte pointers stay inside nested unsafe-buffer
@@ -49,16 +66,20 @@ actor. No render callback or C DSP implementation changed. System zlib/framework
 internals are not themselves sanitizer-instrumented by this run.
 
 The native reader staged the owner's authorized local pack outside the repository:
-13 presets, one set and119 audio members;133 recognized members, no member issues
+13 presets, one set and 119 audio members;133 recognized members, no member issues
 or ambiguous names. This verifies container inventory/hashes, not preset semantics
 or FLAC playback. The original source hash matched the earlier independent probe.
 No vendor archive, preset or audio payload is checked into this repository.
 
-Private metadata observations show neutral full-range sample selectors and loop
-modes/crossfades that require further adapter work. Those values are not silently
-flattened or declared reproduced. See ABLETON-PACKS-VALIDATION.json for fresh input
-hashes and checks. Prior full-suite results precede this backend change; no new full
-suite or complete pack-to-performance workflow is claimed here.
+`AbletonPackWorkflowTests` exercises explicit alternative selection, independent
+split-strip audio, internal sampler definitions, missing and ambiguous sources,
+parent-sensitive identity, duplicate asset/archive reuse, retained-file tampering,
+save/reopen, independent gain, selection and parent-copy cancellation, preservation
+of existing destinations, catalog-lock rollback and genuine embedded FLAC through
+sampler preparation. Historical backend and codec records are
+ABLETON-PACKS-VALIDATION.json and ABLETON-PACK-AUDIO-VALIDATION.json; their scope
+statements describe those earlier checkpoints. They are not complete ALP version,
+source DSP or sound-library qualification.
 
 
 ## Derived audio precision
@@ -71,9 +92,9 @@ hash of every sample. Raw source and derivative SHA-256 hashes are retained in i
 artifact record. Output publication is exclusive and atomic; failed/cancelled
 operations remove only their own temporary directory. Original FLAC bytes remain
 unchanged. Inputs above 24-bit precision, more than two channels, unknown frame
-counts or unsupported rates are refused. This helper is not yet connected to the
-app's pack workflow. The metadata layout/checksum follows RFC 9639 sections 8.2
-and 9.5; decoder execution and source-app sound behavior are separate questions.
+counts or unsupported rates are refused. The pack workflow uses CAF derivatives internally.
+The metadata layout/checksum follows [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html)
+sections 8.2 and 9.5; decoder execution and source-app sound behavior are separate questions.
 
 Generated genuine 16-bit stereo and 24-bit mono FLAC fixtures exercise all three
 containers, compare every expected sample and play a derived instrument through
@@ -94,5 +115,20 @@ The three focused codec/pack/sampler regressions and the codec AddressSanitizer
 run pass. The unsigned universal macOS release artifact passes. A private local
 probe decoded the first, middle and last audio members of the authorized pack to
 AIFF and verified their supplied PCM checksums and reread sample hashes. This
-checks those three codec paths, not all119 samples or original-app DSP behavior.
+checks those three codec paths, not all 119 samples or original-app DSP behavior.
 See `ABLETON-PACK-AUDIO-VALIDATION.json` for source hashes and fresh results.
+
+
+## Reviewed workflow validation
+
+Five affected native regressions pass, including the new workflow and codec tests.
+The workflow also passes AddressSanitizer, and the unsigned universal Mac artifact
+passes with the new selection card. An authorized private preset was selected,
+prepared, retained, reviewed and assembled through Store. Its 11 FLAC references
+resolved and decoded; a note inside its saved key/velocity ranges produced finite
+nonzero audio through the actual sampler. All three retained archive files verified.
+The first probe velocity was outside the source's 1–96 range and correctly remained
+silent; retesting at MIDI64 required no change to source mapping. This verifies one
+preset's bounded playback path, not source-app DSP or every preset in the pack.
+No vendor payload is committed. See ABLETON-PACK-WORKFLOW-VALIDATION.json for exact
+inputs, test outcomes, aggregate private-source evidence and remaining limits.

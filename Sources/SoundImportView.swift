@@ -12,6 +12,7 @@ struct SoundImportView:View {
     @State private var nordStripSelection:Set<String>?
     @State private var abletonSelection:Set<String>?
     @State private var concertSelection=""
+    @State private var abletonPackSelection=""
     @State private var portableSelection:Set<String>?
     @State private var effectRequest:MainStageEffectSelectionRequest?
     private var concertCard:some View {
@@ -34,6 +35,24 @@ struct SoundImportView:View {
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
         }.onChange(of:store.mainStageConcertPreview?.id){_ in concertSelection=""}
+    }
+    private var abletonPackCard:some View {
+        Group {
+            if let draft=store.abletonPackPreview {
+                VStack(alignment:.leading,spacing:12) {
+                    Text("Ableton Pack").font(.headline)
+                    Text("Choose one preset or set. These are alternatives; they will not be layered automatically. Supported instruments become separate strips in the next review.").font(.caption)
+                    Picker("Preset or set",selection:$abletonPackSelection) {
+                        Text("Choose an alternative…").tag("")
+                        ForEach(draft.inventory.choices.filter(\.selectable)) {member in Text(member.name).tag(member.id)}
+                    }
+                    ForEach(draft.inventory.members.filter{$0.issue != nil}) {member in Text(member.name+": "+(member.issue ?? "Unavailable")).font(.caption).foregroundStyle(.secondary)}
+                    Text("The complete original pack is retained with your import. Missing, ambiguous or unsupported sounds stay visible. Audio and effects translations are selective.").font(.caption)
+                    Button("Review Selected Ableton Sources") {store.prepareAbletonPack(abletonPackSelection);abletonSelection=nil;status=nil}.buttonStyle(StageButtonStyle()).disabled(!draft.inventory.choices.contains{$0.id==abletonPackSelection && $0.selectable})
+                    Button("Discard Pack Selection") {store.discardAbletonPack()}.buttonStyle(StageButtonStyle())
+                }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
+            }
+        }.onChange(of:store.abletonPackPreview?.id){_ in abletonPackSelection=""}
     }
     private var abletonCard:some View {
         Group {
@@ -122,11 +141,12 @@ struct SoundImportView:View {
                     ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Concert, patch or channel strip · choose the effects that fill StageKeys’ visible slots",accent:StageTheme.selected){choice = .mainStage;choosing=true}
                     ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle or decoded UWKNORD program, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
                     ImportSourceCard(icon:"folder.badge.plus",title:"Sampler Folder",detail:"Scan a folder for EXS and AUPRESET instruments with their original samples",accent:StageTheme.colors[2]){choice = .library;choosing=true}
-                    ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton",detail:"ALS, ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
+                    ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton",detail:"ALP pack, ALS, ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
                     ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 section report · review sources and choose authorized replacement sounds",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
                     ImportSourceCard(icon:"shippingbox.fill",title:"Sound Pack",detail:"Install a personal StageKeys pack or a separately downloaded sound library",accent:StageTheme.colors[3]){choice = .backup;choosing=true}
                 }
                 concertCard
+                abletonPackCard
                 abletonCard
                 nordProgramCard
                 nordBundleCard
@@ -234,8 +254,11 @@ struct SoundImportView:View {
                 guard let url=urls.first else {status="Choose at least one file or folder.";return}
                 switch choice {
                 case .ableton:
-                    pending=url;status="Choose the collected sample folder for this preset. Ambiguous or unavailable sample references stay unresolved."
-                    DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
+                    if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url);abletonSelection=nil;status=nil}
+                    else {
+                        pending=url;status="Choose the collected sample folder for this preset. Ambiguous or unavailable sample references stay unresolved."
+                        DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
+                    }
                 case .abletonSamples:
                     if let pending {store.prepareAbletonSources(pending,samples:url);abletonSelection=nil;status=nil};pending=nil
                 case .nordProgram:
@@ -258,7 +281,7 @@ struct SoundImportView:View {
                     } else if ["als","adg","adv"].contains(url.pathExtension.lowercased()) {
                         pending=url;status="Choose the collected sample folder. Supported sampler sources will be prepared independently."
                         DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
-                    } else if url.pathExtension.lowercased()=="alp" {status="Choose an extracted ADG/ADV preset and its collected sample folder. ALP pack extraction is not supported here."}
+                    } else if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url);abletonSelection=nil;status=nil}
                     else {importFile(url)}
                 case .samples:
                     if let pending {importFile(pending,samples:url)}

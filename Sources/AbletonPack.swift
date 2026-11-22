@@ -223,3 +223,101 @@ enum AbletonPack {
         try output.synchronize();complete=true
     }
 }
+
+extension AbletonPack {
+    struct Reference:Codable,Equatable {
+        let sourcePath,name:String
+        let memberID,sourceSHA256,derivedSHA256:String?
+        let audio:AbletonPackAudio.Artifact?
+        let issue:String?
+    }
+    struct SelectionManifest:Codable,Equatable {
+        var version=1
+        let packSHA256,memberID,memberName,memberSHA256:String
+        let references:[Reference]
+    }
+    /// Owns an exclusive temporary selection directory. The caller releases it
+    /// after preparing managed instruments; original member bytes stay unchanged.
+    struct Selection {
+        let root:URL,report:AbletonImport.Report,resolution:AbletonImport.SampleResolution
+        let manifest:SelectionManifest,manifestBytes:Data
+        var sourceFiles:[String:String] {[report.archiveFile:report.hash,"source.alp":manifest.packSHA256,"pack-manifest.json":AssetDigest.sha256(manifestBytes)]}
+    }
+    @MainActor static func select(_ id:String,from draft:Draft,to root:URL,totalBytes:Int64=4_000_000_000,cancelled:()->Bool={false})async throws->Selection {
+        guard totalBytes>=0,totalBytes<=4_000_000_000,let member=draft.inventory.choices.first(where:{$0.id==id}),member.selectable,member.size<=16_000_000,let selectedHash=member.sha256 else{throw Failure(detail:"Choose one available preset or set within the source limit.")}
+        guard try await ManagedImportAssets.fingerprint(draft.original,maximum:2_000_000_000,cancelled:cancelled)==draft.inventory.sourceSHA256 else{throw Failure(detail:"Retained parent pack changed. Inspect the original again.")}
+        guard mkdir(root.path,S_IRWXU)==0 else{throw Failure(detail:"Selection directory already exists or cannot be created.")}
+        var complete=false
+        defer{if !complete{try? FileManager.default.removeItem(at:root)}}
+        let source=root.appendingPathComponent("selected."+URL(fileURLWithPath:member.name).pathExtension.lowercased())
+        try await extract(id,from:draft,to:source,cancelled:cancelled)
+        let bytes=try RecoverableSessionFile.read(source,limit:16_000_000)
+        let name=String(URL(fileURLWithPath:member.name).deletingPathExtension().lastPathComponent.prefix(180))
+        let report=try AbletonImport.inspect(bytes,name:name,context:draft.inventory.sourceSHA256+"/"+id)
+        guard report.hash==selectedHash else{throw Failure(detail:"Selected original member changed.")}
+        var resolution=AbletonImport.SampleResolution(),references:[Reference]=[],used:Int64=0
+        var shared:[String:(URL,AbletonPackAudio.Artifact?,String)]=[:]
+        // Resolve only sample references of recovered sources. Rack effects and
+        // other opaque references remain in the original, never loaded as audio.
+        let refs=report.sources.flatMap{$0.node.all("MultiSamplePart").compactMap{$0.at("SampleRef/FileRef")}}
+        var seen=Set<String>()
+        for ref in refs where seen.insert(ref.path).inserted {
+            if cancelled(){throw CancellationError()}
+            let name=ref.string("Name"),candidates=draft.inventory.audioCandidates(for:name)
+            var candidate:Member?,artifact:AbletonPackAudio.Artifact?,derivedHash:String?,issue:String?
+            do {
+                guard safeName(name) else{throw Failure(detail:"Unsafe pack sample name; source reference retained.")}
+                guard candidates.count==1 else{throw Failure(detail:candidates.isEmpty ? "Missing sample: "+name:"Ambiguous pack sample: "+name+". No member was selected automatically.")}
+                let audio=candidates[0];candidate=audio
+                let hash=audio.sha256!,flac=audio.name.lowercased().hasSuffix(".flac"),key=hash+(flac ? "/flac":"/pcm")
+                let file:URL
+                if let saved=shared[key] {file=saved.0;artifact=saved.1;derivedHash=saved.2}
+                else {
+                    guard audio.size<=UInt64(totalBytes-used) else{throw Failure(detail:"Pack selection exceeds its total audio budget.")}
+                    let input=root.appendingPathComponent(audio.id+"."+URL(fileURLWithPath:audio.name).pathExtension.lowercased())
+                    try await extract(audio.id,from:draft,to:input,cancelled:cancelled);used+=Int64(audio.size)
+                    if flac {
+                        file=root.appendingPathComponent(audio.id+".caf")
+                        artifact=try await AbletonPackAudio.decodeFLAC(input,to:file,expectedSHA256:hash,maximumBytes:min(2_000_000_000,totalBytes-used),cancelled:cancelled)
+                        let size=Int64(try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max)
+                        guard size<=totalBytes-used else{throw Failure(detail:"Derived pack audio exceeds the selection budget.")};used+=size
+                        derivedHash=artifact!.derivedSHA256
+                    } else {file=input;derivedHash=hash}
+                    shared[key]=(file,artifact,derivedHash!)
+                }
+                resolution.files[ref.path]=file
+            } catch is CancellationError {throw CancellationError()}
+            catch {issue=String(error.localizedDescription.prefix(3000));resolution.issues[ref.path]=issue}
+            references.append(.init(sourcePath:ref.path,name:String(name.prefix(256)),memberID:candidate?.id,sourceSHA256:candidate?.sha256,derivedSHA256:derivedHash,audio:artifact,issue:issue))
+        }
+        if cancelled(){throw CancellationError()}
+        let manifest=SelectionManifest(packSHA256:draft.inventory.sourceSHA256,memberID:id,memberName:member.name,memberSHA256:report.hash,references:references)
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+        let manifestBytes=try encoder.encode(manifest)
+        guard manifestBytes.count<=16_000_000 else{throw Failure(detail:"Selection manifest exceeds its metadata budget.")}
+        complete=true;return .init(root:root,report:report,resolution:resolution,manifest:manifest,manifestBytes:manifestBytes)
+    }
+    /// Only these fixed files are executable archive integrity requirements.
+    /// Other contained presets/audio remain byte-for-byte inside source.alp.
+    @MainActor static func verifyArchive(_ files:[String:String],at root:URL,cancelled:()->Bool={false})async throws {
+        let allowed:Set<String>=["source.alp","source.adg","source.als","pack-manifest.json"]
+        guard Set(files.keys).isSubset(of:allowed),files.count==3,files["source.alp"] != nil,files["pack-manifest.json"] != nil,
+              (files["source.adg"] != nil) != (files["source.als"] != nil) else{throw Failure(detail:"Invalid retained pack manifest.")}
+        try directory(root)
+        for name in files.keys.sorted() {
+            let maximum:Int64=name=="source.alp" ? 2_000_000_000:16_000_000
+            guard try await ManagedImportAssets.fingerprint(root.appendingPathComponent(name),maximum:maximum,cancelled:cancelled)==files[name] else{throw Failure(detail:"Retained "+name+" changed. No performance was created.")}
+        }
+        if cancelled(){throw CancellationError()}
+    }
+    @MainActor static func retain(_ selection:Selection,from draft:Draft,to root:URL,cancelled:()->Bool={false})async throws {
+        try FileManager.default.createDirectory(at:root.deletingLastPathComponent(),withIntermediateDirectories:true)
+        guard mkdir(root.path,S_IRWXU)==0 else{throw Failure(detail:"Retained source directory exists; nothing overwritten.")}
+        var complete=false;defer{if !complete{try? FileManager.default.removeItem(at:root)}}
+        _ = try await ManagedImportAssets.copy(draft.original,to:root.appendingPathComponent("source.alp"),maximum:2_000_000_000,cancelled:cancelled)
+        try selection.report.bytes.write(to:root.appendingPathComponent(selection.report.archiveFile),options:.withoutOverwriting)
+        try selection.manifestBytes.write(to:root.appendingPathComponent("pack-manifest.json"),options:.withoutOverwriting)
+        try await verifyArchive(selection.sourceFiles,at:root,cancelled:cancelled)
+        complete=true
+    }
+}

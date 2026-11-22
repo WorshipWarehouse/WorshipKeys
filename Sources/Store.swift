@@ -658,6 +658,7 @@ final class PerformanceStore: ObservableObject {
     @Published private(set) var mainStageDeconstruction:PerformanceDeconstruction.Plan?
     @Published private(set) var abletonDeconstruction:PerformanceDeconstruction.Plan?
     private var abletonReviewedEntries:[LibrarySound]=[]
+    @Published private(set) var abletonPackPreview:AbletonPack.Draft?
     @Published private(set) var nordProgramPreview:NordProgram.Preview?
     @Published private(set) var nordProgramReplacements:[String:String]=[:]
     @Published private(set) var nordProgramEffects:[String:Set<String>]=[:]
@@ -2220,21 +2221,54 @@ final class PerformanceStore: ObservableObject {
             return (bytes,try NordNative.preview(bytes))
         }
     }
-    func prepareAbletonSources(_ sourceURL:URL,samples:URL) {
+    func inspectAbletonPack(_ source:URL) {
+        guard !libraryImportBusy else{return}
+        if let old=abletonPackPreview {try? FileManager.default.removeItem(at:old.root)}
+        abletonPackPreview=nil;abletonDeconstruction=nil;abletonReviewedEntries=[]
+        libraryImportBusy=true;libraryImportCancelRequested=false;libraryImportProgress="Reading Ableton pack alternatives…"
+        Task { @MainActor in
+            let access=source.startAccessingSecurityScopedResource();defer{if access{source.stopAccessingSecurityScopedResource()};libraryImportBusy=false}
+            do {
+                let root=FileManager.default.temporaryDirectory.appendingPathComponent("uwk-ableton-pack-"+UUID().uuidString)
+                let draft=try await AbletonPack.stage(source,to:root,cancelled:{self.libraryImportCancelRequested})
+                if libraryImportCancelRequested {try? FileManager.default.removeItem(at:draft.root);throw CancellationError()}
+                abletonPackPreview=draft
+                libraryImportProgress="Choose one contained preset or set. Alternatives are not automatically layered."
+            } catch {libraryImportProgress=libraryImportCancelRequested ? "Pack inspection cancelled; current performance retained.":error.localizedDescription}
+        }
+    }
+    func discardAbletonPack() {
+        guard !libraryImportBusy else{return}
+        if let old=abletonPackPreview {try? FileManager.default.removeItem(at:old.root)}
+        abletonPackPreview=nil
+    }
+    func prepareAbletonPack(_ memberID:String) {
+        guard let draft=abletonPackPreview,!libraryImportBusy,draft.inventory.choices.contains(where:{$0.id==memberID && $0.selectable}) else{return}
+        prepareAbletonSources(draft.original,samples:draft.root,pack:draft,memberID:memberID)
+    }
+    func prepareAbletonSources(_ sourceURL:URL,samples:URL,pack:AbletonPack.Draft?=nil,memberID:String?=nil) {
         guard !libraryImportBusy,let rack=audio.externalRack else{return}
         libraryImportBusy=true;libraryImportCancelRequested=false;abletonDeconstruction=nil;abletonReviewedEntries=[]
         libraryImportProgress="Preparing independent Ableton sources…"
         Task { @MainActor in
             let sourceAccess=sourceURL.startAccessingSecurityScopedResource(),sampleAccess=samples.startAccessingSecurityScopedResource()
-            var owned:[URL]=[],ownedArchive:URL?,committed=false
+            var owned:[URL]=[],ownedArchive:URL?,selectionRoot:URL?,committed=false
             defer {
+                if let selectionRoot {try? FileManager.default.removeItem(at:selectionRoot)}
                 if !committed {for file in owned{try? FileManager.default.removeItem(at:file)};if let archive=ownedArchive{try? FileManager.default.removeItem(at:archive)}}
                 if sourceAccess{sourceURL.stopAccessingSecurityScopedResource()};if sampleAccess{samples.stopAccessingSecurityScopedResource()}
                 libraryImportBusy=false
             }
             do {
-                let bytes=try RecoverableSessionFile.read(sourceURL,limit:16_000_000)
-                let report=try AbletonImport.inspect(bytes,name:LibraryBulkImport.displayName(sourceURL))
+                let selection:AbletonPack.Selection?
+                if let pack,let memberID {
+                    let root=FileManager.default.temporaryDirectory.appendingPathComponent("uwk-ableton-selection-"+UUID().uuidString)
+                    let selected=try await AbletonPack.select(memberID,from:pack,to:root,cancelled:{self.libraryImportCancelRequested})
+                    selectionRoot=root;selection=selected
+                } else {selection=nil}
+                let report:AbletonImport.Report
+                if let selection {report=selection.report}
+                else {report=try AbletonImport.inspect(RecoverableSessionFile.read(sourceURL,limit:16_000_000),name:LibraryBulkImport.displayName(sourceURL))}
                 let library=SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json"))
                 let original=try library.read(),ids=Set(report.sources.map{"ableton-source-"+$0.id})
                 let existing=original.filter{ids.contains($0.id)}
@@ -2242,15 +2276,25 @@ final class PerformanceStore: ObservableObject {
                     throw AbletonImport.Failure(detail:"An existing imported instrument is unavailable or no longer a sampler. Repair it before reusing this source; existing data was retained.")
                 }
                 let base=saveURL.deletingLastPathComponent().appendingPathComponent("Ableton Sources",isDirectory:true)
-                let reusable=existing.compactMap(\.sourceArchiveID).first {id in
-                    guard UUID(uuidString:id) != nil else{return false}
-                    let file=base.appendingPathComponent(id).appendingPathComponent(report.archiveFile)
-                    return (try? RecoverableSessionFile.read(file,limit:16_000_000)).map{AssetDigest.sha256($0)}==report.hash
+                var reusable:String?
+                for id in existing.compactMap(\.sourceArchiveID) where UUID(uuidString:id) != nil {
+                    let directory=base.appendingPathComponent(id)
+                    if let selection {
+                        do {try await AbletonPack.verifyArchive(selection.sourceFiles,at:directory,cancelled:{self.libraryImportCancelRequested});reusable=id;break}
+                        catch is CancellationError {throw CancellationError()} catch {continue}
+                    } else if (try? RecoverableSessionFile.read(directory.appendingPathComponent(report.archiveFile),limit:16_000_000)).map({AssetDigest.sha256($0)})==report.hash {reusable=id;break}
                 }
                 let archiveID=reusable ?? UUID().uuidString,archive=base.appendingPathComponent(archiveID,isDirectory:true)
-                let candidate=try await AbletonImport.prepare(report,sampleRoot:samples,library:rack.libraryURL,archiveID:archiveID,existing:existing,cancelled:{self.libraryImportCancelRequested})
+                var candidate=try await AbletonImport.prepare(report,sampleRoot:samples,library:rack.libraryURL,archiveID:archiveID,existing:existing,resolvedSamples:selection?.resolution,cancelled:{self.libraryImportCancelRequested})
                 owned=candidate.assets;try checkLibraryImportCancellation()
-                if reusable==nil {try AbletonImport.retain(report,to:archive);ownedArchive=archive}
+                if let selection {
+                    if reusable==nil {try await AbletonPack.retain(selection,from:pack!,to:archive,cancelled:{self.libraryImportCancelRequested});ownedArchive=archive}
+                    candidate.plan.document.sourceFiles=selection.sourceFiles
+                    candidate.plan.document.format="Ableton pack selective"
+                    candidate.plan.document.findings=candidate.plan.document.findings.map{$0.replacingOccurrences(of:"ALP extraction is a separate workflow.",with:"Selected pack member and audio mappings are recorded in the pack manifest.")}
+                    candidate.plan.document.findings.append("Selected alternative: "+selection.manifest.memberName+". Complete original pack retained; other presets are alternatives, not layered sources. Unique pack audio members are resolved by name; the manifest records original and verified derived audio hashes. Missing or ambiguous members remain unresolved.")
+                    guard candidate.plan.document.valid else{throw AbletonPack.Failure(detail:"Invalid reviewed pack report.")}
+                } else if reusable==nil {try AbletonImport.retain(report,to:archive);ownedArchive=archive}
                 var entries=original
                 for source in candidate.plan.document.sources where source.role == .instrument {
                     guard let layer=candidate.plan.preparedLayers[source.id],let sound=layer.external else{continue}
@@ -2275,7 +2319,23 @@ final class PerformanceStore: ObservableObject {
         }
     }
     func assembleAbletonStrips(including selection:Set<String>?=nil) {
-        guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let plan=abletonDeconstruction,let rack=audio.externalRack else{return}
+        guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let plan=abletonDeconstruction else{return}
+        if plan.document.sourceFiles["source.alp"] != nil {
+            libraryImportBusy=true;libraryImportCancelRequested=false;libraryImportProgress="Verifying retained Ableton pack…"
+            Task { @MainActor in
+                defer{libraryImportBusy=false}
+                do {
+                    let root=saveURL.deletingLastPathComponent().appendingPathComponent("Ableton Sources/"+plan.document.sourceArchiveID)
+                    try await AbletonPack.verifyArchive(plan.document.sourceFiles,at:root,cancelled:{self.libraryImportCancelRequested})
+                    guard abletonDeconstruction?.document==plan.document else{throw AbletonPack.Failure(detail:"Reviewed sources changed. Prepare and review again.")}
+                    try checkLibraryImportCancellation()
+                    finishAbletonStrips(plan,including:selection)
+                } catch {message=error.localizedDescription;libraryImportProgress=error.localizedDescription}
+            }
+        } else {finishAbletonStrips(plan,including:selection)}
+    }
+    private func finishAbletonStrips(_ plan:PerformanceDeconstruction.Plan,including selection:Set<String>?) {
+        guard !patchLock,setlist.patches.count<128,let rack=audio.externalRack else{return}
         do {
             let current=try SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json")).read()
             guard abletonReviewedEntries.allSatisfy({entry in current.first{$0.id==entry.id}==entry && entry.sound.map{rack.contentIssue(for:$0)==nil}==true}) else {

@@ -29,7 +29,8 @@ values use native amplitude/pan conventions whose response is not verified
 identical to Live. Multiple nonzero serial panners, zone fades, non-full branch
 velocity gates, drum routing and unknown group links remain unresolved. Native
 instrument filters/modulation and source DSP still have their existing explicit
-limitations. ALP pack extraction/selection is not yet in this product workflow.
+limitations. ALP packs have a separate explicit contained-preset/set choice in this workflow;
+see ABLETON-PACKS.md for retention, audio resolution and bounded container support.
 Source limits remain 16 MB compressed / 32 MB expanded XML, 100,000 nodes, depth64,
 128 source/track bounds and the existing managed-copy budgets; unsafe XML/paths
 are refused. This is not qualification of every Live version or set schema.

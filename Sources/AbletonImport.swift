@@ -44,14 +44,15 @@ enum AbletonImport {
         let findings:[String]
     }
     struct Report {
-        let bytes:Data,hash,name:String,sources:[Source],root:Node
+        let bytes:Data,hash,identity,name:String,sources:[Source],root:Node
         var isLiveSet:Bool {root.at("LiveSet") != nil}
         var archiveFile:String {isLiveSet ? "source.als":"source.adg"}
     }
     struct Limits {var fileBytes:Int64=2_000_000_000;var totalBytes:Int64=4_000_000_000}
-    struct Prepared {let plan:PerformanceDeconstruction.Plan,assets:[URL]}
-    static func inspect(_ bytes:Data,name:String)throws->Report {
-        guard bytes.count<=16_000_000,name.count<=180,!name.isEmpty else{throw Failure(detail:"Oversized source or name.")}
+    struct SampleResolution {var files:[String:URL]=[:];var issues:[String:String]=[:]}
+    struct Prepared {var plan:PerformanceDeconstruction.Plan;let assets:[URL]}
+    static func inspect(_ bytes:Data,name:String,context:String?=nil)throws->Report {
+        guard bytes.count<=16_000_000,name.count<=180,!name.isEmpty,(context?.count ?? 0)<=256 else{throw Failure(detail:"Oversized source or name.")}
         let xml=try expanded(bytes)
         guard let text=String(data:xml,encoding:.utf8),!text.contains("\0"),!text.uppercased().contains("<!DOCTYPE"),!text.uppercased().contains("<!ENTITY") else{throw Failure(detail:"Only bounded UTF-8 XML without entities is accepted.")}
         let delegate=Parser(),parser=XMLParser(data:xml);parser.shouldResolveExternalEntities=false;parser.delegate=delegate
@@ -65,6 +66,7 @@ enum AbletonImport {
             guard ids.count==Set(ids).count else{throw Failure(detail:"Duplicate Live Set track identities.")}
         }
         let hash=AssetDigest.sha256(bytes)
+        let identity=context.map{AssetDigest.sha256(Data((hash+"/pack/"+$0).utf8))} ?? hash
         func midiTrack(_ node:Node)->Node? {node.ancestry.first{$0.name=="MidiTrack"}}
         func activeDevice(_ node:Node)->Bool {
             if live==nil {return true}
@@ -93,7 +95,7 @@ enum AbletonImport {
             let owners=node.ancestry.filter{$0.name==branchTag}+(node.name==branchTag ? [node]:[])
             let labels=[owners.first?.string("Name"),node.at("UserName")?.attributes["Value"],track?.at("Name/EffectiveName")?.attributes["Value"],node.name]
             let label=labels.compactMap{$0}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty} ?? node.name
-            let id=AssetDigest.sha256(Data((hash+"/\(node.ordinal)").utf8))
+            let id=AssetDigest.sha256(Data((identity+"/\(node.ordinal)").utf8))
             guard !label.isEmpty,label.count<=200 else{throw Failure(detail:"Oversized or empty source name.")}
             do {
                 var low=0,high=127,gain=1.0,pan=0.0,enabled=true,findings=[String]()
@@ -150,7 +152,7 @@ enum AbletonImport {
             }
         }
         guard sources.count<=128,(live != nil || !sources.isEmpty) else{throw Failure(detail:"No recoverable preset instruments or too many sources.")}
-        return Report(bytes:bytes,hash:hash,name:name,sources:sources,root:root)
+        return Report(bytes:bytes,hash:hash,identity:identity,name:name,sources:sources,root:root)
     }
     private static func expanded(_ bytes:Data)throws->Data {
         guard bytes.starts(with:[0x1f,0x8b]) else{return bytes}
@@ -219,7 +221,7 @@ enum AbletonImport {
     }
     /// Writes only uniquely owned assets; callers must commit their catalog before
     /// releasing ownership. Shared source audio is copied once within this batch.
-    @MainActor static func prepare(_ report:Report,sampleRoot:URL,library:URL,archiveID:String,existing:[LibrarySound]=[],limits:Limits=Limits(),cancelled:()->Bool={false})async throws->Prepared {
+    @MainActor static func prepare(_ report:Report,sampleRoot:URL,library:URL,archiveID:String,existing:[LibrarySound]=[],limits:Limits=Limits(),resolvedSamples:SampleResolution?=nil,cancelled:()->Bool={false})async throws->Prepared {
         guard limits.fileBytes>=0,limits.totalBytes>=0 else{throw Failure(detail:"Invalid copy budget.")}
         let manager=FileManager.default,prefix="ableton-"+UUID().uuidString
         var totalBytes:Int64=0
@@ -248,7 +250,10 @@ enum AbletonImport {
                     for part in source.node.all("MultiSamplePart") where try part.flag("IsActive") {
                         guard let ref=part.at("SampleRef/FileRef") else{throw Failure(detail:"Missing sample reference.")}
                         if cancelled(){throw CancellationError()}
-                        let original=try sampleURL(ref,root:sampleRoot)
+                        let original:URL
+                        if let resolvedSamples {
+                            guard let file=resolvedSamples.files[ref.path] else{throw Failure(detail:resolvedSamples.issues[ref.path] ?? "Missing sample: "+ref.string("Name"))};original=file
+                        } else {original=try sampleURL(ref,root:sampleRoot)}
                         let size=Int64(try original.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max)
                         guard size>=0,size<=limits.fileBytes else{throw Failure(detail:"Sample exceeds the per-file copy limit.")}
                         let hash=try await ManagedImportAssets.fingerprint(original,maximum:limits.fileBytes,cancelled:cancelled)
@@ -317,7 +322,7 @@ enum AbletonImport {
         for rack in report.root.all("GroupDevicePreset")+report.root.all("InstrumentGroupDevice").filter{report.isLiveSet && $0.parent?.name=="Devices"} {
             let descendants=report.sources.filter{$0.node.ancestry.contains(where:{$0 === rack})}
             guard !descendants.isEmpty else{continue}
-            let id=AssetDigest.sha256(Data((report.hash+"/rack/\(rack.ordinal)").utf8))
+            let id=AssetDigest.sha256(Data((report.identity+"/rack/\(rack.ordinal)").utf8))
             var parameters=["sourcePath":rack.path]
             for (index,child) in descendants.enumerated(){parameters["childSource\(index)"]=child.id}
             let component=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((id+"/routing").utf8)),name:"Rack hierarchy and shared processing",kind:.routing,scope:.sharedBus,classification:.unsupported,detail:"Rack ancestors, shared processors, macros, selector automation and sends remain archive-only; no common processor is duplicated onto child strips.",parameters:parameters,destination:.sourceArchive)
@@ -334,7 +339,7 @@ enum AbletonImport {
                 }
                 let role:PerformanceDeconstruction.Role=["MasterTrack","MainTrack","PreHearTrack"].contains(track.name) ? .master:.sharedBus
                 let scope:PerformanceDeconstruction.Scope=role == .master ? .master:.sharedBus
-                let id=AssetDigest.sha256(Data((report.hash+"/context/\(track.ordinal)").utf8))
+                let id=AssetDigest.sha256(Data((report.identity+"/context/\(track.ordinal)").utf8))
                 let detail="Track context retained. Audio clips, routing, sends, source processors and automation are not duplicated onto instrument strips or played by this import."
                 let component=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((id+"/routing").utf8)),name:"Track routing and processing",kind:.routing,scope:scope,classification:.unsupported,detail:detail,parameters:["sourcePath":track.path,"trackType":track.name,"trackID":track.attributes["Id"] ?? "unknown","groupID":track.string("TrackGroupId","-1")],destination:.sourceArchive)
                 sources.append(.init(id:id,name:String(title.prefix(200)),role:role,file:report.archiveFile,sha256:report.hash,sampleReferences:[],status:.unsupported,findings:[detail],components:[component]))

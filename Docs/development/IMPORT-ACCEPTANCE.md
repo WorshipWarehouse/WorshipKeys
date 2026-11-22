@@ -6,7 +6,7 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 
 | Requirement | Current automated evidence | Remaining scope |
 | --- | --- | --- |
-| Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | MainStageConcertTests covers bounded concert alternatives; AbletonLiveSetTests covers bounded set sources; ALP pack workflow remains |
+| Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | MainStageConcertTests covers bounded concert alternatives; AbletonLiveSetTests covers bounded set sources; AbletonPackWorkflowTests covers explicit ALP alternatives and retained-parent integrity |
 | Zones remain inside an instrument | MainStageLayerAssemblyTests, AbletonDeconstructionTests, AbletonSamplerControlTests | Unsupported source-specific mapping semantics remain explicit |
 | Splits/layer assignments and levels | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | Nord partial/disjoint/crossfade topology remains unresolved |
 | Independent edits and volume | Same format tests, MainStageConcertTests, StripSoloTests | More source-specific parameter translations |
@@ -18,7 +18,7 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 | Actual audio, not only parsing | Generated format render tests and AbletonSamplerControlTests | Original proprietary engines/assets and DSP equivalence unverified |
 | Fifteen-source explicit selection | MainStageLayerAssemblyTests, AbletonReviewImportTests | All omitted-source metadata remains retained |
 | Independent tonic engine | StripSoloTests and existing TonicPadTests | Physical hardware qualification is separate |
-| Original bytes and transactional writes | Format tests, AbletonReviewImportTests, TransactionalImportTests | Crash-orphan staging ownership journal not implemented |
+| Original bytes and transactional writes | Format tests, AbletonReviewImportTests, AbletonPackWorkflowTests, TransactionalImportTests | Crash-orphan staging ownership journal not implemented |
 | Runtime resource restoration | NativeBankRestorationTests, GraphCompletionFailureTests, SamplerBoundaryRegressionTests | No new bank-import UI or format expansion requested |
 
 The recovery validation JSON records fresh focused results and exact inputs.
@@ -26,7 +26,8 @@ The fresh complete local suite on code commit78fee70 reports155 passed,12 privat
 fixture skips and0 failures across157 Swift and10 C entries. The unsigned universal
 Mac artifact passes for that same code. IMPORTERS-FULL-VALIDATION.json records
 individual outcomes and source/test hashes. These verify the bounded adapters;
-the ALP product workflow and the remaining scope above are not complete. Console/file existence, historical validation, normalized control values
+that full-suite result predates the subsequent ALP workflow. The new workflow has
+separate focused evidence; the remaining scope above is not complete. Console/file existence, historical validation, normalized control values
 or spectral tests alone do not establish complete compatibility or source DSP
 sound equivalence. The external OpenNord decoder has a separate generated-binary
 end-to-end check; its current dependencies must be installed before claiming a

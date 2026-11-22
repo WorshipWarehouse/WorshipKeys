@@ -1,0 +1,80 @@
+{
+  "date": "2026-11-22",
+  "scope": "ALP explicit selection through reviewed managed library import and performance creation",
+  "tests": [
+    {
+      "test": "AbletonPackTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.39
+    },
+    {
+      "test": "AbletonReviewImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.051
+    },
+    {
+      "test": "AbletonLiveSetTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.835
+    },
+    {
+      "test": "AbletonPackWorkflowTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.8
+    },
+    {
+      "test": "AbletonPackAudioTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.469
+    }
+  ],
+  "addressSanitizer": {
+    "status": "passed",
+    "test": "AbletonPackWorkflowTests",
+    "scope": "Instrumented Swift core and C objects; system framework internals not instrumented",
+    "log": "/private/tmp/uwk-alp-workflow-asan-20261122.log"
+  },
+  "macOS": {
+    "status": "passed",
+    "scope": "Unsigned universal app/artifact gate, including new SwiftUI pack choice card",
+    "log": "/private/tmp/uwk-alp-workflow-mac-20261122.log"
+  },
+  "authorizedPrivateSource": {
+    "archiveFilesVerified": 3,
+    "decodedFLACReferences": 11,
+    "finiteNativeRenderEnergy": 0.3597874529915751,
+    "instrumentSources": 1,
+    "packSHA256": "63a2d20fce3e603a2cfaa88e4877b6982972205ca5833ec55fe35e4541570f59",
+    "presetsScannedForNoCrossfade": 2,
+    "probeMIDINote": 60,
+    "probeVelocity": 64,
+    "sampleReferences": 11,
+    "scope": "One authorized private preset without unsupported loop crossfades; no original-app DSP equivalence claimed",
+    "selectedOriginalSHA256": "d0708c48665881a456b050e0b29f24789c1c24555145219a17d5a16265d33e42",
+    "sourceVelocityBand": "1...96",
+    "translatedInstruments": 1,
+    "unresolvedReferences": 0
+  },
+  "probeCorrection": "The first private playback probe used normalized velocity0.8 outside the selected preset sample velocity range1...96 and was silent. Retesting at0.5 (MIDI64) inside that same saved range produced finite nonzero native audio. No source mapping was widened to make it sound.",
+  "inputs": {
+    "Sources/AbletonImport.swift": "65f35b9222f5e129cc69899e63d24275d7bd2be4a8841b049600c2e9798cc6ee",
+    "Sources/AbletonPack.swift": "b291216c4594b02e671635147defd5ced58da68eae417f9742ce658228f30845",
+    "Sources/Store.swift": "bd099de11cf68080fa528c42f2bda58a26fa1409052595e4084556a53928cb23",
+    "Sources/SoundImportView.swift": "e3b149f683dfbba6bd6cd6971fb7ea4bd3013c6358eba048027e2f5c5d1a5c45",
+    "Tests/AbletonPackWorkflowTests.swift": "eadbec5f2d870fbf6e8f7d2bd89edd26a53d2fa8d6a3c03c947bde65565f2fb0",
+    "Tests/test-library.sh": "0b15d7a8918f838465f710496208c26fb96c8785ab0082520d94790f27001615"
+  },
+  "limits": [
+    "Observed bounded gzip/pl-a schema, not all ALP revisions",
+    "Nonzero loop crossfades, source effects, macros, automation and unsupported routing remain archived/untranslated",
+    "One real preset verified for playback; not all presets or samples qualified",
+    "Full-suite checkpoint78fee70 predates this workflow",
+    "Physical iPad, live hardware and original-app sonic equivalence not established",
+    "Crash-orphan preview staging collection is not implemented"
+  ]
+}
