@@ -42,6 +42,7 @@ enum AbletonImport {
         let gain:Float,pan:Float,enabled:Bool
         let supported:Bool
         let findings:[String]
+        var sourceLabel:String?=nil
     }
     struct Report {
         let bytes:Data,hash,identity,name:String,sources:[Source],root:Node
@@ -93,8 +94,14 @@ enum AbletonImport {
         for node in candidates.sorted(by:{$0.ordinal<$1.ordinal}) {
             let track=node.name=="MidiTrack" ? node:midiTrack(node)
             let owners=node.ancestry.filter{$0.name==branchTag}+(node.name==branchTag ? [node]:[])
-            let labels=[owners.first?.string("Name"),node.at("UserName")?.attributes["Value"],track?.at("Name/EffectiveName")?.attributes["Value"],node.name]
-            let label=labels.compactMap{$0}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty} ?? node.name
+            let sourceLabel=owners.first?.string("Name") ?? track?.at("Name/EffectiveName")?.attributes["Value"]
+            let sampleNames=node.all("MultiSamplePart").compactMap{$0.at("SampleRef/FileRef")?.string("Name")}
+            let preset=node.ancestry.first{$0.name=="AbletonDevicePreset"}
+            let singlePreset=candidates.count==1 ? node.ancestry.first{$0.name=="GroupDevicePreset"}?.at("Name")?.attributes["Value"]:nil
+            let label=ImportedSoundNames.authored([node.at("UserName")?.attributes["Value"],preset?.at("Name")?.attributes["Value"],owners.first?.string("Name"),singlePreset]) ??
+                ImportedSoundNames.uniqueFile(sampleNames) ??
+                ImportedSoundNames.authored([track?.at("Name/UserName")?.attributes["Value"],track?.at("Name/EffectiveName")?.attributes["Value"]]) ??
+                ImportedSoundNames.file(name) ?? node.name
             let id=AssetDigest.sha256(Data((identity+"/\(node.ordinal)").utf8))
             guard !label.isEmpty,label.count<=200 else{throw Failure(detail:"Oversized or empty source name.")}
             do {
@@ -146,9 +153,9 @@ enum AbletonImport {
                 if node.name != branchTag,try !node.flag("On/Manual"){enabled=false}
                 let sampler=["OriginalSimpler","MultiSampler"].contains(node.name)
                 if !sampler {findings.append("Opaque instrument, drum rack or device chain retained as one unresolved source; no cells or effects were invented as instruments.")}
-                sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:sampler && findings.isEmpty,findings:findings))
+                sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:sampler && findings.isEmpty,findings:findings,sourceLabel:sourceLabel))
             } catch {
-                sources.append(.init(id:id,name:label,node:node,low:0,high:127,gain:0,pan:0,enabled:false,supported:false,findings:[error.localizedDescription,"Unrepresentable source controls remain in the original archive. This descriptor is silent; its default strip range is not a translated source range."]))
+                sources.append(.init(id:id,name:label,node:node,low:0,high:127,gain:0,pan:0,enabled:false,supported:false,findings:[error.localizedDescription,"Unrepresentable source controls remain in the original archive. This descriptor is silent; its default strip range is not a translated source range."],sourceLabel:sourceLabel))
             }
         }
         guard sources.count<=128,(live != nil || !sources.isEmpty) else{throw Failure(detail:"No recoverable preset instruments or too many sources.")}
@@ -240,7 +247,7 @@ enum AbletonImport {
             if let entry=existing.first(where:{$0.id=="ableton-source-"+source.id}),let sound=entry.sound {
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
                 definitionID=AssetDigest.sha256(try encoder.encode(sound));definitions.append(.init(id:definitionID!,sound:sound))
-                if var saved=entry.layer {saved.id=layer.id;layer=saved};layer.external=sound
+                if var saved=entry.layer {saved.id=layer.id;if ImportedSoundNames.roleLabel(saved.name){saved.name=source.name};layer=saved};layer.external=sound
                 findings.append("Existing imported library instrument reused; its saved edits are retained.")
             } else if source.supported {
                 do {
@@ -310,7 +317,7 @@ enum AbletonImport {
                 catch {findings.append(error.localizedDescription);if error.localizedDescription.contains("Missing sample:"){failedClass = .missingAssets}}
             } else {findings.append("Unsupported/ambiguous instrument or selector behavior; original hierarchy retained, source remains silent.")}
             let componentID=AssetDigest.sha256(Data((source.id+"/instrument").utf8))
-            let component=PerformanceDeconstruction.Component(id:componentID,name:source.node.name,kind:.instrument,scope:.strip,classification:layer.external==nil ? failedClass:.approximated,detail:findings.joined(separator:" "),parameters:["sourcePath":source.node.path,"sampleZones":String(source.node.all("MultiSamplePart").count),"hierarchy":source.node.ancestry.filter{$0.name=="InstrumentBranchPreset" || $0.name=="GroupDevicePreset" || $0.name=="InstrumentBranch" || $0.name=="MidiTrack" || $0.name=="InstrumentGroupDevice"}.map{"\($0.name)[\($0.ordinal)]"}.joined(separator:" > ")],destination:layer.external==nil ? .sourceArchive:.instrumentDefinition)
+            let component=PerformanceDeconstruction.Component(id:componentID,name:source.node.name,kind:.instrument,scope:.strip,classification:layer.external==nil ? failedClass:.approximated,detail:findings.joined(separator:" "),parameters:["sourcePath":source.node.path,"sourceLabel":source.sourceLabel ?? "","displayNameIsSourceSound":"true","sampleZones":String(source.node.all("MultiSamplePart").count),"hierarchy":source.node.ancestry.filter{$0.name=="InstrumentBranchPreset" || $0.name=="GroupDevicePreset" || $0.name=="InstrumentBranch" || $0.name=="MidiTrack" || $0.name=="InstrumentGroupDevice"}.map{"\($0.name)[\($0.ordinal)]"}.joined(separator:" > ")],destination:layer.external==nil ? .sourceArchive:.instrumentDefinition)
             let mapped=layer.external?.nativeSampler?.notes.contains(Self.samplerControlMarker)==true
             var values:[String:String]=[:]
             for path in Self.samplerPaths {if let value=source.node.at(path)?.attributes["Value"] {values[path]=String(value.prefix(2000))}}

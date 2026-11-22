@@ -106,7 +106,9 @@ import Darwin
         try newerBytes.write(to: newerPrimary, options: .atomic)
         try goodBytes.write(to: RecoverableSessionFile.previous(newerPrimary), options: .atomic)
         setenv("STAGEKEYS_DATA_DIR", newerRoot.path, 1)
+        PerformanceStore.debugMIDIOutputStartupError=NSError(domain:NSOSStatusErrorDomain,code:-304)
         let newerStore = PerformanceStore()
+        PerformanceStore.debugMIDIOutputStartupError=nil
         assert(newerStore.sessionRecoveryRequired && newerStore.sessionSavedByNewerVersion,
                "A newer session must block automatic saves and be recognised as newer")
         assert(newerStore.message?.contains("newer StageKeys version") == true,

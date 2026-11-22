@@ -612,12 +612,13 @@ struct Setlist: Codable {
         for i in s.patches.indices {
             let count = s.patches[i].layers.count
             s.patches[i].layers += (count..<15).map { _ in Layer.empty() }
+            ImportedSoundNames.refresh(&s.patches[i])
             for j in s.patches[i].snapshots.indices {
                 s.patches[i].snapshots[j].gains += Array(repeating:0,count:15-count)
                 if s.patches[i].snapshots[j].sounds != nil { s.patches[i].snapshots[j].sounds! += s.patches[i].layers.suffix(15-count).map(SnapshotSoundState.init) }
             }
         }
-        s.version = SetlistSchema.current; return s
+        s.version = SetlistSchema.current;try s.validate();return s
     }
     func validate() throws {
         guard SetlistSchema.supported.contains(version) else {

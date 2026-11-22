@@ -9,6 +9,9 @@ import UIKit
 #endif
 
 final class PerformanceStore: ObservableObject {
+    #if DEBUG
+    static var debugMIDIOutputStartupError:Error?
+    #endif
     @Published var setlist = Setlist()
     @Published var selected = 0
     @Published private(set) var effectPresets:[EffectPreset]=[]
@@ -880,6 +883,7 @@ final class PerformanceStore: ObservableObject {
                 }
             }
         }
+        refreshArchivedImportNames();refreshImportedLibraryNames()
         let settingsURL = base.appendingPathComponent("settings.json")
         if let data = try? RecoverableSessionFile.read(settingsURL), let settings = try? JSONDecoder().decode(SessionSettings.self, from: data), settings.validate() {
             if let id=settings.selectedPatchID,let i=setlist.patches.firstIndex(where:{$0.id==id}) { selected=i }
@@ -921,7 +925,16 @@ final class PerformanceStore: ObservableObject {
         }
         audio.onGraphUnavailable = { [weak self] diagnostic in self?.handleGraphUnavailable(diagnostic) }
         audio.onLookaheadEligibilityLost = { [weak self] channel in self?.midiFX.clearLookaheadChannel(channel) }
-        do { midiOutput = try ExternalMIDIOutput() } catch { message = error.localizedDescription }
+        do {
+            #if DEBUG
+            if let error=Self.debugMIDIOutputStartupError {throw error}
+            #endif
+            midiOutput=try ExternalMIDIOutput()
+        } catch {
+            // Data-recovery instructions take precedence over an independent
+            // MIDI-service startup failure; the existing session remains blocked.
+            if message==nil {message=error.localizedDescription}
+        }
         midiOutput?.onChange = { [weak self] in self?.refreshMIDIDestinations() }
         midiDestinations = midiOutput?.destinations ?? []
         // Exclude this app's virtual output before the input port starts, so a
@@ -2221,6 +2234,65 @@ final class PerformanceStore: ObservableObject {
             return (bytes,try NordNative.preview(bytes))
         }
     }
+    private func refreshArchivedImportNames() {
+        guard !sessionRecoveryRequired else{return}
+        let base=saveURL.deletingLastPathComponent();var budget=128_000_000,cache:[String:[String:String]]=[:]
+        for index in setlist.patches.indices {
+            guard let document=setlist.patches[index].deconstruction,document.sources.contains(where:{source in
+                source.role == .instrument && ImportedSoundNames.roleLabel(source.name) && !(source.components?.contains{$0.parameters["displayNameIsSourceSound"]=="true"} ?? false)
+            }) else{continue}
+            let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+            guard let bytes=try? encoder.encode(document.sourceFiles) else{continue}
+            let key=document.sourceArchiveID+"/"+document.format+"/"+AssetDigest.sha256(bytes)
+            let names:[String:String]
+            if let saved=cache[key] {names=saved}
+            else {
+                if let restored=try? ImportedSoundNames.archived(document,base:base,remaining:&budget) {names=restored}
+                else if document.format.hasPrefix("MainStage") {
+                    names=Dictionary(uniqueKeysWithValues:document.sources.compactMap{source in
+                        guard source.role == .instrument,URL(fileURLWithPath:source.file).pathExtension.lowercased()=="cst",!source.file.hasPrefix("scope-"),let name=ImportedSoundNames.file(source.file) else{return nil}
+                        return (source.id,name)
+                    })
+                } else {names=[:]}
+                cache[key]=names
+            }
+            ImportedSoundNames.refresh(&setlist.patches[index],knownNames:names)
+        }
+    }
+    private func refreshImportedLibraryNames() {
+        guard !sessionRecoveryRequired,!libraryRecoveryRequired else{return}
+        var candidates:[String:Set<String>]=[:]
+        for patch in setlist.patches {
+            for source in patch.deconstruction?.sources ?? [] where source.role == .instrument {
+                guard let id=source.destinationLayerID,let layer=patch.layers.first(where:{$0.id==id}),layer.name==source.name,
+                      !ImportedSoundNames.roleLabel(source.name),let file=layer.external?.fileName else{continue}
+                candidates[file,default:[]].insert(source.name)
+            }
+        }
+        let original=librarySounds
+        var updated=original,budget=128_000_000,cache:[String:String]=[:]
+        for index in updated.indices where ImportedSoundNames.roleLabel(updated[index].name) {
+            let entry=updated[index]
+            guard ["ableton-source-","mainstage-channel-","nord-"].contains(where:{entry.id.hasPrefix($0)}),entry.layer==nil || entry.layer?.name==entry.name else{continue}
+            let matched=entry.sound?.fileName.flatMap{candidates[$0]}.flatMap{$0.count==1 ? $0.first:nil}
+            var name=matched ?? ImportedSoundNames.authored([entry.sound?.name])
+            if name==nil,(entry.id.hasPrefix("ableton-source-") || entry.id.hasPrefix("mainstage-channel-")) {
+                let key=(entry.sourceArchiveID ?? "")+"/"+entry.id+"/"+entry.name
+                if let saved=cache[key] {name=saved.isEmpty ? nil:saved}
+                else {
+                    if entry.id.hasPrefix("ableton-source-") {name=(try? ImportedSoundNames.unusedAbleton(entry,base:saveURL.deletingLastPathComponent(),remaining:&budget)) ?? nil}
+                    else {name=(try? ImportedSoundNames.unusedMainStage(entry,base:saveURL.deletingLastPathComponent(),remaining:&budget)) ?? nil}
+                    cache[key]=name ?? ""
+                }
+            }
+            guard let name,name != entry.name else{continue}
+            updated[index].name=name
+            if updated[index].layer?.name==entry.name {updated[index].layer!.name=name}
+        }
+        guard updated != original else{return}
+        do {try SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json")).commitImport(updated,replacing:original);librarySounds=updated}
+        catch {message="Imported sound names could not be updated; existing library retained. "+error.localizedDescription}
+    }
     func inspectAbletonPack(_ source:URL) {
         guard !libraryImportBusy else{return}
         if let old=abletonPackPreview {try? FileManager.default.removeItem(at:old.root)}
@@ -2299,7 +2371,13 @@ final class PerformanceStore: ObservableObject {
                 for source in candidate.plan.document.sources where source.role == .instrument {
                     guard let layer=candidate.plan.preparedLayers[source.id],let sound=layer.external else{continue}
                     let id="ableton-source-"+source.id
-                    if let index=entries.firstIndex(where:{$0.id==id}) {entries[index].sourceArchiveID=archiveID}
+                    if let index=entries.firstIndex(where:{$0.id==id}) {
+                        entries[index].sourceArchiveID=archiveID
+                        if ImportedSoundNames.roleLabel(entries[index].name) {
+                            let old=entries[index].name;entries[index].name=layer.name
+                            if entries[index].layer?.name==old {entries[index].layer!.name=layer.name}
+                        }
+                    }
                     else {entries.append(LibrarySound(id:id,name:source.name,collection:"Ableton Instruments",sound:sound,layer:layer,sourceArchiveID:archiveID,conversionNotes:source.findings))}
                 }
                 try checkLibraryImportCancellation()
@@ -2926,6 +3004,10 @@ final class PerformanceStore: ObservableObject {
                         let id=try MainStagePatch.conversionID(report,channel:channel,variant:identity)
                         if let existing=entries.firstIndex(where:{$0.id==id}) {
                             entries[existing].sourceArchiveID=report.sourceArchiveID
+                            if ImportedSoundNames.roleLabel(entries[existing].name) {
+                                let old=entries[existing].name;entries[existing].name=ImportedSoundNames.authored([entries[existing].sound?.name]) ?? channel.soundName
+                                if entries[existing].layer?.name==old {entries[existing].layer!.name=entries[existing].name}
+                            }
                             outcome(channelIndex,committedIDs.contains(id) ? .duplicate:.prepared,committedIDs.contains(id) ? "Already installed; personal edits retained.":"Shares a conversion with an earlier channel in this import.",id)
                             skipped+=1;continue
                         }
@@ -2951,7 +3033,7 @@ final class PerformanceStore: ObservableObject {
                         }
                         createdSound=sound
                         var layer=template ?? Layer(name:channel.name,instrument:-1,gain:1)
-                        layer.name=channel.name;layer.external=sound
+                        layer.name=ImportedSoundNames.text(sound.name) ?? channel.soundName;layer.external=sound
                         let applied=try processing.applying(to:layer,selection:mainStageSelection(channelIndex))
                         layer=applied.layer
                         let original=try StageKeysSampler.retainOriginal(importedCandidate.file,library:saveURL.deletingLastPathComponent())
@@ -2959,7 +3041,7 @@ final class PerformanceStore: ObservableObject {
                         // One layer hosts one instrument: a channel that also saved an Audio
                         // Unit keeps that state in the archive instead of losing it silently.
                         let audioUnitNotes=channel.thirdPartyAudioUnits.first.map{["the channel also saved \($0.name); this layer hosts the converted sampler only, so its plug-in state stays in the archive."]} ?? []
-                        let entry=LibrarySound(id:id,name:channel.name,collection:"MainStage Patches",sound:sound,layer:layer,sourceArchiveID:report.sourceArchiveID,conversionNotes:MainStageProcessing.conversionNotes((notes ?? [])+processing.issues+applied.notes+applied.omitted+audioUnitNotes),originalInstrument:original)
+                        let entry=LibrarySound(id:id,name:layer.name,collection:"MainStage Patches",sound:sound,layer:layer,sourceArchiveID:report.sourceArchiveID,conversionNotes:MainStageProcessing.conversionNotes((notes ?? [])+processing.issues+applied.notes+applied.omitted+audioUnitNotes),originalInstrument:original)
                         entries.append(entry)
                         outcome(channelIndex,.prepared,"Converted with source settings; review compatibility notes.",id)
                         preparedAssets.formUnion(assetsForImportedSound(createdSound,original:createdOriginal).subtracting(assetsBefore))
@@ -2977,18 +3059,22 @@ final class PerformanceStore: ObservableObject {
                             let root=saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources/"+archiveID+"/Source.patch",isDirectory:true)
                             let data=try MainStagePatch.verifiedRead(root.appendingPathComponent(channel.file),in:root,sha256:channel.sha256)
                             guard let state=MainStageAudioUnit.state(for:unit,in:data) else{throw MainStagePatch.Failure.invalid("its saved Audio Unit state could not be read; retain the source or re-save the strip.")}
-                            let hosted=try MainStageAudioUnit.hostedLayer(name:channel.name,device:unit,state:state,installed:installed)
+                            let hosted=try MainStageAudioUnit.hostedLayer(name:channel.soundName,device:unit,state:state,installed:installed)
                             let processing=try mainStageProcessing(channelIndex)
                             // Use original strip/metadata bytes, not reserialized plug-in
                             // state, while including separately saved channel settings.
                             let id=try MainStagePatch.conversionID(report,channel:channel,variant:"audio-unit")
                             if let existing=entries.firstIndex(where:{$0.id==id}) {
                                 entries[existing].sourceArchiveID=archiveID
+                                if ImportedSoundNames.roleLabel(entries[existing].name) {
+                                    let old=entries[existing].name;entries[existing].name=channel.soundName
+                                    if entries[existing].layer?.name==old {entries[existing].layer!.name=channel.soundName}
+                                }
                                 outcome(channelIndex,committedIDs.contains(id) ? .duplicate:.prepared,committedIDs.contains(id) ? "Already installed; personal edits retained.":"Shares a conversion with an earlier channel in this import.",id)
                                 skipped+=1;continue
                             }
                             let applied=try processing.applying(to:hosted.layer,selection:mainStageSelection(channelIndex))
-                            entries.append(LibrarySound(id:id,name:channel.name,collection:"MainStage Patches",sound:applied.layer.external,layer:applied.layer,sourceArchiveID:archiveID,conversionNotes:MainStageProcessing.conversionNotes(hosted.notes+processing.issues+applied.notes+applied.omitted)))
+                            entries.append(LibrarySound(id:id,name:applied.layer.name,collection:"MainStage Patches",sound:applied.layer.external,layer:applied.layer,sourceArchiveID:archiveID,conversionNotes:MainStageProcessing.conversionNotes(hosted.notes+processing.issues+applied.notes+applied.omitted)))
                             outcome(channelIndex,.prepared,"Hosted instrument requires its installed Audio Unit.",id)
                             imported+=1
                         }catch{outcome(channelIndex,.failed,error.localizedDescription);failures.append(channel.name+": "+error.localizedDescription)}
@@ -3290,6 +3376,7 @@ final class PerformanceStore: ObservableObject {
                 setlist = recovered; selected = 0; activeSnapshot = nil; snapshotUndo = nil; currentSetlistID = nil
                 sessionRecoveryRequired = false
                 sessionSavedByNewerVersion = false
+                refreshArchivedImportNames();refreshImportedLibraryNames()
                 if started { applyPatch(); recallTonicPatch(); audio.clock(performedTempo, metronome) }
             }
             if settingsRecoveryRequired {
@@ -3375,6 +3462,7 @@ final class PerformanceStore: ObservableObject {
             try prepareSetlistActivation(loaded)
             try preserveCurrentSetlist()
             panic(); cancelTransition(); setlist = loaded; currentSetlistID = id; selected = 0; activeSnapshot = nil; snapshotUndo = nil
+            refreshArchivedImportNames();refreshImportedLibraryNames()
             applyPatch(); recallTonicPatch(); audio.clock(performedTempo,metronome); save()
             recordRecentSetlist(id)
         } catch { message = error.localizedDescription }
@@ -3500,6 +3588,7 @@ final class PerformanceStore: ObservableObject {
                 try preserveCurrentSetlist()
                 let id = try SetlistShare.saveToLibrary(plan, library: library)
                 panic(); cancelTransition(); setlist = plan.setlist; currentSetlistID = id; selected = 0; activeSnapshot = nil; snapshotUndo = nil
+                refreshArchivedImportNames();refreshImportedLibraryNames()
                 applyPatch(); recallTonicPatch(); audio.clock(performedTempo, metronome); save(); refreshSetlists()
                 recordRecentSetlist(id)
             }
@@ -3567,6 +3656,7 @@ final class PerformanceStore: ObservableObject {
             // over the recovered plug-in state.
             cancelAudition()
             setlist = candidate; selected = 0; activeSnapshot = nil; snapshotUndo = nil
+            refreshArchivedImportNames();refreshImportedLibraryNames()
             if started || audio.running {
                 // Even a matching cached state must replace editor-mutated live
                 // state. A nil source state gets a fresh default AU instance.
@@ -3588,6 +3678,7 @@ final class PerformanceStore: ObservableObject {
             try prepareSetlistActivation(upgraded)
             try preserveCurrentSetlist()
             panic(); cancelTransition(); setlist = upgraded; currentSetlistID = nil; selected = 0; activeSnapshot = nil; snapshotUndo = nil
+            refreshArchivedImportNames();refreshImportedLibraryNames()
             applyPatch(); recallTonicPatch(); audio.clock(performedTempo,metronome); save()
         } catch { message = "Could not import: \(error.localizedDescription)" }
     }

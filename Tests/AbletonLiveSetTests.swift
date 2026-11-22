@@ -17,7 +17,7 @@ import zlib
         let xml="<Ableton><LiveSet><Tracks>"+group+track(1,"Keys",100,0.8,rack)+track(2,"Missing",-1,1,sampler(part("Missing.wav")))+track(3,"Unknown synth",-1,1,"<Operator/>")+returned+"</Tracks><MasterTrack/></LiveSet></Ableton>"
         let bytes=Data(xml.utf8),report=try AbletonImport.inspect(bytes,name:"Generated set")
         assert(report.isLiveSet && report.archiveFile=="source.als" && report.sources.count==4)
-        assert(report.sources.map(\.name)==["Lower","Upper","Missing","Unknown synth"])
+        assert(report.sources.map(\.name)==["Generated Fixture 0","Generated Fixture 0","Missing","Unknown synth"])
         assert(report.sources[0].low==0 && report.sources[0].high==59 && abs(report.sources[0].gain-0.2)<0.00001 && report.sources[0].pan == -1)
         assert(report.sources[1].low==60 && report.sources[1].pan==1)
         assert(!report.sources[3].supported,"A whole opaque track chain stays unresolved; effect nodes are not instruments")

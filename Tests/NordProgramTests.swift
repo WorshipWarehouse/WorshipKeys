@@ -22,7 +22,7 @@ import Foundation
         let preview=try NordProgram.preview(bytes,archiveID:archive),plan=preview.plan
         assert(plan.document.valid && plan.document.sources.count==4 && plan.document.definitions.isEmpty)
         let sources=plan.document.sources.filter{$0.role == .instrument}
-        assert(sources.map(\.name)==["Piano A","Synth A","Organ A"])
+        assert(sources.map(\.name)==["Synthetic dependency","Generated sample dependency","Synthetic"])
         assert(Set(sources.map(\.id)).count==3,"Section IDs include engine, not just A/B/C letter")
         assert(sources[0].stripState!.low==0 && sources[0].stripState!.high==59)
         assert(sources[1].stripState!.low==60 && sources[1].stripState!.high==127)

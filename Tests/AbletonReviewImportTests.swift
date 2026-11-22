@@ -59,7 +59,7 @@ import Darwin
         store.assembleAbletonStrips();assert(store.setlist.patches.count==beforePatches)
         try bytes.write(to:archive)
         store.assembleAbletonStrips();assert(store.setlist.patches.count==beforePatches+1)
-        assert(store.patch.layers.prefix(3).map(\.name)==["Lower","Upper","Missing"])
+        assert(store.patch.layers.prefix(3).map(\.name)==["Generated Fixture 0","Generated Fixture 0","Missing"])
         let saved=try JSONDecoder().decode(Setlist.self,from:Data(contentsOf:root.appendingPathComponent("setlist.json")))
         assert(saved.patches.last!.deconstruction==store.patch.deconstruction)
         store.prepareAbletonSources(source,samples:samples);try await wait()

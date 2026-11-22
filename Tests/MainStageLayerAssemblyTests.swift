@@ -20,7 +20,7 @@ import Foundation
             return LibrarySound(id:"mainstage-channel-"+channel.sha256+"-fixture",name:channel.name,collection:"My Sounds",sound:layer.external,layer:layer,sourceArchiveID:archive,conversionNotes:["Approximate source processor"])
         }
         let patch=try MainStagePatch.assembledChannels(report,entries:Array(entries.reversed()))
-        assert(patch.layers.count==15 && patch.layers.prefix(2).map(\.name)==channels.map(\.name))
+        assert(patch.layers.count==15 && patch.layers.prefix(2).map(\.name)==["Fixture","Fixture"])
         for i in 0..<2 {
             let a=patch.layers[i],b=entries[i].layer!
             assert(a.id != b.id && a.gain==b.gain && a.pan==b.pan && a.effects==b.effects)
@@ -53,7 +53,7 @@ import Foundation
         assert(plan.document.definitions.count==1,"Shared reusable instrument definitions must not duplicate by channel or sample zone")
         assert(plan.document.sources.last?.role == .sharedBus && !bus.isConvertible)
         let imported=try plan.assemble()
-        assert(imported.layers.prefix(3).map(\.name)==["Channel 0","Channel 1","Missing"])
+        assert(imported.layers.prefix(3).map(\.name)==["Fixture","Fixture","0"])
         assert(imported.layers.prefix(2).allSatisfy(\.loaded) && !imported.layers[2].loaded)
         assert(imported.deconstruction!.sources.last!.destinationLayerID==nil,"A shared effect bus is not a playable strip")
         let secondImport=try plan.assemble()

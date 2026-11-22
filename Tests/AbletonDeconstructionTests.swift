@@ -15,7 +15,7 @@ import zlib
         let xml="<Ableton><GroupDevicePreset><Name Value=\"Generated rack\"/><Device><InstrumentGroupDevice/></Device><BranchPresets>"+branch("Lower",0,59,0.6,part(audio.lastPathComponent,1,63)+part(audio.lastPathComponent,64,127))+branch("Upper",60,127,0.3,part(audio.lastPathComponent,1,127))+branch("Missing",0,127,1,part("Missing.wav",1,127))+"</BranchPresets></GroupDevicePreset></Ableton>"
         let bytes=Data(xml.utf8),report=try AbletonImport.inspect(bytes,name:"Generated ADG")
         assert(report.sources.count==3 && report.sources[0].node.all("MultiSamplePart").count==2)
-        assert(report.sources.map(\.name)==["Lower","Upper","Missing"])
+        assert(report.sources.map(\.name)==["Generated Fixture 0","Generated Fixture 0","Missing"])
         let again=try AbletonImport.inspect(bytes,name:"Generated ADG");assert(again.sources.map(\.id)==report.sources.map(\.id))
         for invalid in ["<!DOCTYPE Ableton [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><Ableton>&x;</Ableton>","<Ableton><LiveSet/></Ableton>","<Ableton>"] {
             do {_ = try AbletonImport.inspect(Data(invalid.utf8),name:"Bad");fatalError("Unsafe/malformed XML accepted")}catch{}
@@ -45,7 +45,7 @@ import zlib
         assert((try! Data(contentsOf:archiveURL.appendingPathComponent("source.adg")))==bytes)
         let patch=try prepared.plan.assemble()
         store.setlist.patches.append(patch);store.choose(store.setlist.patches.count-1)
-        assert(store.patch.layers.prefix(3).map(\.name)==["Lower","Upper","Missing"])
+        assert(store.patch.layers.prefix(3).map(\.name)==["Generated Fixture 0","Generated Fixture 0","Missing"])
         assert(store.patch.layers[0].high==59 && store.patch.layers[1].low==60 && store.patch.layers[0].gain==0.6 && store.patch.layers[1].gain==0.3)
         let untouched=store.patch.layers[1];store.setGain(0,0.4);assert(store.patch.layers[1]==untouched)
         store.save()

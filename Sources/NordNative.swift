@@ -148,7 +148,9 @@ enum NordProgram {
                   identities.insert(kind+letter).inserted else{try fail("Invalid or duplicate Nord section identity.")}
             let id=MainStagePatch.digest(Data((hash+"/"+kind+"/"+letter).utf8))
             let title=kind.capitalized+" "+letter
-            var state=Layer(name:title,instrument:-1,gain:1)
+            let dependency=kind=="piano" ? section["pianoModelName"] as? String:(section["sample"] as? [String:Any])?["name"] as? String
+            let soundName=ImportedSoundNames.text(dependency).flatMap{$0.lowercased()=="unknown" ? nil:$0} ?? ImportedSoundNames.file(originalRecord["fileName"] as? String) ?? name
+            var state=Layer(name:soundName,instrument:-1,gain:1)
             let token=String(id.prefix(32))
             let uuid=String(token.prefix(8))+"-"+String(token.dropFirst(8).prefix(4))+"-"+String(token.dropFirst(12).prefix(4))+"-"+String(token.dropFirst(16).prefix(4))+"-"+String(token.dropFirst(20))
             state.id=UUID(uuidString:uuid)!
@@ -180,7 +182,7 @@ enum NordProgram {
             if kind=="piano",let model=section["pianoModelId"] as? NSNumber {refs=["Nord piano model "+model.stringValue+" · "+(section["pianoModelName"] as? String ?? "Unknown") ]}
             else if section["source"] as? String=="samples",let sample=section["sample"] as? [String:Any],let model=sample["id"] as? NSNumber {refs=["Nord sample "+model.stringValue+" · "+(sample["name"] as? String ?? "Unknown")]}
             else {refs=[]}
-            var source=PerformanceDeconstruction.Source(id:id,name:title,role:.instrument,file:"program.ns4p",sha256:hash,sampleReferences:refs,status:refs.isEmpty ? .unsupported:.missingAssets,findings:notes)
+            var source=PerformanceDeconstruction.Source(id:id,name:soundName,role:.instrument,file:"program.ns4p",sha256:hash,sampleReferences:refs,status:refs.isEmpty ? .unsupported:.missingAssets,findings:notes)
             var prepared=state
             if let entryID=replacements[id] {
                 guard let entry=entries.first(where:{$0.id==entryID}),let sound=entry.sound,
@@ -188,6 +190,7 @@ enum NordProgram {
                       (pan==nil || pan=="0.0"),section["octaveShift"]==nil || (-2...2).contains(section["octaveShift"] as? Int ?? 999) else {
                     try fail("\(title): replacement requires a valid library sound and supported split/level/pan/transpose settings. No source sound was invented.")
                 }
+                prepared.name=ImportedSoundNames.text(sound.name) ?? soundName;source.name=prepared.name
                 prepared.external=sound;prepared.pluginState=entry.layer?.pluginState
                 prepared.channelSettings=entry.layer?.channelSettings ?? ChannelSettings()
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
@@ -198,7 +201,7 @@ enum NordProgram {
             }
             try add("instrument",title+" instrument",.instrument,prepared.external == nil ? (refs.isEmpty ? .unsupported:.missingAssets):.approximated,
                     prepared.external == nil ? "Original Nord engine/assets are unresolved; no fallback synthesizer or sample was generated.":"Explicit authorized library replacement. Nord timbre and synthesis behavior are not reproduced.",
-                    ["engine":kind,"source":section["source"] as? String ?? kind,"dependencies":refs.joined(separator:", ")],prepared.external == nil ? .sourceArchive:.instrumentDefinition)
+                    ["section":title,"displayNameIsSourceSound":"true","engine":kind,"source":section["source"] as? String ?? kind,"dependencies":refs.joined(separator:", ")],prepared.external == nil ? .sourceArchive:.instrumentDefinition)
             try add("settings","Section performance settings",.stripSettings,.approximated,
                     "Decoded base level, active-scene activation, octave and sustain policy are recorded. Split translation: "+geometry.note+" Morph assignments remain archive-only.",
                     ["scene":scene,"enabled":enabled.map(String.init) ?? "unknown","volume":volume ?? "unknown","pan":pan ?? "not decoded","kbZones":section["kbZones"] as? String ?? "unknown"],.strip)

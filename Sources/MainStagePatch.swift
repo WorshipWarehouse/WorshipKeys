@@ -1,6 +1,172 @@
 import Foundation
 import CryptoKit
 
+/// Names come from instrument/preset files and authored sound metadata. Split,
+/// track and section labels remain provenance, never a substitute for a known sound.
+enum ImportedSoundNames {
+    static func text(_ value:String?)->String? {
+        guard let value else{return nil};let name=value.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty,name.count<=200,!name.contains("\0"),!name.contains("\n"),!name.contains("\r") else{return nil};return name
+    }
+    static func file(_ value:String?)->String? {
+        guard let value else{return nil}
+        let last=String(value.replacingOccurrences(of:"\\",with:"/").split(separator:"/").last ?? "")
+        let extensions:Set<String>=["exs","cst","adg","adv","als","npno","nsmp","nsmp3","ns4p","uwknord","aupreset","sf2","sfz","wav","aif","aiff","caf","flac"]
+        var name=last
+        for _ in 0..<2 {let url=URL(fileURLWithPath:name);if extensions.contains(url.pathExtension.lowercased()){name=url.deletingPathExtension().lastPathComponent}}
+        return text(name)
+    }
+    static func roleLabel(_ value:String)->Bool {
+        let name=value.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        return name.range(of:"^(lower|upper|higher)( (layer|keys|keyboard|sound|split))?$",options:.regularExpression) != nil ||
+            name.range(of:"^(piano|synth|organ) [abc12]$",options:.regularExpression) != nil ||
+            ["originalsimpler","multisampler","sampler","instrumentbranchpreset","miditrack","unknown","missing","unresolved","empty","default","chain","rack","instrument","instrumentrack","instrumentgroupdevice"].contains(name)
+    }
+    static func uniqueFile(_ values:[String])->String? {
+        let names=Set(values.compactMap{file($0)});return names.count==1 ? names.first:nil
+    }
+    static func authored(_ values:[String?])->String? {values.compactMap{text($0)}.first{!roleLabel($0)}}
+    /// Refresh only unchanged automatic role labels. Explicit user names, IDs,
+    /// definitions, sample bytes, playback parameters and snapshots stay intact.
+    static func refresh(_ patch:inout Patch,knownNames:[String:String]=[:]) {
+        guard var document=patch.deconstruction else{return}
+        for index in document.sources.indices where document.sources[index].role == .instrument {
+            let source=document.sources[index]
+            guard let id=source.destinationLayerID,let layer=patch.layers.firstIndex(where:{$0.id==id}),
+                  patch.layers[layer].name==source.name,roleLabel(source.name),
+                  !(source.components?.contains{$0.parameters["displayNameIsSourceSound"]=="true"} ?? false) else{continue}
+            let references=source.sampleReferences.compactMap {reference->String? in
+                if reference.hasPrefix("Nord "),let separator=reference.range(of:" · ") {return authored([String(reference[separator.upperBound...])])}
+                return file(reference)
+            }
+            let referenceNames=Set(references)
+            let instrument=text(patch.layers[layer].external?.name).flatMap{$0 != source.name || !roleLabel($0) ? $0:nil}
+            guard let name=text(knownNames[source.id]) ?? instrument ?? (referenceNames.count==1 ? referenceNames.first:nil),name != source.name else{continue}
+            patch.layers[layer].name=name;document.sources[index].name=name
+            if let component=document.sources[index].components?.firstIndex(where:{$0.kind == .instrument}),document.sources[index].components![component].parameters.count<128 {
+                document.sources[index].components![component].parameters["displayNameIsSourceSound"]="true"
+            }
+            if document.sources[index].stripState != nil {document.sources[index].stripState!.name=name}
+            let note="Original source label: "+source.name
+            if document.sources[index].findings.count<1024 && !document.sources[index].findings.contains(note){document.sources[index].findings.append(note)}
+        }
+        patch.deconstruction=document
+    }
+}
+
+extension ImportedSoundNames {
+    static func unusedMainStage(_ entry:LibrarySound,base:URL,remaining:inout Int)throws->String? {
+        let prefix="mainstage-channel-"
+        guard entry.id.hasPrefix(prefix),let archive=entry.sourceArchiveID,UUID(uuidString:archive) != nil else{return nil}
+        let expected=String(entry.id.dropFirst(prefix.count).prefix(64))
+        guard expected.count==64,expected.utf8.allSatisfy({(48...57).contains($0)||(97...102).contains($0)}) else{return nil}
+        let root=base.appendingPathComponent("MainStage Sources/"+archive+"/Source.patch")
+        let info=try root.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        guard info.isDirectory==true,info.isSymbolicLink != true,root.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(base.resolvingSymlinksInPath().standardizedFileURL.path+"/") else{return nil}
+        func read(_ name:String)throws->Data {
+            let url=root.appendingPathComponent(name),size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max
+            guard size>=0,size<=remaining,size<=16_000_000 else{throw MainStagePatch.Failure.invalid("Source-name metadata exceeds its lookup budget.")}
+            let bytes=try MainStagePatch.read(url,in:root)
+            guard bytes.count<=remaining else{throw MainStagePatch.Failure.invalid("Source-name metadata changed during lookup.")};remaining-=bytes.count;return bytes
+        }
+        let bytes=try read("data.plist"),metadataHash=AssetDigest.sha256(bytes)
+        guard let metadata=try PropertyListSerialization.propertyList(from:bytes,options:[],format:nil) as? [String:Any],let channels=metadata["channels"] as? [[String:Any]],channels.count<=128 else{return nil}
+        var origins:[String:String]=[:]
+        if let hash=metadata["StageKeys.concertManifestSHA256"] as? String {
+            let bytes=try read("concert-manifest.json");guard AssetDigest.sha256(bytes)==hash else{return nil}
+            let manifest=try JSONDecoder().decode(MainStageConcert.Manifest.self,from:bytes)
+            guard manifest.version==1,manifest.channelOrigins.count<=128 else{return nil};origins=manifest.channelOrigins
+        }
+        var names=Set<String>()
+        for row in channels where row["Channel_inputIsBus"] as? Bool != true {
+            guard let file=row["Filename"] as? String,file==URL(fileURLWithPath:file).lastPathComponent,file.lowercased().hasSuffix(".cst") else{continue}
+            let context=AssetDigest.sha256(Data((metadataHash+"/"+file).utf8))
+            if entry.id.contains("-v2-") && !entry.id.hasPrefix(prefix+expected+"-v2-"+context+"-"){continue}
+            let bytes=try read(file);guard AssetDigest.sha256(bytes)==expected else{continue}
+            let channel=MainStagePatch.Channel(name:row["Channel_name"] as? String ?? file,file:file,sha256:expected,instruments:MainStagePatch.instrumentReferences(bytes),devices:try MainStagePatch.devices(bytes),hasMappings:false,hasMIDIState:false,originalFileName:origins[file])
+            if let name=text(channel.soundName){names.insert(name)}
+        }
+        return names.count==1 ? names.first:nil
+    }
+    static func unusedAbleton(_ entry:LibrarySound,base:URL,remaining:inout Int)throws->String? {
+        guard entry.id.hasPrefix("ableton-source-"),let archive=entry.sourceArchiveID,UUID(uuidString:archive) != nil else{return nil}
+        let root=base.appendingPathComponent("Ableton Sources").appendingPathComponent(archive)
+        let info=try root.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        guard info.isDirectory==true,info.isSymbolicLink != true,root.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(base.resolvingSymlinksInPath().standardizedFileURL.path+"/") else{return nil}
+        func read(_ name:String)throws->Data {
+            let url=root.appendingPathComponent(name),size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max
+            guard size>=0,size<=remaining,size<=16_000_000 else{throw MainStagePatch.Failure.invalid("Source-name metadata exceeds its lookup budget.")}
+            let bytes=try MainStagePatch.read(url,in:root)
+            guard bytes.count<=remaining else{throw MainStagePatch.Failure.invalid("Source-name metadata changed during lookup.")};remaining-=bytes.count;return bytes
+        }
+        for name in ["source.adg","source.als"] {
+            guard FileManager.default.fileExists(atPath:root.appendingPathComponent(name).path) else{continue}
+            let bytes=try read(name)
+            if let report=try? AbletonImport.inspect(bytes,name:entry.name),let source=report.sources.first(where:{"ableton-source-"+$0.id==entry.id}) {return source.name}
+            if FileManager.default.fileExists(atPath:root.appendingPathComponent("pack-manifest.json").path) {
+                let manifest=try JSONDecoder().decode(AbletonPack.SelectionManifest.self,from:read("pack-manifest.json"))
+                guard manifest.version==1,manifest.memberSHA256==AssetDigest.sha256(bytes),manifest.packSHA256.count==64,manifest.memberID.count==64 else{return nil}
+                let title=String((file(manifest.memberName) ?? entry.name).prefix(180))
+                let report=try AbletonImport.inspect(bytes,name:title,context:manifest.packSHA256+"/"+manifest.memberID)
+                if let source=report.sources.first(where:{"ableton-source-"+$0.id==entry.id}) {return source.name}
+            }
+        }
+        return nil
+    }
+    /// Bounded, hash-checked metadata lookup for older imports whose saved labels
+    /// predate sound naming. It never loads a plug-in or modifies source bytes.
+    static func archived(_ document:PerformanceDeconstruction,base:URL,remaining:inout Int)throws->[String:String] {
+        guard UUID(uuidString:document.sourceArchiveID) != nil else{return [:]}
+        let folder:String
+        if document.format.hasPrefix("Ableton") {folder="Ableton Sources"}
+        else if document.format.hasPrefix("Nord") {folder="Nord Program Sources"}
+        else if document.format.hasPrefix("MainStage") {folder="MainStage Sources"}
+        else {return [:]}
+        var root=base.appendingPathComponent(folder).appendingPathComponent(document.sourceArchiveID)
+        if folder=="MainStage Sources" {root.appendPathComponent("Source.patch")}
+        let values=try root.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        guard values.isDirectory==true,values.isSymbolicLink != true,root.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(base.resolvingSymlinksInPath().standardizedFileURL.path+"/") else{return [:]}
+        func read(_ name:String)throws->Data {
+            guard let hash=document.sourceFiles[name],remaining>0 else{throw MainStagePatch.Failure.invalid("Source-name metadata is unavailable.")}
+            let file=root.appendingPathComponent(name),size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max
+            guard size>=0,size<=remaining,size<=16_000_000 else{throw MainStagePatch.Failure.invalid("Source-name metadata exceeds its lookup budget.")}
+            let bytes=try MainStagePatch.verifiedRead(file,in:root,sha256:hash)
+            guard bytes.count<=remaining else{throw MainStagePatch.Failure.invalid("Source-name metadata changed during lookup.")}
+            remaining-=bytes.count;return bytes
+        }
+        if folder=="Ableton Sources" {
+            let filename=document.sourceFiles["source.als"]==nil ? "source.adg":"source.als"
+            let bytes=try read(filename)
+            var context:String?
+            if document.sourceFiles["source.alp"] != nil {
+                let manifest=try JSONDecoder().decode(AbletonPack.SelectionManifest.self,from:read("pack-manifest.json"))
+                guard manifest.packSHA256==document.sourceFiles["source.alp"],manifest.memberSHA256==document.sourceFiles[filename],manifest.memberID.count==64 else{return [:]}
+                context=manifest.packSHA256+"/"+manifest.memberID
+            }
+            let report=try AbletonImport.inspect(bytes,name:document.name,context:context)
+            return Dictionary(uniqueKeysWithValues:report.sources.map{($0.id,$0.name)})
+        }
+        if folder=="Nord Program Sources" {
+            let preview=try NordProgram.preview(read("program.uwknord"),archiveID:document.sourceArchiveID)
+            return Dictionary(uniqueKeysWithValues:preview.plan.document.sources.filter{$0.role == .instrument}.map{($0.id,$0.name)})
+        }
+        var origins:[String:String]=[:]
+        if document.sourceFiles["concert-manifest.json"] != nil {
+            let manifest=try JSONDecoder().decode(MainStageConcert.Manifest.self,from:read("concert-manifest.json"))
+            guard manifest.version==1,manifest.channelOrigins.count<=128 else{return [:]};origins=manifest.channelOrigins
+        }
+        var result:[String:String]=[:]
+        for source in document.sources where source.role == .instrument && URL(fileURLWithPath:source.file).pathExtension.lowercased()=="cst" {
+            let devices=try MainStagePatch.devices(read(source.file))
+            let names=Set(devices.filter(\.isInstrument).compactMap{text($0.pluginState?.presetName)})
+            if names.count==1 {result[source.id]=names.first}
+            else if let original=origins[source.file] {result[source.id]=file(original)}
+            else if !source.file.hasPrefix("scope-") {result[source.id]=file(source.file)}
+        }
+        return result
+    }
+}
+
 /// Reads documents as data. Never instantiates archived Objective-C classes,
 /// executes MIDI scripts, launches MainStage, or substitutes a synth sound.
 enum MainStagePatch {
@@ -66,6 +232,12 @@ enum MainStagePatch {
         var unresolvedReason:String? = nil
         var sourceScope:String? = nil
         var sourceMetadataFile:String? = nil
+        var originalFileName:String? = nil
+        var soundName:String {
+            if isBus==true || isMaster==true {return name}
+            return ImportedSoundNames.uniqueFile(instruments) ?? ImportedSoundNames.authored(thirdPartyAudioUnits.map{$0.pluginState?.presetName}) ?? ImportedSoundNames.file(originalFileName) ??
+                (file.hasPrefix("scope-") ? nil:ImportedSoundNames.file(file)) ?? name
+        }
         var nativeInstrumentStatus: String {
             if let unresolvedReason {return "Archive only: "+unresolvedReason}
             if isMaster==true {return "Master/output/metronome context retained; it is not a playable instrument strip."}
@@ -150,7 +322,7 @@ enum MainStagePatch {
                   let kind=layer.external?.kind,kind == .samplerPreset || kind == .audioUnit else {
                 throw Failure.invalid("\(channel.name): convert the channel first and resolve multiple converted versions before assembling this patch.")
             }
-            layer.id=UUID();layer.name=channel.name;layers.append(layer)
+            layer.id=UUID();layer.name=ImportedSoundNames.authored([layer.external?.name]) ?? channel.soundName;layers.append(layer)
             notes += (entry.conversionNotes ?? []).map{channel.name+": "+$0}
         }
         layers += (layers.count..<15).map{_ in Layer.empty()}
@@ -169,7 +341,7 @@ enum MainStagePatch {
         var sources:[PerformanceDeconstruction.Source]=[], definitions:[PerformanceDeconstruction.Definition]=[], layers:[String:Layer]=[:]
         for (index,channel) in report.channels.enumerated() {
             let id=digest(Data(((report.preservedFiles["data.plist"] ?? archive)+"/"+channel.file+"/"+String(index)).utf8))
-            var source=PerformanceDeconstruction.Source(id:id,name:channel.name,role:channel.isBus == true ? .sharedBus:channel.isMaster == true ? .master:.instrument,
+            var source=PerformanceDeconstruction.Source(id:id,name:channel.soundName,role:channel.isBus == true ? .sharedBus:channel.isMaster == true ? .master:.instrument,
                 file:channel.sourceMetadataFile ?? channel.file,sha256:channel.sha256,sampleReferences:channel.instruments,
                 status:channel.sourceMetadataFile != nil ? .missingAssets:channel.isConvertible && channel.unsupportedInstrumentFamily==nil ? .missingAssets:.unsupported,
                 findings:[channel.nativeInstrumentStatus])
@@ -183,6 +355,7 @@ enum MainStagePatch {
                 do {
                     let patch=try assembledChannels(report,entries:entries,selected:[index],confirmedEntries:confirmedEntries)
                     var layer=patch.layers[0]
+                    source.name=layer.name
                     // Stable source mapping during repeated previews. Live edits use
                     // the Layer identity, independently of reusable definitions.
                     let token=id.prefix(32)
@@ -244,7 +417,7 @@ enum MainStagePatch {
                 instrumentDetail="A native sampler translation is prepared. Source sound behavior remains unverified; original instrument/sample references are retained."
             } else {instrumentDetail=channel.nativeInstrumentStatus}
             add("instrument","Instrument source",.instrument,classification,instrumentDetail,
-                parameters:["references":channel.instruments.joined(separator:", ")],destination:layer == nil ? nil:.instrumentDefinition)
+                parameters:["references":channel.instruments.joined(separator:", "),"sourceChannelLabel":channel.name,"displayNameIsSourceSound":"true"],destination:layer == nil ? nil:.instrumentDefinition)
         }
         if let layer {
             add("strip","Translated strip settings",.stripSettings,.approximated,"These are the prepared destination settings. Source behavior is not independently verified.",parameters:[
@@ -529,7 +702,7 @@ enum MainStagePatch {
                 }
                 let reference=concertManifest?.channelOrigins[filename].map{String(URL(fileURLWithPath:$0).lastPathComponent.prefix(240))} ?? filename
                 let reason="Missing channel-strip source: "+reference+". Its original declaration is retained; instrument identity and output role cannot be inferred from a numeric channel ID alone."
-                result.channels.append(Channel(name:name,file:filename,sha256:metadataHash,instruments:[],devices:[],hasMappings:false,hasMIDIState:channel["MIDITransform"] != nil,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel),isMaster:false,unresolvedReason:reason,sourceScope:scope,sourceMetadataFile:metadataFile))
+                result.channels.append(Channel(name:name,file:filename,sha256:metadataHash,instruments:[],devices:[],hasMappings:false,hasMIDIState:channel["MIDITransform"] != nil,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel),isMaster:false,unresolvedReason:reason,sourceScope:scope,sourceMetadataFile:metadataFile,originalFileName:concertManifest?.channelOrigins[filename]))
                 result.blockers.append(name+": "+reason)
                 continue
             }
@@ -541,7 +714,7 @@ enum MainStagePatch {
             let master=[88,92,96].contains(channel["Channel_instID"] as? Int ?? -1) && channel["Channel_inputIsBus"] as? Bool != true && instruments.isEmpty && !deviceList.contains(where:{$0.isInstrument})
             let reason=channel["StageKeys.unresolvedReason"] as? String,scope=channel["StageKeys.sourceScope"] as? String
             guard (reason?.count ?? 0)<=2000,(scope?.count ?? 0)<=1000 else{throw Failure.invalid("Oversized source hierarchy metadata.")}
-            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel),isMaster:master,unresolvedReason:reason,sourceScope:scope))
+            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel),isMaster:master,unresolvedReason:reason,sourceScope:scope,originalFileName:concertManifest?.channelOrigins[filename]))
             if let family=result.channels.last?.unsupportedInstrumentFamily {
                 result.blockers.append("\(name): \(family) has no native StageKeys engine; no substitute instrument will be created.")
             }

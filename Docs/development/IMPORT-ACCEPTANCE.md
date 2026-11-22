@@ -6,6 +6,7 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 
 | Requirement | Current automated evidence | Remaining scope |
 | --- | --- | --- |
+| Actual source sound names | ImportedSoundNameTests and format regressions | Missing/unverified or never-recorded source names are not guessed; see IMPORTED-SOUND-NAMES.md |
 | Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | MainStageConcertTests covers bounded concert alternatives; AbletonLiveSetTests covers bounded set sources; AbletonPackWorkflowTests covers explicit ALP alternatives and retained-parent integrity |
 | Zones remain inside an instrument | MainStageLayerAssemblyTests, AbletonDeconstructionTests, AbletonSamplerControlTests | Unsupported source-specific mapping semantics remain explicit |
 | Splits/layer assignments and levels | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | Nord partial/disjoint/crossfade topology remains unresolved |
@@ -22,14 +23,15 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 | Per-strip shaping controls | SoundSettingsControls, Editors and generated strip/audio tests | Imported sampler ADSR is displayed read-only; editable per-strip envelope overrides remain required |
 | Runtime resource restoration | NativeBankRestorationTests, GraphCompletionFailureTests, SamplerBoundaryRegressionTests | No new bank-import UI or format expansion requested |
 
-The recovery validation JSON records fresh focused results and exact inputs.
-The fresh complete local suite on code commit0183c61 reports156 passed,12 private
-fixture skips and0 failures across158 Swift and10 C entries, including the ALP
-workflow. The unsigned universal Mac artifact passes for that same code.
-IMPORTERS-FULL-VALIDATION.json records individual outcomes and source/test hashes.
-The generated native Mac walkthrough in ABLETON-PACK-UI-VALIDATION.json confirms
-explicit alternatives, strip review and distinct performance strips. The subsequent missing-CST fix has separate focused evidence and a fresh full run
-in progress; this recorded checkpoint is not a claim to cover untested edits.
+The latest naming validation in IMPORTED-SOUND-NAMES-VALIDATION.json records157
+passed,12 private-fixture skips and0 failures across159 Swift and10 C entries,
+with exact input hashes. One Core MIDI client-creation failure passed an isolated
+same-executable retry; the remaining suite resumed against the unchanged core.
+The initial failure remains in the evidence. The universal Mac artifact passes.
+IMPORTED-SOUND-NAMES-UI-VALIDATION.json confirms Grand Piano 3d/Warm Pad in review,
+performance strips, keyboard-range accessibility labels and saved session data.
+The separate missing-CST record verifies partial selected/inherited concert imports.
+Historical full/recovery records describe their own earlier checkpoints.
 Imported sampler ADSR is still read-only in SoundSettingsControls/StageKeysSamplerControls,
 so the requested editable envelope surface remains incomplete. Console/file existence, historical validation, normalized control values
 or spectral tests alone do not establish complete compatibility or source DSP

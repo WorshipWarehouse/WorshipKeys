@@ -1,0 +1,22 @@
+{
+  "date": "2026-11-22",
+  "platform": "Native macOS27.2.1 build26B131",
+  "artifact": "/private/tmp/uwk-source-name-complete-mac-20261122/Build/Products/Release/StageKeysMac.app",
+  "data": "/private/tmp/uwk-source-name-ui-20261122",
+  "fixture": "Original generated ADG and WAVs; source chain labels Lower and Higher, original files Grand Piano 3d.wav and Warm Pad.wav",
+  "observed": [
+    "Review lists Grand Piano 3d and Warm Pad instead of Lower/Higher",
+    "Review retains distinct key ranges0...59 and60...127",
+    "Created performance shows Grand Piano 3d and Warm Pad as distinct strip titles",
+    "Keyboard range accessibility labels use the same sound names and ranges",
+    "Each strip retains independent volume, MIDI effect and three audio effect controls",
+    "Rendered native performance window1194x812 shows readable source names",
+    "Saved session contains the same source-based names and key ranges",
+    "Isolated test app stopped after verification"
+  ],
+  "savedSessionSHA256": "c54fb094baa3d532fcc8cd9a295a0382520d05f64a0ad5b26ec73390eead104d",
+  "limits": [
+    "Generated sounds verify naming/layout, not piano/pad source-app sound equivalence",
+    "No physical iPad or full VoiceOver qualification"
+  ]
+}

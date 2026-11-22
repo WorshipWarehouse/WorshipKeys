@@ -44,7 +44,7 @@ import zlib
         store.prepareAbletonPack(first.id);try await wait()
         guard let plan=store.abletonDeconstruction else{fatalError(store.libraryImportProgress ?? "No reviewed pack plan")}
         let sources=plan.document.sources.filter{$0.role == .instrument}
-        assert(sources.map(\.name)==["Lower","Upper","Missing"] && plan.document.definitions.count==2,"Only the chosen preset is deconstructed")
+        assert(sources.map(\.name)==["Wave","Wave","Absent"] && plan.document.definitions.count==2,"Only the chosen preset is deconstructed")
         assert(sources[2].components!.contains{$0.classification == .missingAssets})
         assert(store.setlist.patches.count==before && plan.document.sourceFiles.count==3)
         let archive=root.appendingPathComponent("Ableton Sources/"+plan.document.sourceArchiveID),parent=archive.appendingPathComponent("source.alp"),child=archive.appendingPathComponent("source.adg"),manifestURL=archive.appendingPathComponent("pack-manifest.json")
@@ -63,7 +63,7 @@ import zlib
             try bytes.write(to:url)
         }
         store.assembleAbletonStrips();try await wait()
-        assert(store.setlist.patches.count==before+1 && store.patch.layers.prefix(3).map(\.name)==["Lower","Upper","Missing"])
+        assert(store.setlist.patches.count==before+1 && store.patch.layers.prefix(3).map(\.name)==["Wave","Wave","Absent"])
         assert(store.patch.layers[0].low==0 && store.patch.layers[0].high==59 && store.patch.layers[1].low==60 && store.patch.layers[1].high==127)
         let otherGain=store.patch.layers[1].gain;store.setGain(0,0.2);assert(store.patch.layers[1].gain==otherGain)
         store.save()
