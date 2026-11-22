@@ -59,3 +59,10 @@ slot-limit rejection and rendered absolute-delay timing. The unsigned universal
 macOS Release artifact builds and passes content/document-type/architecture gates.
 This checks the recovered UI compilation as well as the runtime core; no listening
 or source-DSP equivalence is claimed. Ableton and sampler lifetime recovery remain.
+
+Ableton ADG/ADV backend restored: bounded XML/gzip parsing, independent sampler
+sources, internal zones, retained rack hierarchy/shared processing, copied-sample
+reuse, missing-source continuation and original-byte archive. Three fresh focused
+checks pass (AbletonDeconstructionTests, PerformanceDeconstructionTests and
+ImportedSoundRetentionTests), including generated split-routed audio. The parser
+still explicitly refuses Live sets; no pack/set playback qualification is implied.
