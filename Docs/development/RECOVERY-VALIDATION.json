@@ -1,6 +1,6 @@
 {
   "date": "2026-11-22",
-  "scope": "Recovered common reports, MainStage and Nord; Ableton and subsequent sampler fixes pending",
+  "scope": "Recovered common model, MainStage patch, Nord sections/effect correlations and Ableton preset review workflow; later scalar controls and sampler fixes pending",
   "runs": [
     {
       "run": "mainstage",
@@ -139,9 +139,56 @@
           "seconds": 0.883
         }
       ]
+    },
+    {
+      "run": "ableton-backend",
+      "results": [
+        {
+          "test": "AbletonDeconstructionTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 1.788
+        },
+        {
+          "test": "PerformanceDeconstructionTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 0.558
+        },
+        {
+          "test": "ImportedSoundRetentionTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 0.662
+        }
+      ]
+    },
+    {
+      "run": "ableton-review",
+      "results": [
+        {
+          "test": "AbletonReviewImportTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 2.054
+        },
+        {
+          "test": "AbletonDeconstructionTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 0.817
+        },
+        {
+          "test": "TransactionalImportTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 0.636
+        }
+      ]
     }
   ],
   "finalInputSHA256": {
+    "Sources/AbletonImport.swift": "dbe3036fbe674e40912917c41eaf93fb3c36c56b62cf2476e6fce52f1b5f837f",
     "Sources/AssetDigest.swift": "cbd9ca04ecb3243c4b4b5a89ee88d3ee710d27baeed52129d80d33b86a512aa1",
     "Sources/AudioController.swift": "98e8760d5e17d93271cb8338cb5e4d812027585f0939ecf50105d59c3a694e80",
     "Sources/AudioDevices.swift": "a4f072c6d145a6da6c61be172e5a87fd30591fdcbe965ba32ba78af86b91bbe3",
@@ -191,16 +238,18 @@
     "Sources/ShimmerPitch.h": "3be11ae239b1d0996b7775b7afd9516a305d81fdc4cf38a45604bb717ccc5cc3",
     "Sources/SnapshotMorph.swift": "fd3a49d2a2e1cf8981764aa12f71c65627ffbd637477d5b7f34c6aa07a06ebc3",
     "Sources/SoundBrowser.swift": "caa4ac43ad568051cd6b3893f7dd0c67fd2fdae7a5183b21c681392099a418f0",
-    "Sources/SoundImportView.swift": "96e9a9548a9715bdd9402d269c4cfc47828efeb5346125cff11897f6da05174c",
+    "Sources/SoundImportView.swift": "601369ca10d8645ace5c2c48d7d0ae73d12e324b564a15a5fb647159e84a84d8",
     "Sources/SoundLibrary.swift": "6e7d27894ded35e9809a01d739ad94980d9f5e9bf2bd383db6b069a3dfb7fd1f",
     "Sources/SoundSettingsControls.swift": "105f4f010fb0e1aabec0023c176e6f392540b6468061a06b98735ce10359c04e",
     "Sources/StageA11y.swift": "f05be89489bcafdae50c590b5c0364345e23492b95092513cb1b6887b19362e7",
     "Sources/StageKeysApp.swift": "bfc724befa84c482de10161301f0d11895231a85186fc199008a6e0e0ba96f52",
     "Sources/StageKeysSampler.swift": "e090fb04c79cefd47a24f4d592f8584826c53f11540edf86bd667240388f52b9",
-    "Sources/Store.swift": "63a8eb8371e109a721c8b0e2ee1a83f89c53824b901889af68f36df45069259c",
+    "Sources/Store.swift": "019f5a613428c7b985108810009140ae9028d9b2dfcc88907ab867bd0b19b84d",
     "Sources/SundayFactoryVoicing.swift": "959e66aef9c22824b16feebebb653ee7f927a9b4de624dc162e340b84e0681b2",
     "Sources/Synth.c": "d389c98c484cec427d560652665248bac49fb4e5adf3a52a4c1e1545c8f5817b",
     "Sources/Synth.h": "b65eb1458f9f6108cf52457912fd81be0a50e4824f5565cbc8b5450069e68f1b",
+    "Tests/AbletonDeconstructionTests.swift": "9d7d7570238bd930e8357c0b08e122104f360b0533e1491005e20bc41cedf5d7",
+    "Tests/AbletonReviewImportTests.swift": "3bbf8bc9216fcd2398a287ff9aca79eac953f7678563ec72d65d0616c04c4963",
     "Tests/AllSoundSlotsTests.swift": "1043a96adf921e0cbacb35862b09a9fb7fc4b18a424aab2fd4dac8bc8e03e12b",
     "Tests/AudioDeviceInventoryTests.swift": "814041cdb9eadbcaf5a54e2f17752cc42505ac57b923852d42192a0fe5f235c4",
     "Tests/AudioDeviceTests.swift": "4df414ea218d27846042a11c60c6fd7dd1104e7211112da8ee1b237703f3b7f7",
@@ -412,7 +461,7 @@
     "Tests/test-foundation-baseline.py": "cc155198ba9cc692f269409801b5a28af48606622528d65fa2f1c048a04bce99",
     "Tests/test-library-gate.py": "5528685be37e449dc98a09d69d62e1b543a36ab80087be24e38d7e09402e5d26",
     "Tests/test-library-order-persistence.py": "cde2edf210cd489c25bbfd72a2c60555d72bd84cd3902f357f843c4380f98204",
-    "Tests/test-library.sh": "7de24d7212733a81e32e1afdcc67ca413928b45c7305c0dc4139b52f2880b97f",
+    "Tests/test-library.sh": "a443d9fc1a05014d39bcbcc63f9107626600e549c7523999efcc3acb5dc49992",
     "Tests/test-local-library-runner.py": "b26ffc055a4862dd7b86338cd7aeede415c900716f5a45087d5b4b0ee21560a9",
     "Tests/test-mainstage-outcomes.py": "ff28d9eb902bffc042e3bed054775bd407ad6c377fbd0bc1712fbd84d9e42fee",
     "Tests/test-midi-clock-time.py": "b711ccab3cfe7e2c543844959d9af4099a156601d5fa35af5ab07008554f02a1",
@@ -464,11 +513,12 @@
     "Tools/verify-sampler-calibration.py": "3b8c69b6fe7810868af7db3903723023b0fe32df53ab654746af709219fbf4e9"
   },
   "limitations": [
-    "Full recovered suite pending",
-    "Ableton and subsequent sampler fixes pending recovery",
-    "External Nord binary decoder fresh verification pending",
+    "Full restored regression suite pending",
+    "Later Ableton sampler controls and sampler lifetime fixes pending recovery",
+    "MainStage concerts and Ableton sets/packs unfinished",
+    "Fresh external Nord binary decoder verification pending",
     "No hardware or physical iPad qualification",
-    "No Nord DSP equivalence established"
+    "No source DSP equivalence established"
   ],
   "artifacts": {
     "mac": {
@@ -480,8 +530,8 @@
         "x86_64"
       ],
       "signing": "disabled",
-      "command": "Tools/verify-release.sh mac /private/tmp/uwk-recovery-nord-mac-20261122",
-      "logSHA256": "8877e3d4993d6a1914357c18894a11ec93047334d070a2dbc46154ab60ddd566"
+      "command": "Tools/verify-release.sh mac /private/tmp/uwk-recovery-ableton-mac-20261122",
+      "logSHA256": "4f9e52c1329d5221874a75142dada7ebb567d51f67ccffc62b72b079f4c9dd24"
     }
   }
 }

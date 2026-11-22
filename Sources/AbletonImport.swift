@@ -1,6 +1,8 @@
 import Foundation
 import AVFoundation
 import zlib
+import CryptoKit
+import Darwin
 
 /// Selective ADG/ADV adapter. Node/schema handling reuses StageKeys-authored
 /// AbletonImport from 6b40d35; it does not restore the old flattened importer.
@@ -44,6 +46,7 @@ enum AbletonImport {
         let findings:[String]
     }
     struct Report {let bytes:Data,hash,name:String,sources:[Source],root:Node}
+    struct Limits {var fileBytes:Int64=2_000_000_000;var totalBytes:Int64=4_000_000_000}
     struct Prepared {let plan:PerformanceDeconstruction.Plan,assets:[URL]}
     static func inspect(_ bytes:Data,name:String)throws->Report {
         guard bytes.count<=16_000_000,name.count<=180,!name.isEmpty else{throw Failure(detail:"Oversized source or name.")}
@@ -104,33 +107,53 @@ enum AbletonImport {
     }
     /// Writes only uniquely owned assets; callers must commit their catalog before
     /// releasing ownership. Shared source audio is copied once within this batch.
-    @MainActor static func prepare(_ report:Report,sampleRoot:URL,library:URL,archiveID:String)throws->Prepared {
+    @MainActor static func prepare(_ report:Report,sampleRoot:URL,library:URL,archiveID:String,existing:[LibrarySound]=[],limits:Limits=Limits(),cancelled:()->Bool={false})async throws->Prepared {
+        guard limits.fileBytes>=0,limits.totalBytes>=0 else{throw Failure(detail:"Invalid copy budget.")}
         let manager=FileManager.default,prefix="ableton-"+UUID().uuidString
+        var totalBytes:Int64=0
         try manager.createDirectory(at:library,withIntermediateDirectories:true)
         var assets:[URL]=[],shared:[String:URL]=[:],sources:[PerformanceDeconstruction.Source]=[],definitions:[PerformanceDeconstruction.Definition]=[],layers:[String:Layer]=[:]
         var used=Set<URL>()
         var complete=false;defer{if !complete{for file in assets{try? manager.removeItem(at:file)}}}
         let template=try NordNative.template()
         for source in report.sources {
+            await Task.yield();if cancelled(){throw CancellationError()}
             var failedClass:PerformanceDeconstruction.Classification = .unsupported
             var findings=source.findings,layer=Layer(name:source.name,instrument:-1,gain:source.gain),definitionID:String?
             layer.low=source.low;layer.high=source.high;layer.pan=source.pan;layer.muted = !source.enabled
             let token=source.id.prefix(32),uuid=String(token.prefix(8))+"-"+String(token.dropFirst(8).prefix(4))+"-"+String(token.dropFirst(12).prefix(4))+"-"+String(token.dropFirst(16).prefix(4))+"-"+String(token.dropFirst(20));layer.id=UUID(uuidString:uuid)!
             let references=Array(Set(source.node.all("FileRef").map{$0.string("Name")})).sorted()
-            if source.supported {
+            if let entry=existing.first(where:{$0.id=="ableton-source-"+source.id}),let sound=entry.sound {
+                let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+                definitionID=AssetDigest.sha256(try encoder.encode(sound));definitions.append(.init(id:definitionID!,sound:sound))
+                if var saved=entry.layer {saved.id=layer.id;layer=saved};layer.external=sound
+                findings.append("Existing imported library instrument reused; its saved edits are retained.")
+            } else if source.supported {
                 do {
                     guard !(try source.node.flag("Player/Reverse/Manual",false)),(try source.node.number("SimplerSlicing/PlaybackMode",0))==0 else{throw Failure(detail:"Reverse/slicing playback is unsupported.")}
                     var state=template,instrument=state["Instrument"] as! [String:Any],native=(instrument["Layers"] as! [[String:Any]])[0],zones:[[String:Any]]=[],refs:[String:String]=[:],waveIDs:[String:Int]=[:]
                     for part in source.node.all("MultiSamplePart") where try part.flag("IsActive") {
                         guard let ref=part.at("SampleRef/FileRef") else{throw Failure(detail:"Missing sample reference.")}
-                        let original=try sampleURL(ref,root:sampleRoot),hash=try AssetDigest.sha256(original)
-                        let audio=try AVAudioFile(forReading:original)
+                        if cancelled(){throw CancellationError()}
+                        let original=try sampleURL(ref,root:sampleRoot)
+                        let size=Int64(try original.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max)
+                        guard size>=0,size<=limits.fileBytes else{throw Failure(detail:"Sample exceeds the per-file copy limit.")}
+                        let hash=try await fingerprint(original,maximum:limits.fileBytes,cancelled:cancelled)
+                        let destination:URL
+                        if let saved=shared[hash] {destination=saved}
+                        else {
+                            guard size<=limits.totalBytes-totalBytes else{throw Failure(detail:"Sample batch exceeds its total copy limit.")}
+                            destination=library.appendingPathComponent(prefix+"-"+hash+"."+original.pathExtension.lowercased())
+                            guard !manager.fileExists(atPath:destination.path) else{throw Failure(detail:"Asset destination already exists.")}
+                            let copied=try await copy(original,to:destination,maximum:limits.fileBytes,cancelled:cancelled)
+                            assets.append(destination)
+                            guard copied==size,try await fingerprint(destination,maximum:limits.fileBytes,cancelled:cancelled)==hash else{throw Failure(detail:"Sample changed during copying.")}
+                            totalBytes+=copied;shared[hash]=destination
+                        }
+                        let audio=try AVAudioFile(forReading:destination)
                         let lo=try part.integer("KeyRange/Min",0),hi=try part.integer("KeyRange/Max",127),vl=try part.integer("VelocityRange/Min",1),vh=try part.integer("VelocityRange/Max",127)
                         let start=try part.integer("SampleStart",0),end=try part.integer("SampleEnd",Int(audio.length)-1),root=try part.integer("RootKey",60)
                         guard (0...127).contains(lo),(lo...127).contains(hi),(1...127).contains(vl),(vl...127).contains(vh),start>=0,end>=start,end<audio.length,(0...127).contains(root),zones.count<4096 else{throw Failure(detail:"Invalid sample map bounds.")}
-                        let destination:URL
-                        if let existing=shared[hash] {destination=existing}
-                        else {destination=library.appendingPathComponent(prefix+"-"+hash+"."+original.pathExtension.lowercased());guard !manager.fileExists(atPath:destination.path) else{throw Failure(detail:"Asset destination already exists.")};assets.append(destination);try manager.copyItem(at:original,to:destination);guard try AssetDigest.sha256(destination)==hash else{throw Failure(detail:"Sample changed during copying.")};shared[hash]=destination}
                         let wave=waveIDs[hash] ?? 0x10000000+waveIDs.count;waveIDs[hash]=wave
                         var zone:[String:Any]=["ID":zones.count,"name":ref.string("Name"),"enabled":true,"waveform":wave,"min key":lo,"max key":hi,"min vel":vl,"max vel":vh,"root key":root,"sample start":start,"sample end":end,"gain":0,"pan":0]
                         let mode=try part.integer("SustainLoop/Mode",3)
@@ -149,11 +172,12 @@ enum AbletonImport {
                     let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys];definitionID=AssetDigest.sha256(try encoder.encode(sound));definitions.append(.init(id:definitionID!,sound:sound));layer.external=sound
                     used.insert(preset);used.formUnion(refs.values.map{URL(fileURLWithPath:$0)})
                     findings.append("Sample zones/velocity groups stay in this instrument. Sampler envelopes, tuning, filters, modulation and source effects require further translation; native default response is approximate.")
-                } catch {findings.append(error.localizedDescription);if error.localizedDescription.contains("Missing sample:"){failedClass = .missingAssets}}
+                } catch is CancellationError {throw CancellationError()}
+                catch {findings.append(error.localizedDescription);if error.localizedDescription.contains("Missing sample:"){failedClass = .missingAssets}}
             } else {findings.append("Unsupported/ambiguous instrument or selector behavior; original hierarchy retained, source remains silent.")}
             let componentID=AssetDigest.sha256(Data((source.id+"/instrument").utf8))
             let component=PerformanceDeconstruction.Component(id:componentID,name:source.node.name,kind:.instrument,scope:.strip,classification:layer.external==nil ? failedClass:.approximated,detail:findings.joined(separator:" "),parameters:["sourcePath":source.node.path,"sampleZones":String(source.node.all("MultiSamplePart").count),"hierarchy":source.node.ancestry.filter{$0.name=="InstrumentBranchPreset" || $0.name=="GroupDevicePreset"}.map{"\($0.name)[\($0.ordinal)]"}.joined(separator:" > ")],destination:layer.external==nil ? .sourceArchive:.instrumentDefinition)
-            var snapshot=layer;snapshot.external=nil
+            var snapshot=layer;snapshot.external=nil;snapshot.pluginState=nil;snapshot.mainStageSource=nil
             sources.append(.init(id:source.id,name:source.name,role:.instrument,file:"source.adg",sha256:report.hash,sampleReferences:references,status:layer.external==nil ? (failedClass == .missingAssets ? .missingAssets:.unsupported):.translated,findings:findings,definitionID:definitionID,stripState:snapshot,components:[component]));layers[source.id]=layer
         }
         for rack in report.root.all("GroupDevicePreset") {
@@ -165,6 +189,7 @@ enum AbletonImport {
             let component=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((id+"/routing").utf8)),name:"Rack hierarchy and shared processing",kind:.routing,scope:.sharedBus,classification:.unsupported,detail:"Rack ancestors, shared processors, macros, selector automation and sends remain archive-only; no common processor is duplicated onto child strips.",parameters:parameters,destination:.sourceArchive)
             sources.append(.init(id:id,name:rack.string("Name","Instrument rack"),role:.sharedBus,file:"source.adg",sha256:report.hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
         }
+        if cancelled(){throw CancellationError()}
         let document=PerformanceDeconstruction(name:report.name,format:"Ableton ADG/ADV selective",sourceArchiveID:archiveID,sourceFiles:["source.adg":report.hash],sources:sources,definitions:definitions,findings:["Original rack hierarchy, source processors, macros, selectors, MIDI and routing remain in the retained source. Shared effects are not duplicated. Live sets/ALP packs are unsupported here."])
         guard document.valid else{throw Failure(detail:"Source report exceeds metadata bounds.")}
         for asset in assets where !used.contains(asset) {try manager.removeItem(at:asset)}
@@ -183,11 +208,55 @@ enum AbletonImport {
     private static func sampleURL(_ ref:Node,root:URL)throws->URL {
         let name=ref.string("Name"),base=root.resolvingSymlinksInPath().standardizedFileURL
         guard !name.isEmpty,name.count<=256,name==URL(fileURLWithPath:name).lastPathComponent,!name.contains("\\"),!name.contains("\0"),name != ".",name != ".." else{throw Failure(detail:"Unsafe sample name.")}
-        for folder in ["","Samples","Samples/Imported","Imported"] {
-            let candidate=base.appendingPathComponent(folder).appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
-            guard candidate.path.hasPrefix(base.path+"/"),["wav","aif","aiff","caf","flac"].contains(candidate.pathExtension.lowercased()) else{continue}
-            if (try? candidate.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true{return candidate}
+        let relative=ref.string("RelativePath")
+        let candidates:[URL]
+        if !relative.isEmpty {
+            guard !relative.hasPrefix("/"),!relative.contains("\\"),!relative.contains(":"),!relative.contains("\0"),relative.split(separator:"/",omittingEmptySubsequences:false).allSatisfy({!$0.isEmpty && $0 != "." && $0 != ".."}) else{throw Failure(detail:"Unsafe collected sample path.")}
+            let path=base.appendingPathComponent(relative)
+            candidates=[path.lastPathComponent==name ? path:path.appendingPathComponent(name)]
+        } else {candidates=["","Samples","Samples/Imported","Imported"].map{base.appendingPathComponent($0).appendingPathComponent(name)}}
+        var matches=Set<URL>()
+        for candidate in candidates {
+            let resolved=candidate.resolvingSymlinksInPath().standardizedFileURL
+            guard resolved.path.hasPrefix(base.path+"/"),["wav","aif","aiff","caf","flac"].contains(resolved.pathExtension.lowercased()) else{continue}
+            if (try? resolved.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true {matches.insert(resolved)}
         }
+        guard matches.count<=1 else{throw Failure(detail:"Ambiguous sample: "+name+". Choose a narrower sample folder or a collected relative path.")}
+        if let found=matches.first{return found}
         throw Failure(detail:"Missing sample: "+name)
+    }
+    private static func readingHandle(_ url:URL)throws->FileHandle {
+        let descriptor=open(url.path,O_RDONLY|O_NOFOLLOW|O_CLOEXEC)
+        guard descriptor>=0 else{throw Failure(detail:"Could not open a regular source sample.")}
+        var info=stat()
+        guard fstat(descriptor,&info)==0,(info.st_mode & S_IFMT)==S_IFREG else{close(descriptor);throw Failure(detail:"Sample is not a regular file.")}
+        return FileHandle(fileDescriptor:descriptor,closeOnDealloc:true)
+    }
+    @MainActor private static func fingerprint(_ url:URL,maximum:Int64,cancelled:()->Bool)async throws->String {
+        let handle=try readingHandle(url);defer{try? handle.close()}
+        var digest=SHA256(),total:Int64=0
+        while true {
+            if cancelled(){throw CancellationError()}
+            let data=try handle.read(upToCount:1<<20) ?? Data();if data.isEmpty{break}
+            guard Int64(data.count)<=maximum-total else{throw Failure(detail:"Sample grew beyond its hash/copy limit.")};total+=Int64(data.count);digest.update(data:data)
+            await Task.yield()
+        }
+        return digest.finalize().map{String(format:"%02x",$0)}.joined()
+    }
+    @MainActor private static func copy(_ source:URL,to destination:URL,maximum:Int64,cancelled:()->Bool)async throws->Int64 {
+        let descriptor=open(destination.path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,S_IRUSR|S_IWUSR)
+        guard descriptor>=0 else{throw Failure(detail:"Could not exclusively create sample copy.")}
+        let output=FileHandle(fileDescriptor:descriptor,closeOnDealloc:true)
+        var complete=false
+        defer{try? output.close();if !complete{try? FileManager.default.removeItem(at:destination)}}
+        let input=try readingHandle(source);defer{try? input.close()}
+        var total:Int64=0
+        while true {
+            if cancelled(){throw CancellationError()}
+            let bytes=try input.read(upToCount:1<<20) ?? Data();if bytes.isEmpty{break}
+            guard Int64(bytes.count)<=maximum-total else{throw Failure(detail:"Sample grew beyond the copy limit.")}
+            try output.write(contentsOf:bytes);total+=Int64(bytes.count);await Task.yield()
+        }
+        try output.synchronize();complete=true;return total
     }
 }

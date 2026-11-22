@@ -66,3 +66,12 @@ reuse, missing-source continuation and original-byte archive. Three fresh focuse
 checks pass (AbletonDeconstructionTests, PerformanceDeconstructionTests and
 ImportedSoundRetentionTests), including generated split-routed audio. The parser
 still explicitly refuses Live sets; no pack/set playback qualification is implied.
+
+Ableton reviewed import UI and transactional preparation are restored. Three fresh
+focused tests pass (AbletonReviewImportTests, AbletonDeconstructionTests and
+TransactionalImportTests), covering relative-path resolution, ambiguity refusal,
+copy budgets, mid-copy cancellation, duplicate reuse, retained archive integrity,
+stale review refusal, catalog-lock/concurrent-edit rollback and explicit selection
+from sixteen sources without losing omitted metadata. The unsigned universal Mac
+artifact passes after these final edits. Sampler scalar controls, sampler lifetime
+fixes, concerts and set/pack workflows remain pending.

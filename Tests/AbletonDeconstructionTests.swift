@@ -31,7 +31,7 @@ import zlib
             do {_ = try AbletonImport.inspect(invalid,name:"Bad compressed/encoded rack");fatalError("Truncated/concatenated gzip or UTF-16 accepted")}catch{}
         }
         let store=PerformanceStore(),library=store.audio.externalRack!.libraryURL,archive=UUID().uuidString
-        let prepared=try AbletonImport.prepare(report,sampleRoot:root,library:library,archiveID:archive)
+        let prepared=try await AbletonImport.prepare(report,sampleRoot:root,library:library,archiveID:archive)
         assert(prepared.plan.document.sources.count==4 && prepared.plan.document.definitions.count==2)
         assert(prepared.assets.filter{$0.pathExtension=="wav"}.count==1,"Different instruments reuse one copied sample asset")
         assert(prepared.plan.document.sources[2].status == .missingAssets)

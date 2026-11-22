@@ -3,15 +3,43 @@ import UniformTypeIdentifiers
 
 struct SoundImportView:View {
     @EnvironmentObject private var store:PerformanceStore
-    private enum ImportChoice { case file, library, samples, mainStage, mainStageSamples, nordProgram, backup }
+    private enum ImportChoice { case file, library, samples, mainStage, mainStageSamples, nordProgram, ableton, abletonSamples, backup }
     @State private var choosing=false
     @State private var choice:ImportChoice = .file
     @State private var pending:URL?
     @State private var status:String?
     @State private var stripSelection:Set<String>?
     @State private var nordStripSelection:Set<String>?
+    @State private var abletonSelection:Set<String>?
     @State private var portableSelection:Set<String>?
     @State private var effectRequest:MainStageEffectSelectionRequest?
+    private var abletonCard:some View {
+        Group {
+            if let plan=store.abletonDeconstruction {
+                VStack(alignment:.leading,spacing:12) {
+                    Text("Ableton · "+plan.document.name).font(.headline)
+                    Text("Playable instruments are saved in your library. Review the recovered sources before creating a performance patch. Unresolved sources stay silent; rack effects, macros and unsupported behavior remain in the source archive.").font(.caption)
+                    ForEach(plan.document.sources) {source in
+                        VStack(alignment:.leading,spacing:4) {
+                            if source.role == .instrument {
+                                let destinations=plan.document.sources.filter{$0.role == .instrument && (abletonSelection?.contains($0.id) ?? true)}
+                                Text(destinations.firstIndex(where:{$0.id==source.id}).map{"Intended strip \($0+1)"} ?? "Omitted; metadata retained").font(.caption)
+                                Toggle(source.name+" · "+source.compatibilityTitle,isOn:Binding(get:{abletonSelection?.contains(source.id) ?? true},set:{on in
+                                    var ids=abletonSelection ?? Set(plan.document.sources.filter{$0.role == .instrument}.map(\.id))
+                                    if on {ids.insert(source.id)} else {ids.remove(source.id)};abletonSelection=ids
+                                }))
+                            } else {Text(source.name+" · shared rack structure retained").font(.headline)}
+                            if let state=source.stripState {Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · Pan \(String(format:"%.2f",state.pan))").font(.caption)}
+                            ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption)}
+                            SourceComponentReport(source:source)
+                        }
+                    }
+                    Text("Choose 1–15 instruments. Omitted source metadata is retained; tonic slots are separate.").font(.caption)
+                    Button("Create Patch with Reviewed Ableton Strips") {store.assembleAbletonStrips(including:abletonSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(abletonSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
+                }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
+            }
+        }
+    }
     private var nordProgramCard:some View {
         Group {
             if let preview=store.nordProgramPreview {
@@ -70,9 +98,11 @@ struct SoundImportView:View {
                     ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Patch or channel strip · choose the effects that fill StageKeys’ visible slots",accent:StageTheme.selected){choice = .mainStage;choosing=true}
                     ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle or decoded UWKNORD program, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
                     ImportSourceCard(icon:"folder.badge.plus",title:"Sampler Folder",detail:"Scan a folder for EXS and AUPRESET instruments with their original samples",accent:StageTheme.colors[2]){choice = .library;choosing=true}
+                    ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton Rack",detail:"ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
                     ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 section report · review sources and choose authorized replacement sounds",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
                     ImportSourceCard(icon:"shippingbox.fill",title:"Sound Pack",detail:"Install a personal StageKeys pack or a separately downloaded sound library",accent:StageTheme.colors[3]){choice = .backup;choosing=true}
                 }
+                abletonCard
                 nordProgramCard
                 nordBundleCard
                 nordPreviewCard
@@ -173,11 +203,16 @@ struct SoundImportView:View {
             }.overlay(alignment:.bottom) {
                 if store.libraryImportBusy {Button("Cancel Import Before Commit") {store.cancelLibraryImport()}.buttonStyle(StageButtonStyle()).padding().background(StageTheme.base)}
             }
-        }.fileImporter(isPresented:$choosing,allowedContentTypes:choice == .file ? [.audio,.data] : choice == .nordProgram ? [.data] : choice == .mainStage ? [.package,.folder,.data] : choice == .backup ? [.folder,.data]:[.folder],allowsMultipleSelection:choice == .file) {result in
+        }.fileImporter(isPresented:$choosing,allowedContentTypes:choice == .file ? [.audio,.data] : (choice == .nordProgram || choice == .ableton) ? [.data] : choice == .mainStage ? [.package,.folder,.data] : choice == .backup ? [.folder,.data]:[.folder],allowsMultipleSelection:choice == .file) {result in
             switch result {
             case .success(let urls):
                 guard let url=urls.first else {status="Choose at least one file or folder.";return}
                 switch choice {
+                case .ableton:
+                    pending=url;status="Choose the collected sample folder for this preset. Ambiguous or unavailable sample references stay unresolved."
+                    DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
+                case .abletonSamples:
+                    if let pending {store.prepareAbletonSources(pending,samples:url);abletonSelection=nil;status=nil};pending=nil
                 case .nordProgram:
                     store.inspectNordProgram(url);nordStripSelection=nil;status=nil
                 case .file where urls.count > 1:
@@ -195,7 +230,10 @@ struct SoundImportView:View {
                         pending=url;status="Choose the folder containing this instrument’s samples. Imports preserve sample maps and translated rack effects, macros and MIDI settings. Conversion notes describe remaining approximations."
                         // Present the second picker after the first has dismissed.
                         DispatchQueue.main.async {choice = .samples;choosing=true}
-                    } else if ["adg","adv","alp"].contains(url.pathExtension.lowercased()) {status="Import the original MainStage patch or EXS instrument instead."}
+                    } else if ["adg","adv"].contains(url.pathExtension.lowercased()) {
+                        pending=url;status="Choose the collected sample folder. Supported sampler sources will be prepared independently."
+                        DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
+                    } else if url.pathExtension.lowercased()=="alp" {status="Choose an extracted ADG/ADV preset and its collected sample folder. ALP pack extraction is not supported here."}
                     else {importFile(url)}
                 case .samples:
                     if let pending {importFile(pending,samples:url)}

@@ -654,6 +654,8 @@ final class PerformanceStore: ObservableObject {
     func previewLibraryRange(_ index:Int,_ layer:Layer?) {libraryRangePreviewIndex=layer == nil ? nil:index;libraryRangePreview=layer}
     @Published var mainStageImportReport:MainStagePatch.Report?
     @Published private(set) var mainStageDeconstruction:PerformanceDeconstruction.Plan?
+    @Published private(set) var abletonDeconstruction:PerformanceDeconstruction.Plan?
+    private var abletonReviewedEntries:[LibrarySound]=[]
     @Published private(set) var nordProgramPreview:NordProgram.Preview?
     @Published private(set) var nordProgramReplacements:[String:String]=[:]
     @Published private(set) var nordProgramEffects:[String:Set<String>]=[:]
@@ -800,6 +802,7 @@ final class PerformanceStore: ObservableObject {
     private var nordImportCancellation:NordNative.Cancellation?
     #if DEBUG
     var debugNordImportBeforeCommit:(() throws -> Void)?
+    var debugAbletonBeforeCommit:(() throws -> Void)?
     #endif
     private func checkLibraryImportCancellation()throws {
         if libraryImportCancelRequested {throw MainStagePatch.Failure.invalid("Import cancelled. No prepared catalog entries were committed.")}
@@ -2208,6 +2211,77 @@ final class PerformanceStore: ObservableObject {
             if cancellation.requested {throw CancellationError()}
             return (bytes,try NordNative.preview(bytes))
         }
+    }
+    func prepareAbletonSources(_ sourceURL:URL,samples:URL) {
+        guard !libraryImportBusy,let rack=audio.externalRack else{return}
+        libraryImportBusy=true;libraryImportCancelRequested=false;abletonDeconstruction=nil;abletonReviewedEntries=[]
+        libraryImportProgress="Preparing independent Ableton sources…"
+        Task { @MainActor in
+            let sourceAccess=sourceURL.startAccessingSecurityScopedResource(),sampleAccess=samples.startAccessingSecurityScopedResource()
+            var owned:[URL]=[],ownedArchive:URL?,committed=false
+            defer {
+                if !committed {for file in owned{try? FileManager.default.removeItem(at:file)};if let archive=ownedArchive{try? FileManager.default.removeItem(at:archive)}}
+                if sourceAccess{sourceURL.stopAccessingSecurityScopedResource()};if sampleAccess{samples.stopAccessingSecurityScopedResource()}
+                libraryImportBusy=false
+            }
+            do {
+                let bytes=try RecoverableSessionFile.read(sourceURL,limit:16_000_000)
+                let report=try AbletonImport.inspect(bytes,name:LibraryBulkImport.displayName(sourceURL))
+                let library=SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json"))
+                let original=try library.read(),ids=Set(report.sources.map{"ableton-source-"+$0.id})
+                let existing=original.filter{ids.contains($0.id)}
+                guard existing.allSatisfy({$0.sound?.kind == .samplerPreset && $0.sound.map{rack.contentIssue(for:$0)==nil} == true}) else {
+                    throw AbletonImport.Failure(detail:"An existing imported instrument is unavailable or no longer a sampler. Repair it before reusing this source; existing data was retained.")
+                }
+                let base=saveURL.deletingLastPathComponent().appendingPathComponent("Ableton Sources",isDirectory:true)
+                let reusable=existing.compactMap(\.sourceArchiveID).first {id in
+                    guard UUID(uuidString:id) != nil else{return false}
+                    let file=base.appendingPathComponent(id).appendingPathComponent("source.adg")
+                    return (try? RecoverableSessionFile.read(file,limit:16_000_000)).map{AssetDigest.sha256($0)}==report.hash
+                }
+                let archiveID=reusable ?? UUID().uuidString,archive=base.appendingPathComponent(archiveID,isDirectory:true)
+                let candidate=try await AbletonImport.prepare(report,sampleRoot:samples,library:rack.libraryURL,archiveID:archiveID,existing:existing,cancelled:{self.libraryImportCancelRequested})
+                owned=candidate.assets;try checkLibraryImportCancellation()
+                if reusable==nil {try AbletonImport.retain(report,to:archive);ownedArchive=archive}
+                var entries=original
+                for source in candidate.plan.document.sources where source.role == .instrument {
+                    guard let layer=candidate.plan.preparedLayers[source.id],let sound=layer.external else{continue}
+                    let id="ableton-source-"+source.id
+                    if let index=entries.firstIndex(where:{$0.id==id}) {entries[index].sourceArchiveID=archiveID}
+                    else {entries.append(LibrarySound(id:id,name:source.name,collection:"Ableton Instruments",sound:sound,layer:layer,sourceArchiveID:archiveID,conversionNotes:source.findings))}
+                }
+                try checkLibraryImportCancellation()
+                #if DEBUG
+                try debugAbletonBeforeCommit?()
+                #endif
+                try checkLibraryImportCancellation()
+                if entries != original {try library.commitImport(entries,replacing:original)}
+                else if try library.read() != original {throw AbletonImport.Failure(detail:"The library changed during preparation; no reviewed state was published.")}
+                committed=true;librarySounds=entries;refreshLibraryContent()
+                abletonReviewedEntries=entries.filter{ids.contains($0.id)};abletonDeconstruction=candidate.plan
+                let ready=candidate.plan.document.sources.filter{$0.status == .translated}.count
+                libraryImportProgress="Prepared \(ready) playable instruments; unresolved sources remain visible. Review independent strips before creating a patch."
+            } catch {
+                libraryImportProgress=libraryImportCancelRequested ? "Ableton preparation cancelled; existing library and performance retained.":error.localizedDescription
+            }
+        }
+    }
+    func assembleAbletonStrips(including selection:Set<String>?=nil) {
+        guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let plan=abletonDeconstruction,let rack=audio.externalRack else{return}
+        do {
+            let current=try SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json")).read()
+            guard abletonReviewedEntries.allSatisfy({entry in current.first{$0.id==entry.id}==entry && entry.sound.map{rack.contentIssue(for:$0)==nil}==true}) else {
+                abletonDeconstruction=nil;throw AbletonImport.Failure(detail:"An imported library instrument changed. Prepare the source again and review the updated strips before creating a patch.")
+            }
+            let archive=saveURL.deletingLastPathComponent().appendingPathComponent("Ableton Sources/"+plan.document.sourceArchiveID+"/source.adg")
+            guard AssetDigest.sha256(try RecoverableSessionFile.read(archive,limit:16_000_000))==plan.document.sourceFiles["source.adg"] else{throw AbletonImport.Failure(detail:"The retained source changed. No patch was created.")}
+            guard !sessionRecoveryRequired,!settingsRecoveryRequired else{throw AbletonImport.Failure(detail:"Recover the saved session/settings before adding a patch; prepared library instruments are retained.")}
+            if let id=currentSetlistID {_ = try localSetlistLibrary().load(id:id)}
+            let candidate=try plan.assemble(including:selection)
+            message=nil;setlist.patches.append(candidate);choose(setlist.patches.count-1);save()
+            abletonDeconstruction=nil;abletonReviewedEntries=[]
+            if message==nil {message="Created independent Ableton strips. Review the retained source report for missing instruments and untranslated behavior."}
+        } catch {message=error.localizedDescription}
     }
     func inspectNordProgram(_ url:URL) {
         guard !libraryImportBusy else{return}
