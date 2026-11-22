@@ -39,3 +39,8 @@ Sunday Sounds explicitly states that existing MainStage/Live patches cannot dire
 - SK App Trance Lead v1_2
 - SK Una Corda Felt Spft v1_2
 - SK App DX E Piano 1 v1
+
+MainStage concert selection now supports a bounded Concert.patch/nodes hierarchy
+with explicit leaf choice, separate inherited instruments, retained original
+bytes/hashes and source-integrity checks. This does not establish complete concert
+compatibility; see [current scope and evidence](development/MAINSTAGE-CONCERTS.md).

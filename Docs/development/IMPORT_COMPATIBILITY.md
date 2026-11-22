@@ -33,3 +33,10 @@ remain unresolved; do not invent proprietary engines or call the whole Nord
 family supported. MainStage provides the first independent playable slice while
 that boundary is settled. Other requested importers remain separately tracked;
 no new Ableton/SFZ/Decent Sampler support is claimed by LOCAL-001.
+
+## Current concert slice (22 November 2026)
+
+The earlier limitations above are historical. The bounded concert hierarchy and
+explicit leaf selection now feed the existing channel converter; parent, bus and
+master scope remain distinct. See MAINSTAGE-CONCERTS.md for current behavior,
+verified generated playback and remaining alias/routing/engine limitations.

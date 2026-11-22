@@ -11,8 +11,30 @@ struct SoundImportView:View {
     @State private var stripSelection:Set<String>?
     @State private var nordStripSelection:Set<String>?
     @State private var abletonSelection:Set<String>?
+    @State private var concertSelection=""
     @State private var portableSelection:Set<String>?
     @State private var effectRequest:MainStageEffectSelectionRequest?
+    private var concertCard:some View {
+        Group {
+            if let preview=store.mainStageConcertPreview {
+                VStack(alignment:.leading,spacing:12) {
+                    Text("MainStage Concert · "+preview.inventory.name).font(.headline)
+                    Text("Choose one performance. Other patches remain alternatives. Parent instruments stay independent; shared buses and master processing remain separate for review.").font(.caption)
+                    Picker("Performance patch",selection:$concertSelection) {
+                        Text("Choose a performance…").tag("")
+                        ForEach(preview.inventory.performances) {entry in
+                            Text((entry.ancestors.map{URL(fileURLWithPath:$0).deletingPathExtension().lastPathComponent}+[entry.name]).joined(separator:" › ")).tag(entry.id)
+                        }
+                    }
+                    ForEach(preview.inventory.entries.filter{$0.issue != nil}) {entry in
+                        Text(entry.name+": "+(entry.issue ?? "Unavailable alternative")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("The complete original concert is retained. Review instruments and processing before conversion; selecting a performance does not change the current patch.").font(.caption)
+                    Button("Review Selected Performance") {store.prepareMainStageConcert(concertSelection)}.buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy || !preview.inventory.performances.contains{$0.id==concertSelection})
+                }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
+            }
+        }.onChange(of:store.mainStageConcertPreview?.id){_ in concertSelection=""}
+    }
     private var abletonCard:some View {
         Group {
             if let plan=store.abletonDeconstruction {
@@ -95,20 +117,21 @@ struct SoundImportView:View {
 
                 Text("IMPORT FROM").font(StageTheme.font(11,weight:.bold)).tracking(1.2).foregroundStyle(.secondary)
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:12) {
-                    ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Patch or channel strip · choose the effects that fill StageKeys’ visible slots",accent:StageTheme.selected){choice = .mainStage;choosing=true}
+                    ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Concert, patch or channel strip · choose the effects that fill StageKeys’ visible slots",accent:StageTheme.selected){choice = .mainStage;choosing=true}
                     ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle or decoded UWKNORD program, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
                     ImportSourceCard(icon:"folder.badge.plus",title:"Sampler Folder",detail:"Scan a folder for EXS and AUPRESET instruments with their original samples",accent:StageTheme.colors[2]){choice = .library;choosing=true}
                     ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton Rack",detail:"ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
                     ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 section report · review sources and choose authorized replacement sounds",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
                     ImportSourceCard(icon:"shippingbox.fill",title:"Sound Pack",detail:"Install a personal StageKeys pack or a separately downloaded sound library",accent:StageTheme.colors[3]){choice = .backup;choosing=true}
                 }
+                concertCard
                 abletonCard
                 nordProgramCard
                 nordBundleCard
                 nordPreviewCard
                 HStack(spacing:10) {
                     Image(systemName:"arrow.down.doc").foregroundStyle(StageTheme.selected)
-                    Text("Drop a MainStage .patch or .cst file anywhere in this window").font(StageTheme.font(11,weight:.semibold))
+                    Text("Drop a MainStage .concert, .patch or .cst file anywhere in this window").font(StageTheme.font(11,weight:.semibold))
                     Spacer()
                     Text("Original source stays unchanged").font(.caption).foregroundStyle(.secondary)
                 }.padding(.horizontal,16).frame(height:44).background(StageTheme.raised.opacity(0.28),in:RoundedRectangle(cornerRadius:8)).overlay {RoundedRectangle(cornerRadius:8).stroke(style:StrokeStyle(lineWidth:1,dash:[5,4])).foregroundStyle(.white.opacity(0.12))}
@@ -126,7 +149,7 @@ struct SoundImportView:View {
                     Button("Update Converted Sampler Playback") {store.updateSamplerEnvelopes()}.buttonStyle(StageButtonStyle())
                     Text("Update source filters, velocity response, level and envelope curves. Original samples and effects stay intact; edited settings are protected.").font(.caption).foregroundStyle(.secondary)
                 }
-                if let report=store.mainStageImportReport {
+                if store.mainStageConcertPreview==nil,let report=store.mainStageImportReport {
                     VStack(alignment:.leading,spacing:12) {
                     HStack {Image(systemName:"checklist").foregroundStyle(StageTheme.selected);Text("MainStage conversion").font(StageTheme.font(16,weight:.bold));Spacer();Text(report.name).font(.caption).foregroundStyle(.secondary)}
                     if store.mainStageOutcomes.contains(where:{[.converted,.duplicate].contains($0.state)}) {
@@ -142,7 +165,7 @@ struct SoundImportView:View {
                                         var ids=stripSelection ?? Set(plan.document.sources.filter{$0.role == .instrument}.map(\.id))
                                         if on {ids.insert(source.id)} else {ids.remove(source.id)};stripSelection=ids
                                     }))
-                                } else {Text(source.name+" · shared processing (not playable)").font(.headline)}
+                                } else {Text(source.name+(source.role == .master ? " · master context (not playable)":" · shared processing (not playable)")).font(.headline)}
                                 if let state=source.stripState {
                                     Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · Pan \(String(format:"%.2f",state.pan)) · Transpose \(state.effectiveTranspose)").font(.caption)
                                 }
@@ -225,7 +248,7 @@ struct SoundImportView:View {
                     else if url.pathExtension.lowercased()=="uwknord" {store.inspectNordProgram(url);nordStripSelection=nil;status=nil}
                     else if url.pathExtension.lowercased()=="npno" {store.inspectNordSound(url);status=nil}
                     else if url.pathExtension.lowercased()=="ns4pbundle" {store.inspectNordBundle(url);status=nil}
-                    else if ["patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,convertAfterDiscovery:false);status=nil}
+                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,convertAfterDiscovery:false);status=nil}
                     else if ["exs","aupreset"].contains(url.pathExtension.lowercased()) {
                         pending=url;status="Choose the folder containing this instrument’s samples. Imports preserve sample maps and translated rack effects, macros and MIDI settings. Conversion notes describe remaining approximations."
                         // Present the second picker after the first has dismissed.
@@ -250,7 +273,7 @@ struct SoundImportView:View {
             }
         }.onDrop(of:[UTType.fileURL],isTargeted:nil){providers in
             guard let provider=providers.first else{return false}
-            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url,["patch","cst"].contains(url.pathExtension.lowercased()) else{return};DispatchQueue.main.async{store.importMainStageAutomatically(url,convertAfterDiscovery:false)}}
+            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url,["concert","patch","cst"].contains(url.pathExtension.lowercased()) else{return};DispatchQueue.main.async{store.importMainStageAutomatically(url,convertAfterDiscovery:false)}}
             return true
         }.onDisappear {store.discardNordImport()}.sheet(item:$effectRequest){request in MainStageEffectSelectionSheet(request:request).environmentObject(store)}
     }

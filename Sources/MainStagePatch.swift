@@ -60,7 +60,12 @@ enum MainStagePatch {
         var isBus:Bool? = nil
         /// Small scalar preview only; complete metadata remains in data.plist.
         var parameterSummary:[String:String]? = nil
+        var isMaster:Bool? = nil
+        var unresolvedReason:String? = nil
+        var sourceScope:String? = nil
         var nativeInstrumentStatus: String {
+            if let unresolvedReason {return "Archive only: "+unresolvedReason}
+            if isMaster==true {return "Master/output/metronome context retained; it is not a playable instrument strip."}
             if let family = unsupportedInstrumentFamily {
                 return "Archive only: \(family) has no native StageKeys engine. Use an installed compatible AU or retain the source."
             }
@@ -87,7 +92,7 @@ enum MainStagePatch {
         var thirdPartyAudioUnits:[Device] { devices.filter{$0.format=="PSDD"} }
         /// A channel can be converted when its sampler can be located or its saved Audio
         /// Unit is installed. Whether the component is actually present is decided later.
-        var isConvertible:Bool { isBus != true && (!instruments.isEmpty || !thirdPartyAudioUnits.isEmpty) }
+        var isConvertible:Bool { isBus != true && isMaster != true && unresolvedReason==nil && (!instruments.isEmpty || !thirdPartyAudioUnits.isEmpty) }
     }
     struct Report:Codable,Equatable {
         var version=1
@@ -96,6 +101,7 @@ enum MainStagePatch {
         var channels:[Channel]
         var blockers:[String]
         var preservedFiles:[String:String]
+        var concertSelection:String? = nil
         var complete:Bool {blockers.isEmpty}
     }
     enum Failure:LocalizedError {
@@ -160,7 +166,7 @@ enum MainStagePatch {
         var sources:[PerformanceDeconstruction.Source]=[], definitions:[PerformanceDeconstruction.Definition]=[], layers:[String:Layer]=[:]
         for (index,channel) in report.channels.enumerated() {
             let id=digest(Data(((report.preservedFiles["data.plist"] ?? archive)+"/"+channel.file+"/"+String(index)).utf8))
-            var source=PerformanceDeconstruction.Source(id:id,name:channel.name,role:channel.isBus == true ? .sharedBus:.instrument,
+            var source=PerformanceDeconstruction.Source(id:id,name:channel.name,role:channel.isBus == true ? .sharedBus:channel.isMaster == true ? .master:.instrument,
                 file:channel.file,sha256:channel.sha256,sampleReferences:channel.instruments,
                 status:channel.isConvertible && channel.unsupportedInstrumentFamily==nil ? .missingAssets:.unsupported,
                 findings:[channel.nativeInstrumentStatus])
@@ -168,6 +174,8 @@ enum MainStagePatch {
             if channel.hasMIDIState {source.findings.append("Source MIDI routing retained; review its translation.")}
             if channel.isBus == true {
                 source.findings=["Shared bus retained in the source archive. Shared routing is unsupported; it is not duplicated onto instrument strips."]
+            } else if channel.isMaster == true {
+                source.findings=["Master/output/metronome context retained in its original scope; it is not a playable strip or duplicated insert."]
             } else if channel.isConvertible && channel.unsupportedInstrumentFamily==nil {
                 do {
                     let patch=try assembledChannels(report,entries:entries,selected:[index],confirmedEntries:confirmedEntries)
@@ -187,6 +195,7 @@ enum MainStagePatch {
                     }
                 } catch {source.findings.append(error.localizedDescription)}
             }
+            if let scope=channel.sourceScope {source.findings.append("Source hierarchy: "+scope)}
             if var state=layers[id] {
                 source.sourceRecord=state.mainStageSource
                 state.external=nil;state.pluginState=nil;state.mainStageSource=nil
@@ -195,7 +204,7 @@ enum MainStagePatch {
             source.components=components(for:channel,sourceID:id,layer:layers[id],report:report)
             sources.append(source)
         }
-        let document=PerformanceDeconstruction(name:report.name,format:"MainStage patch",sourceArchiveID:archive,
+        let document=PerformanceDeconstruction(name:report.name,format:report.concertSelection==nil ? "MainStage patch":"MainStage concert selection",sourceArchiveID:archive,
             sourceFiles:report.preservedFiles,sources:sources,definitions:definitions,findings:report.blockers)
         guard document.valid else {throw Failure.invalid("The deconstruction report exceeds supported metadata bounds.")}
         return .init(document:document,preparedLayers:layers)
@@ -203,7 +212,7 @@ enum MainStagePatch {
     private static func components(for channel:Channel,sourceID:String,layer:Layer?,report:Report)->[PerformanceDeconstruction.Component] {
         typealias C=PerformanceDeconstruction.Component
         typealias Classification=PerformanceDeconstruction.Classification
-        let scope:PerformanceDeconstruction.Scope=channel.isBus == true ? .sharedBus:.strip
+        let scope:PerformanceDeconstruction.Scope=channel.isBus == true ? .sharedBus:channel.isMaster == true ? .master:.strip
         var result:[C]=[]
         func add(_ key:String,_ name:String,_ kind:PerformanceDeconstruction.ComponentKind,_ classification:Classification,
                  _ detail:String,parameters:[String:String]=[:],effect:AudioEffect?=nil,destination:PerformanceDeconstruction.Destination?=nil,index:Int?=nil,
@@ -214,9 +223,9 @@ enum MainStagePatch {
         if report.preservedFiles[channel.file]==channel.sha256 {
             add("archive","Original channel source",.sourceParameters,.preservedExactly,"Original channel bytes are retained; this is data preservation, not sound equivalence.",parameters:["file":channel.file,"sha256":channel.sha256],destination:.sourceArchive)
         }
-        if channel.isBus != true {
+        if channel.isBus != true && channel.isMaster != true {
             let classification:Classification
-            if channel.unsupportedInstrumentFamily != nil {classification = .unsupported}
+            if channel.unresolvedReason != nil || channel.unsupportedInstrumentFamily != nil {classification = .unsupported}
             else if layer?.external?.kind == .audioUnit || (layer==nil && channel.instruments.isEmpty && !channel.thirdPartyAudioUnits.isEmpty) {classification = .requiresOriginalPlugin}
             else if layer != nil {classification = .approximated}
             else {classification = channel.isConvertible ? .missingAssets:.unsupported}
@@ -474,6 +483,12 @@ enum MainStagePatch {
         let authoredName=engine?["name"] as? String ?? patch.deletingPathExtension().lastPathComponent
         guard authoredName.count<=200 else{throw Failure.invalid("The patch name exceeds the supported length.")}
         var result=Report(name:authoredName,channels:[],blockers:[],preservedFiles:["data.plist":digest(bytes)])
+        if let selected=document["StageKeys.concertSelection"] as? String {
+            guard selected.count<=1000,let hash=document["StageKeys.concertManifestSHA256"] as? String else{throw Failure.invalid("Invalid concert source manifest reference.")}
+            _ = try verifiedRead(patch.appendingPathComponent("concert-manifest.json"),in:patch,sha256:hash)
+            result.preservedFiles["concert-manifest.json"]=hash;result.concertSelection=selected
+            result.blockers.append("Selected concert performance: "+selected+". Other patches remain alternatives in the retained original concert. Parent patch controls, aliases, shared sends and master processing require separate translation.")
+        }
         if document["StageKeys.channelStripOnly"] as? Bool==true {result.blockers.append("Imported channel strip only: parent-patch buses, sends and patch-level MIDI settings were not included in the CST document.")}
         for channel in channels {
             guard let filename=channel["Filename"] as? String,filename==URL(fileURLWithPath:filename).lastPathComponent,filename.lowercased().hasSuffix(".cst") else{throw Failure.invalid("Unsafe or unsupported channel-strip reference.")}
@@ -485,7 +500,10 @@ enum MainStagePatch {
             let instruments=instrumentReferences(data)
             let mappings=data.range(of:Data("MAPlugInParameterMapping".utf8)) != nil || data.range(of:Data("MABaseplateParameterMapping".utf8)) != nil
             let midi=channel["MIDITransform"] != nil
-            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel)))
+            let master=[88,92,96].contains(channel["Channel_instID"] as? Int ?? -1) && channel["Channel_inputIsBus"] as? Bool != true && instruments.isEmpty && !deviceList.contains(where:{$0.isInstrument})
+            let reason=channel["StageKeys.unresolvedReason"] as? String,scope=channel["StageKeys.sourceScope"] as? String
+            guard (reason?.count ?? 0)<=2000,(scope?.count ?? 0)<=1000 else{throw Failure.invalid("Oversized source hierarchy metadata.")}
+            result.channels.append(Channel(name:name,file:filename,sha256:digest(data),instruments:instruments,devices:deviceList,hasMappings:mappings,hasMIDIState:midi,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel),isMaster:master,unresolvedReason:reason,sourceScope:scope))
             if let family=result.channels.last?.unsupportedInstrumentFamily {
                 result.blockers.append("\(name): \(family) has no native StageKeys engine; no substitute instrument will be created.")
             }

@@ -6,10 +6,10 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 
 | Requirement | Current automated evidence | Remaining scope |
 | --- | --- | --- |
-| Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | Concert alternatives and Live Set/pack workflow |
+| Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | MainStageConcertTests covers bounded concert alternatives; Live Set/pack workflow remains |
 | Zones remain inside an instrument | MainStageLayerAssemblyTests, AbletonDeconstructionTests, AbletonSamplerControlTests | Unsupported source-specific mapping semantics remain explicit |
 | Splits/layer assignments and levels | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | Nord partial/disjoint/crossfade topology remains unresolved |
-| Independent edits and volume | Same format tests, StripSoloTests | More source-specific parameter translations |
+| Independent edits and volume | Same format tests, MainStageConcertTests, StripSoloTests | More source-specific parameter translations |
 | Effect scope and source/destination mapping | PerformanceDeconstructionTests, NordEffectMappingTests | Shared/master playback routing remains unsupported and archived |
 | Shared processing is not duplicated | Same component/Nord tests, AbletonDeconstructionTests | Do not equate archived topology with executable sends |
 | Missing sounds permit partial import | MainStageGuidedImportTests, AbletonReviewImportTests, NordProgramTests | Real-source dependencies are local, never public fixtures |

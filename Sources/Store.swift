@@ -652,6 +652,8 @@ final class PerformanceStore: ObservableObject {
         catch {message="Could not save Note Range tags: \(error.localizedDescription)"}
     }
     func previewLibraryRange(_ index:Int,_ layer:Layer?) {libraryRangePreviewIndex=layer == nil ? nil:index;libraryRangePreview=layer}
+    struct ConcertPreview {let id=UUID();let source:URL;let inventory:MainStageConcert.Inventory}
+    @Published private(set) var mainStageConcertPreview:ConcertPreview?
     @Published var mainStageImportReport:MainStagePatch.Report?
     @Published private(set) var mainStageDeconstruction:PerformanceDeconstruction.Plan?
     @Published private(set) var abletonDeconstruction:PerformanceDeconstruction.Plan?
@@ -717,10 +719,15 @@ final class PerformanceStore: ObservableObject {
     /// the default keeps the programmatic one-shot import used by automation and tests.
     func importMainStageAutomatically(_ url:URL,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=true) {
         guard !libraryImportBusy else{return}
+        if url.pathExtension.lowercased()=="concert" {inspectMainStageConcert(url);return}
         importMainStagePatch(url)
-        guard let report=mainStageImportReport,let archive=report.sourceArchiveID else{return}
+        discoverMainStageSources(url,locations:locations,installedAudioUnits:installedAudioUnits,convertAfterDiscovery:convertAfterDiscovery)
+    }
+    private func discoverMainStageSources(_ url:URL,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=false) {
+        guard !libraryImportBusy,let report=mainStageImportReport,let archive=report.sourceArchiveID else{return}
         let retained=saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources/"+archive+"/Source.patch")
-        let names=Set(report.channels.flatMap(\.instruments)),searchLocations=locations ?? (MainStageDiscovery.locations(source:url,retained:retained)+rememberedMainStageLocations())
+        let retainedSamples=report.concertSelection==nil ? retained:retained.appendingPathComponent("Original.concert",isDirectory:true)
+        let names=Set(report.channels.flatMap(\.instruments)),searchLocations=locations ?? (MainStageDiscovery.locations(source:url,retained:retainedSamples)+rememberedMainStageLocations())
         libraryImportCancelRequested=false;libraryImportBusy=true
         Task { @MainActor in
             let scopedURLs=Array(Set(searchLocations.flatMap{[$0.instruments,$0.samples]}))
@@ -768,7 +775,7 @@ final class PerformanceStore: ObservableObject {
                 libraryImportProgress="Preflight complete · \(located) channel(s) ready to verify · \(missing) need original instruments or samples. Review channels and effects before converting. No sounds were added."
                 return
             }
-            importMainStageSamplers(retained,installedAudioUnits:installedAudioUnits,allowPartial:true)
+            importMainStageSamplers(retainedSamples,installedAudioUnits:installedAudioUnits,allowPartial:true)
         }
     }
     var selectedMainStageChannels:Set<Int> {
@@ -789,7 +796,8 @@ final class PerformanceStore: ObservableObject {
     }
     func convertIncludedMainStageSounds() {
         guard let id=mainStageImportReport?.sourceArchiveID,UUID(uuidString:id) != nil else{return}
-        importMainStageSamplers(saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources/"+id+"/Source.patch",isDirectory:true),allowPartial:true)
+        let retained=saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources/"+id+"/Source.patch",isDirectory:true)
+        importMainStageSamplers(mainStageImportReport?.concertSelection==nil ? retained:retained.appendingPathComponent("Original.concert",isDirectory:true),allowPartial:true)
     }
     @Published var libraryImportBusy=false
     private var libraryImportCancelRequested=false
@@ -2812,6 +2820,11 @@ final class PerformanceStore: ObservableObject {
             var preparedAssets=Set<URL>(),committed=false
             defer{if !committed {for asset in preparedAssets {try? FileManager.default.removeItem(at:asset)}}}
             do {
+                if report.concertSelection != nil {
+                    guard let archive=report.sourceArchiveID,UUID(uuidString:archive) != nil else{throw MainStagePatch.Failure.invalid("Invalid retained concert identity.")}
+                    let source=saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources/"+archive+"/Source.patch",isDirectory:true)
+                    try await MainStageConcert.verifyRetained(report,in:source,cancelled:{self.libraryImportCancelRequested})
+                }
                 // A folder explicitly chosen after preflight must be searched even
                 // when discovery already cached candidates. Merge both sources;
                 // never let stale preflight results hide a newly authorized EXS.
@@ -2940,26 +2953,61 @@ final class PerformanceStore: ObservableObject {
             let directory=saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources",isDirectory:true).appendingPathComponent(UUID().uuidString,isDirectory:true)
             var report=try MainStagePatch.retain(url,to:directory)
             report.sourceArchiveID=directory.lastPathComponent
-            let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys]
-            try encoder.encode(report).write(to:saveURL.deletingLastPathComponent().appendingPathComponent("mainstage-import-report.json"),options:.atomic)
-            mainStageImportReport=report
-            mainStageSearches=[]
-            mainStageEffectSelections=[:]
-            mainStageOutcomes=report.channels.enumerated().map{MainStageChannelOutcome(id:$0.offset,name:$0.element.name,state:$0.element.isConvertible ? .pending:.unsupported,detail:$0.element.nativeInstrumentStatus)}
-            mainStageChannelSelection=Set(report.channels.indices.filter{report.channels[$0].isConvertible})
-            let retainedRoot=directory.appendingPathComponent("Source.patch",isDirectory:true)
-            let names=Set(report.channels.flatMap(\.instruments))
-            if !names.isEmpty,!(try MainStagePatch.findSamplerInstruments(names,in:retainedRoot)).isEmpty {
-                libraryImportProgress="Preflight complete. Review channel selection and conversion limitations, then choose Convert Included Instruments. No sounds have been added."
-                return
-            }
-            let audioUnits=report.channels.filter{!$0.thirdPartyAudioUnits.isEmpty}.count
-            if audioUnits>0 {
-                libraryImportProgress="Preflight complete. \(audioUnits) channel(s) saved a third-party Audio Unit, which is hosted when that component is installed here; sampler channels still need their original instrument folder. Review the selection and limitations, then choose Convert Included Instruments. No sounds have been added."
-                return
-            }
-            libraryImportProgress="Preserved \(report.channels.count) channel strips and their original effects, macros and MIDI data. Playback conversion requires \(report.blockers.count) unsupported settings to be translated. No incomplete sound was added."
+            try publishMainStageReport(report,retainedRoot:directory.appendingPathComponent("Source.patch",isDirectory:true))
         }catch{mainStageImportReport=nil;libraryImportProgress=error.localizedDescription}
+    }
+    private func publishMainStageReport(_ report:MainStagePatch.Report,retainedRoot:URL)throws {
+        let names=Set(report.channels.flatMap(\.instruments))
+        var progress="Preserved \(report.channels.count) channel strips. Review original effects, mappings and routing before conversion. No sounds were added."
+        do {
+            if !names.isEmpty,!(try MainStagePatch.findSamplerInstruments(names,in:retainedRoot)).isEmpty {
+                progress="Preflight complete. Review channel selection and conversion limitations, then choose Convert Included Instruments. No sounds have been added."
+            }
+        } catch {progress="Source retained. "+error.localizedDescription+" Choose a narrower instrument/sample folder before conversion."}
+        let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys]
+        try encoder.encode(report).write(to:saveURL.deletingLastPathComponent().appendingPathComponent("mainstage-import-report.json"),options:.atomic)
+        mainStageImportReport=report;mainStageSearches=[];mainStageEffectSelections=[:]
+        mainStageOutcomes=report.channels.enumerated().map{MainStageChannelOutcome(id:$0.offset,name:$0.element.name,state:$0.element.isConvertible ? .pending:.unsupported,detail:$0.element.nativeInstrumentStatus)}
+        mainStageChannelSelection=Set(report.channels.indices.filter{report.channels[$0].isConvertible})
+        libraryImportProgress=progress
+    }
+    func inspectMainStageConcert(_ url:URL) {
+        guard !libraryImportBusy else{return}
+        libraryImportBusy=true;libraryImportCancelRequested=false;mainStageConcertPreview=nil
+        libraryImportProgress="Inspecting concert alternatives…"
+        Task { @MainActor in
+            let access=url.startAccessingSecurityScopedResource()
+            defer{libraryImportBusy=false;if access{url.stopAccessingSecurityScopedResource()}}
+            do {
+                let inventory=try await Task.detached {try MainStageConcert.inspect(url)}.value
+                try checkLibraryImportCancellation()
+                mainStageConcertPreview=ConcertPreview(source:url,inventory:inventory)
+                libraryImportProgress="Choose one concert performance. Other patches remain alternatives; parent channels are reviewed separately. No sounds were added."
+            } catch {libraryImportProgress=error.localizedDescription}
+        }
+    }
+    func prepareMainStageConcert(_ selection:String,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=false) {
+        guard !libraryImportBusy,let preview=mainStageConcertPreview else{return}
+        libraryImportBusy=true;libraryImportCancelRequested=false;mainStageDeconstruction=nil
+        libraryImportProgress="Retaining concert and selected performance…"
+        Task { @MainActor in
+            let access=preview.source.startAccessingSecurityScopedResource()
+            let archive=saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources/"+UUID().uuidString,isDirectory:true)
+            var published=false,handedOff=false
+            defer {
+                if !published {try? FileManager.default.removeItem(at:archive)}
+                if !handedOff {libraryImportBusy=false}
+                if access {preview.source.stopAccessingSecurityScopedResource()}
+            }
+            do {
+                let prepared=try await MainStageConcert.prepare(preview.inventory,source:preview.source,selection:selection,to:archive,cancelled:{self.libraryImportCancelRequested})
+                try checkLibraryImportCancellation()
+                try publishMainStageReport(prepared.report,retainedRoot:prepared.source)
+                published=true;mainStageConcertPreview=nil
+                libraryImportBusy=false;handedOff=true
+                discoverMainStageSources(preview.source,locations:locations,installedAudioUnits:installedAudioUnits,convertAfterDiscovery:convertAfterDiscovery)
+            } catch {libraryImportProgress=error.localizedDescription}
+        }
     }
     private func prepareMainStagePlan() throws -> PerformanceDeconstruction.Plan {
         guard let report=mainStageImportReport else{throw MainStagePatch.Failure.invalid("Import a MainStage patch first.")}

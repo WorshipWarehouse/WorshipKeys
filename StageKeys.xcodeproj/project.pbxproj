@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C0CE07000000000000000001 /* MainStageConcert.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0CE07000000000000000000 /* MainStageConcert.swift */; };
+		C0CE07000000000000000002 /* MainStageConcert.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0CE07000000000000000000 /* MainStageConcert.swift */; };
+
 		AB1700000000000000000001 /* AbletonImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000000 /* AbletonImport.swift */; };
 		AB1700000000000000000002 /* AbletonImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000000 /* AbletonImport.swift */; };
 		B5E7A1100000000000000001 /* SetlistShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E7A1100000000000000000 /* SetlistShare.swift */; };
@@ -152,6 +155,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		C0CE07000000000000000000 /* MainStageConcert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainStageConcert.swift; sourceTree = "<group>"; };
 		AB1700000000000000000000 /* AbletonImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AbletonImport.swift; sourceTree = "<group>"; };
 		B5E7A1100000000000000000 /* SetlistShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetlistShare.swift; sourceTree = "<group>"; };
 		B5E7A1200000000000000000 /* FlexRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlexRouting.swift; sourceTree = "<group>"; };
@@ -350,6 +354,7 @@
 				E8540F9651B0A97E3C0F205F /* LibraryBrowserModel.swift */,
 				401A825391CD4FD9156CDAD3 /* LibraryBulkImport.swift */,
 				BF19AE10AF935A93F773287B /* MainStagePatch.swift */,
+				C0CE07000000000000000000 /* MainStageConcert.swift */,
 				962F0837772F2E48134446E8 /* MainStageProcessing.swift */,
 				4A18F515EF20650FB9ED6539 /* MIDIControlLearnView.swift */,
 				C00F1F02C3CF4226328A4FA9 /* MIDIControlTarget.swift */,
@@ -536,6 +541,7 @@
 				085A3A95E7337305564BF6F4 /* MIDIInput.swift in Sources */,
 				BD5C35B6C4653F9D14F7828C /* MIDIPrograms.swift in Sources */,
 				AE7C2C135DCBDDF5E103EA55 /* MainStagePatch.swift in Sources */,
+				C0CE07000000000000000001 /* MainStageConcert.swift in Sources */,
 				789B8CDE6788D56C6313A863 /* MainStageProcessing.swift in Sources */,
 				9298D4E48695EABF6381E98D /* Models.swift in Sources */,
 				AD43F530C2349718EBE26E3B /* PatchWorkflowViews.swift in Sources */,
@@ -599,6 +605,7 @@
 				B5BB778F702D378AEDE8E666 /* MIDIInput.swift in Sources */,
 				0AE3EF986C8F8C67E7E699E7 /* MIDIPrograms.swift in Sources */,
 				8B02C35130C5B97BE58EFC51 /* MainStagePatch.swift in Sources */,
+				C0CE07000000000000000002 /* MainStageConcert.swift in Sources */,
 				A65CF74F62BA2486A7B514DB /* MainStageProcessing.swift in Sources */,
 				5B101BD32A02729CC503E34B /* Models.swift in Sources */,
 				07872334804148E557BB8C0A /* PatchWorkflowViews.swift in Sources */,
