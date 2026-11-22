@@ -109,3 +109,182 @@ enum NordNative {
         return Prepared(sound:ExternalSound(kind:.samplerPreset,name:preview.name,fileName:preset.lastPathComponent,nativeSampler:program),identity:preview.identity,assets:[preset,samples])
     }
 }
+
+/// Consumes data exported by the separately installed OpenNord decoder. No Nord
+/// binary layout, lookup tables or synthesis implementation is embedded here.
+enum NordProgram {
+    static let schema="org.universalworshipkeys.opennord.program.v1"
+    struct Preview {
+        let bytes:Data, original:Data, identity:String
+        let plan:PerformanceDeconstruction.Plan
+        let decoderRevision:String
+    }
+    private static func fail(_ message:String)throws->Never {throw NordBundle.Failure(reason:message)}
+    static func read(_ url:URL)throws->Data {try RecoverableSessionFile.read(url,limit:16_000_000)}
+    static func preview(_ bytes:Data,archiveID:String,replacements:[String:String]=[:],entries:[LibrarySound]=[])throws->Preview {
+        guard bytes.count<=16_000_000,
+              let envelope=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+              envelope["schema"] as? String==schema,envelope["model"] as? String=="ns4",
+              let decoder=envelope["decoder"] as? [String:Any],decoder["repository"] as? String=="WorshipWarehouse/opennord",
+              decoder["license"] as? String=="AGPL-3.0-or-later",let revision=decoder["revision"] as? String,
+              revision.utf8.count==40,revision.utf8.allSatisfy({(48...57).contains($0)||(97...102).contains($0)}),
+              let originalRecord=envelope["source"] as? [String:Any],let encoded=originalRecord["bytes"] as? String,
+              encoded.count<=2_700_000,let original=Data(base64Encoded:encoded),(44...2_000_000).contains(original.count),original.prefix(4)==Data("CBIN".utf8),
+              originalRecord["sha256"] as? String==AssetDigest.sha256(original),
+              let program=envelope["program"] as? [String:Any],program["parsed"] as? Bool==true,
+              program["kind"] as? String=="program",let name=program["name"] as? String,!name.isEmpty,name.count<=180,
+              let sectionRecords=program["layers"] as? [[String:Any]],(1...7).contains(sectionRecords.count),
+              let parameters=envelope["parameters"] as? [[String:Any]],parameters.count<=8192 else {
+            try fail("Invalid or unsupported OpenNord program envelope. Re-export with the local decoder tool.")
+        }
+        let hash=AssetDigest.sha256(original),envelopeHash=AssetDigest.sha256(bytes)
+        let scene=program["activeScene"] as? String ?? "I"
+        guard ["I","II"].contains(scene) else{try fail("Unknown Nord scene; no activation state was guessed.")}
+        var sources:[PerformanceDeconstruction.Source]=[],layers:[String:Layer]=[:],definitions:[PerformanceDeconstruction.Definition]=[]
+        var identities=Set<String>()
+        for section in sectionRecords {
+            guard let kind=section["kind"] as? String,["piano","organ","synth"].contains(kind),
+                  let letter=section["id"] as? String,(kind=="synth" ? ["A","B","C"]:["A","B"]).contains(letter),
+                  identities.insert(kind+letter).inserted else{try fail("Invalid or duplicate Nord section identity.")}
+            let id=MainStagePatch.digest(Data((hash+"/"+kind+"/"+letter).utf8))
+            let title=kind.capitalized+" "+letter
+            var state=Layer(name:title,instrument:-1,gain:1)
+            let token=String(id.prefix(32))
+            let uuid=String(token.prefix(8))+"-"+String(token.dropFirst(8).prefix(4))+"-"+String(token.dropFirst(12).prefix(4))+"-"+String(token.dropFirst(16).prefix(4))+"-"+String(token.dropFirst(20))
+            state.id=UUID(uuidString:uuid)!
+            var notes=["Nord \(kind) engine/assets are not bundled. This source is silent until an authorized replacement is explicitly chosen."]
+            var componentRecords:[PerformanceDeconstruction.Component]=[]
+            func add(_ key:String,_ name:String,_ componentKind:PerformanceDeconstruction.ComponentKind,
+                     _ classification:PerformanceDeconstruction.Classification,_ detail:String,
+                     _ values:[String:String]=[:],_ destination:PerformanceDeconstruction.Destination = .sourceArchive) throws {
+                let row=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/"+key).utf8)),name:name,kind:componentKind,scope:.strip,classification:classification,detail:detail,parameters:values,destination:destination)
+                guard row.valid else{try fail("Decoded Nord component metadata exceeds supported bounds.")};componentRecords.append(row)
+            }
+            let enabledKey=scene=="II" ? "enabledSceneII":"enabled"
+            let enabled=section[enabledKey] as? Bool
+            state.muted=enabled != true
+            if enabled==nil {notes.append("Active-scene activation was not decoded; source starts muted.")}
+            if let octave=section["octaveShift"] as? Int,(-2...2).contains(octave) {state.octave=octave}
+            else if section["octaveShift"] != nil {notes.append("Octave shift is outside the destination range and remains archive-only.")}
+            if let sustain=section["sustainPedal"] as? Bool {state.blockSustain = !sustain}
+            let volume=(section["volume"] as? [String:Any])?["value"] as? String
+            if let volume,volume.hasSuffix(" dB"),let db=Float(volume.dropLast(3)),db.isFinite,(-120...0).contains(db) {state.gain=pow(10,db/20)}
+            else if volume=="-inf dB" || volume=="-∞ dB" {state.gain=0}
+            else {notes.append("Volume units/range are unresolved; replacement playback is not admitted.")}
+            let geometry=try keyRange(section,parameters:parameters)
+            if let range=geometry.range {state.low=range.lowerBound;state.high=range.upperBound}
+            else {notes.append(geometry.note)}
+            let pan=(section["pan"] as? [String:Any])?["value"] as? String
+            if let pan,pan != "0.0" {notes.append("Nord pan scaling is unverified; retained source pan is not guessed into a native control.")}
+            let refs: [String]
+            if kind=="piano",let model=section["pianoModelId"] as? NSNumber {refs=["Nord piano model "+model.stringValue+" · "+(section["pianoModelName"] as? String ?? "Unknown") ]}
+            else if section["source"] as? String=="samples",let sample=section["sample"] as? [String:Any],let model=sample["id"] as? NSNumber {refs=["Nord sample "+model.stringValue+" · "+(sample["name"] as? String ?? "Unknown")]}
+            else {refs=[]}
+            var source=PerformanceDeconstruction.Source(id:id,name:title,role:.instrument,file:"program.ns4p",sha256:hash,sampleReferences:refs,status:refs.isEmpty ? .unsupported:.missingAssets,findings:notes)
+            var prepared=state
+            if let entryID=replacements[id] {
+                guard let entry=entries.first(where:{$0.id==entryID}),let sound=entry.sound,
+                      geometry.range != nil,volume != nil,!notes.contains(where:{$0.contains("Volume units/range")}),
+                      (pan==nil || pan=="0.0"),section["octaveShift"]==nil || (-2...2).contains(section["octaveShift"] as? Int ?? 999) else {
+                    try fail("\(title): replacement requires a valid library sound and supported split/level/pan/transpose settings. No source sound was invented.")
+                }
+                prepared.external=sound;prepared.pluginState=entry.layer?.pluginState
+                prepared.channelSettings=entry.layer?.channelSettings ?? ChannelSettings()
+                let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+                let definitionID=AssetDigest.sha256(try encoder.encode(sound))
+                if !definitions.contains(where:{$0.id==definitionID}) {definitions.append(.init(id:definitionID,sound:sound))}
+                source.definitionID=definitionID;source.status = .translated
+                source.findings.append("Explicit replacement: \(entry.name). This is a user-selected substitute, not a reconstruction of the Nord engine or its timbre.")
+            }
+            try add("instrument",title+" instrument",.instrument,prepared.external == nil ? (refs.isEmpty ? .unsupported:.missingAssets):.approximated,
+                    prepared.external == nil ? "Original Nord engine/assets are unresolved; no fallback synthesizer or sample was generated.":"Explicit authorized library replacement. Nord timbre and synthesis behavior are not reproduced.",
+                    ["engine":kind,"source":section["source"] as? String ?? kind,"dependencies":refs.joined(separator:", ")],prepared.external == nil ? .sourceArchive:.instrumentDefinition)
+            try add("settings","Section performance settings",.stripSettings,.approximated,
+                    "Decoded base level, active-scene activation, octave and sustain policy are recorded. Split translation: "+geometry.note+" Morph assignments remain archive-only.",
+                    ["scene":scene,"enabled":enabled.map(String.init) ?? "unknown","volume":volume ?? "unknown","pan":pan ?? "not decoded","kbZones":section["kbZones"] as? String ?? "unknown"],.strip)
+            try add("parameters","Original decoded section parameters",.sourceParameters,.preservedExactly,
+                    "Decoded parameter values and unknown fields are retained in program.uwknord; original program bytes are retained separately. This is data preservation, not behavior equivalence.",try flattened(section))
+            for key in ["fxMod1","fxMod2","ampSimEq","comp","delay","reverb"] {
+                if let effect=section[key] as? [String:Any] {
+                    try add(key,key,.processor,.unsupported,"Section-local Nord effect parameters are retained. No native algorithm or unit mapping is claimed or activated.",try flattened(effect))
+                }
+            }
+            try add("midi","Morph, controller and MIDI routing",.midi,.unsupported,"Decoded morph/pedal/controller assignments remain in the archive. Only the base sustain policy is applied; external routing, arp and scene switching are not reconstructed.")
+            source.stripState=state;source.components=componentRecords
+            sources.append(source);layers[id]=prepared
+        }
+        guard Set(replacements.keys).isSubset(of:Set(sources.map(\.id))) else{try fail("Unknown replacement source identity.")}
+        if let effects=program["organFx"] as? [String:Any],!effects.isEmpty {
+            let id=MainStagePatch.digest(Data((hash+"/shared-organ-effects").utf8))
+            let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared organ processing",kind:.processor,scope:.sharedBus,classification:.unsupported,detail:"One shared organ chain is retained; it is not duplicated onto Organ A and B.",parameters:try flattened(effects),destination:.sourceArchive)
+            sources.append(.init(id:id,name:"Organ shared effects",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+        }
+        let warnings=program["warnings"] as? [String] ?? []
+        let document=PerformanceDeconstruction(name:name,format:"Nord Stage 4 / OpenNord",sourceArchiveID:archiveID,
+            sourceFiles:["program.ns4p":hash,"program.uwknord":envelopeHash],sources:sources,definitions:definitions,
+            findings:["Decoder: WorshipWarehouse/opennord @ "+revision,"Retained decoded scene "+scene+". Other scenes, shared routing and source DSP remain unverified."]+warnings)
+        guard document.valid else{try fail("Nord source report exceeds supported metadata bounds.")}
+        return Preview(bytes:bytes,original:original,identity:envelopeHash,plan:.init(document:document,preparedLayers:layers),decoderRevision:revision)
+    }
+    private static func flattened(_ object:[String:Any])throws->[String:String] {
+        var result:[String:String]=[:],omitted=0
+        func visit(_ value:Any,_ path:String,_ depth:Int)throws {
+            guard depth<12,path.count<=100 else{try fail("Decoded source parameter structure exceeds display bounds; original input is unchanged.")}
+            if let dictionary=value as? [String:Any] {for key in dictionary.keys.sorted(){try visit(dictionary[key]!,path.isEmpty ? key:path+"."+key,depth+1)}}
+            else if let array=value as? [Any] {for (index,item) in array.enumerated(){try visit(item,path+"[\(index)]",depth+1)}}
+            else {
+                guard result.count<127 else{omitted+=1;return}
+                let string:String
+                if let number=value as? NSNumber,CFGetTypeID(number)==CFBooleanGetTypeID() {string=number.boolValue ? "true":"false"}
+                else {string=value is NSNull ? "null":String(describing:value)}
+                guard string.count<=2000 else{try fail("Decoded source parameter exceeds display bounds.")};result[path]=string
+            }
+        }
+        try visit(object,"",0)
+        if omitted>0 {result["Additional retained parameters"]="\(omitted) more fields remain in the original program.uwknord archive; this is a bounded preview."}
+        return result
+    }
+    private static func keyRange(_ section:[String:Any],parameters:[[String:Any]])throws->(range:ClosedRange<Int>?,note:String) {
+        func display(_ name:String)->String? {
+            let matches=parameters.filter{$0["group"] as? String=="m" && $0["baseName"] as? String==name && $0["morph"] as? Bool != true}
+            return matches.count==1 ? matches[0]["display"] as? String:nil
+        }
+        guard let mask=section["kbZones"] as? String,mask.count==4,mask.allSatisfy({$0=="1" || $0=="o"}) else{return (nil,"Unknown key-zone mask retained; no full-range replacement was assumed.")}
+        if display("split on/off")=="off" || mask=="1111" {return (0...127,"Full keyboard (split off or every zone assigned).")}
+        guard display("split on/off")=="on" else{return (nil,"Global split activation was not decoded.")}
+        var points:[Int]=[]
+        for pair in ["1-2","2-3","3-4"] {
+            let prefix="KB zones "+pair+" split point"
+            guard display(prefix+" on/off")=="on",display(prefix+" Xfade")=="none",let note=display(prefix),let value=midiNote(note) else {
+                return (nil,"Partial split topology or crossfade remains archive-only; no approximate range is activated.")
+            }
+            points.append(value)
+        }
+        guard points[0]<points[1],points[1]<points[2] else{return (nil,"Nonascending split points remain archive-only.")}
+        let selected=Array(mask).enumerated().filter{$0.element=="1"}.map(\.offset)
+        guard let first=selected.first,let last=selected.last,selected.count==last-first+1 else{return (nil,"Disjoint or empty zone assignment cannot be represented by one contiguous strip range.")}
+        let low=first==0 ? 0:points[first-1],high=last==3 ? 127:points[last]-1
+        return (low...high,"Contiguous hard split \(low)–\(high); note labels use MIDI C4=60. Hardware split-boundary verification remains pending.")
+    }
+    private static func midiNote(_ note:String)->Int? {
+        let letters:[Character:Int]=["C":0,"D":2,"E":4,"F":5,"G":7,"A":9,"B":11]
+        guard let first=note.first,let pitch=letters[first] else{return nil}
+        var tail=String(note.dropFirst()),adjustment=0
+        if tail.hasPrefix("#") {adjustment=1;tail.removeFirst()}
+        else if tail.hasPrefix("b") {adjustment = -1;tail.removeFirst()}
+        guard let octave=Int(tail),(-1...9).contains(octave) else{return nil}
+        let value=12*(octave+1)+pitch+adjustment
+        return (1...127).contains(value) ? value:nil
+    }
+    static func retain(_ preview:Preview,to destination:URL)throws {
+        let manager=FileManager.default
+        guard !manager.fileExists(atPath:destination.path) else{try fail("Source archive already exists; nothing overwritten.")}
+        try manager.createDirectory(at:destination,withIntermediateDirectories:true)
+        do {
+            for (name,data) in [("program.ns4p",preview.original),("program.uwknord",preview.bytes)] {
+                let target=destination.appendingPathComponent(name);try data.write(to:target,options:.atomic)
+                guard AssetDigest.sha256(try Data(contentsOf:target))==preview.plan.document.sourceFiles[name] else{try fail("Source archive hash verification failed.")}
+            }
+        } catch {try? manager.removeItem(at:destination);throw error}
+    }
+}

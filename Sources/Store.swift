@@ -654,6 +654,8 @@ final class PerformanceStore: ObservableObject {
     func previewLibraryRange(_ index:Int,_ layer:Layer?) {libraryRangePreviewIndex=layer == nil ? nil:index;libraryRangePreview=layer}
     @Published var mainStageImportReport:MainStagePatch.Report?
     @Published private(set) var mainStageDeconstruction:PerformanceDeconstruction.Plan?
+    @Published private(set) var nordProgramPreview:NordProgram.Preview?
+    @Published private(set) var nordProgramReplacements:[String:String]=[:]
     @Published var mainStageChannelSelection:Set<Int>?
     @Published var mainStageOutcomes:[MainStageChannelOutcome]=[]
     @Published var mainStageSearches:[MainStageDiscovery.Search]=[]
@@ -2205,6 +2207,40 @@ final class PerformanceStore: ObservableObject {
             if cancellation.requested {throw CancellationError()}
             return (bytes,try NordNative.preview(bytes))
         }
+    }
+    func inspectNordProgram(_ url:URL) {
+        guard !libraryImportBusy else{return}
+        let access=url.startAccessingSecurityScopedResource()
+        defer {if access{url.stopAccessingSecurityScopedResource()}}
+        do {
+            let candidate=try NordProgram.preview(NordProgram.read(url),archiveID:UUID().uuidString)
+            nordProgramPreview=candidate;nordProgramReplacements=[:]
+            libraryImportProgress="Nord sections decoded. Review missing sounds, split limitations and shared processing before importing."
+        } catch {nordProgramPreview=nil;nordProgramReplacements=[:];message=error.localizedDescription}
+    }
+    func setNordProgramReplacement(_ sourceID:String,_ entryID:String?) {
+        guard !libraryImportBusy,let reviewed=nordProgramPreview else{return}
+        var replacements=nordProgramReplacements;replacements[sourceID]=entryID
+        do {
+            let updated=try NordProgram.preview(reviewed.bytes,archiveID:reviewed.plan.document.sourceArchiveID,replacements:replacements,entries:librarySounds)
+            nordProgramReplacements=replacements;nordProgramPreview=updated
+        } catch {message=error.localizedDescription}
+    }
+    func assembleNordProgram(including selection:Set<String>?=nil) {
+        guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=nordProgramPreview else{return}
+        do {
+            let current=try NordProgram.preview(reviewed.bytes,archiveID:reviewed.plan.document.sourceArchiveID,replacements:nordProgramReplacements,entries:librarySounds)
+            guard current.plan.document==reviewed.plan.document,current.plan.preparedLayers==reviewed.plan.preparedLayers else {
+                nordProgramPreview=current
+                throw NordBundle.Failure(reason:"The sound library changed. Review the updated Nord sections before importing.")
+            }
+            let candidate=try current.plan.assemble(including:selection)
+            let archive=saveURL.deletingLastPathComponent().appendingPathComponent("Nord Program Sources",isDirectory:true).appendingPathComponent(current.plan.document.sourceArchiveID,isDirectory:true)
+            try NordProgram.retain(current,to:archive)
+            setlist.patches.append(candidate);choose(setlist.patches.count-1);save()
+            nordProgramPreview=nil;nordProgramReplacements=[:]
+            message="Imported Nord sections. Original engines/assets and source effects remain unresolved unless explicitly replaced; review the saved source report."
+        } catch {message=error.localizedDescription}
     }
     func inspectNordBundle(_ url:URL) {
         guard !libraryImportBusy else{return}

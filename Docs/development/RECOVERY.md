@@ -42,3 +42,13 @@ versus active processor mappings, evidence requirements, instrument/effect ident
 legacy-report decoding, current-schema persistence and generated native playback.
 The first replay stopped before the last two edits because its filesystem guard
 blocked a Python runtime import; those edits were applied and the final tests rerun.
+
+Nord Stage 4 decoded-envelope adapter, review UI, separate source descriptors,
+explicit library replacements and original-byte retention are restored. The final
+NordProgramTests passes: generated replacement instruments play through the actual
+Store input path on opposite sides of the split boundary, independent edits/reorder,
+preset saving and session reopen retain their structure. Three initial adapter/IR/
+MainStage regressions also passed before restoring the final split assertions.
+The external OpenNord checkout and dependencies are not restored yet; no fresh
+end-to-end binary decoder run is claimed. Current optional decoder documentation
+contains historical tested-revision evidence, distinct from this recovery run.

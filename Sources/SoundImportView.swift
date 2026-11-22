@@ -3,14 +3,43 @@ import UniformTypeIdentifiers
 
 struct SoundImportView:View {
     @EnvironmentObject private var store:PerformanceStore
-    private enum ImportChoice { case file, library, samples, mainStage, mainStageSamples, backup }
+    private enum ImportChoice { case file, library, samples, mainStage, mainStageSamples, nordProgram, backup }
     @State private var choosing=false
     @State private var choice:ImportChoice = .file
     @State private var pending:URL?
     @State private var status:String?
     @State private var stripSelection:Set<String>?
+    @State private var nordStripSelection:Set<String>?
     @State private var portableSelection:Set<String>?
     @State private var effectRequest:MainStageEffectSelectionRequest?
+    private var nordProgramCard:some View {
+        Group {
+            if let preview=store.nordProgramPreview {
+                VStack(alignment:.leading,spacing:12) {
+                    Text("Nord Stage 4 · "+preview.plan.document.name).font(.headline)
+                    Text("Each section is a separate instrument strip. Programs contain references, not playable Nord audio. Choose an authorized library replacement explicitly, or retain a silent unresolved source. Shared organ effects remain separate.").font(.caption)
+                    ForEach(preview.plan.document.sources) {source in
+                        VStack(alignment:.leading,spacing:4) {
+                            if source.role == .instrument {
+                                Toggle(source.name+" · "+source.compatibilityTitle,isOn:Binding(get:{nordStripSelection?.contains(source.id) ?? true},set:{selected in
+                                    var ids=nordStripSelection ?? Set(preview.plan.document.sources.filter{$0.role == .instrument}.map(\.id))
+                                    if selected {ids.insert(source.id)} else {ids.remove(source.id)};nordStripSelection=ids
+                                }))
+                                Picker("Replacement for "+source.name,selection:Binding(get:{store.nordProgramReplacements[source.id] ?? ""},set:{store.setNordProgramReplacement(source.id,$0.isEmpty ? nil:$0)})) {
+                                    Text("Unresolved — keep original descriptor").tag("")
+                                    ForEach(store.librarySounds.filter{$0.sound != nil}) {entry in Text(entry.name).tag(entry.id)}
+                                }
+                            } else {Text(source.name+" · shared processing retained").font(.headline)}
+                            if let state=source.stripState {Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · \(state.muted ? "Inactive":"Active") in saved scene").font(.caption)}
+                            ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption)}
+                            SourceComponentReport(source:source)
+                        }
+                    }
+                    Button("Create Patch with Reviewed Nord Sections") {store.assembleNordProgram(including:nordStripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(nordStripSelection?.count ?? preview.plan.document.sources.filter{$0.role == .instrument}.count))
+                }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
+            }
+        }
+    }
     var body:some View {
         EditorFrame(title:"Import Sounds",width:780,height:760) {
             ScrollView {
@@ -34,10 +63,12 @@ struct SoundImportView:View {
                 Text("IMPORT FROM").font(StageTheme.font(11,weight:.bold)).tracking(1.2).foregroundStyle(.secondary)
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:12) {
                     ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Patch or channel strip · choose the effects that fill StageKeys’ visible slots",accent:StageTheme.selected){choice = .mainStage;choosing=true}
-                    ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
+                    ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle or decoded UWKNORD program, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
                     ImportSourceCard(icon:"folder.badge.plus",title:"Sampler Folder",detail:"Scan a folder for EXS and AUPRESET instruments with their original samples",accent:StageTheme.colors[2]){choice = .library;choosing=true}
+                    ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 section report · review sources and choose authorized replacement sounds",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
                     ImportSourceCard(icon:"shippingbox.fill",title:"Sound Pack",detail:"Install a personal StageKeys pack or a separately downloaded sound library",accent:StageTheme.colors[3]){choice = .backup;choosing=true}
                 }
+                nordProgramCard
                 nordBundleCard
                 nordPreviewCard
                 HStack(spacing:10) {
@@ -137,11 +168,13 @@ struct SoundImportView:View {
             }.overlay(alignment:.bottom) {
                 if store.libraryImportBusy {Button("Cancel Import Before Commit") {store.cancelLibraryImport()}.buttonStyle(StageButtonStyle()).padding().background(StageTheme.base)}
             }
-        }.fileImporter(isPresented:$choosing,allowedContentTypes:choice == .file ? [.audio,.data] : choice == .mainStage ? [.package,.folder,.data] : choice == .backup ? [.folder,.data]:[.folder],allowsMultipleSelection:choice == .file) {result in
+        }.fileImporter(isPresented:$choosing,allowedContentTypes:choice == .file ? [.audio,.data] : choice == .nordProgram ? [.data] : choice == .mainStage ? [.package,.folder,.data] : choice == .backup ? [.folder,.data]:[.folder],allowsMultipleSelection:choice == .file) {result in
             switch result {
             case .success(let urls):
                 guard let url=urls.first else {status="Choose at least one file or folder.";return}
                 switch choice {
+                case .nordProgram:
+                    store.inspectNordProgram(url);nordStripSelection=nil;status=nil
                 case .file where urls.count > 1:
                     // One transaction, so a failure or cancellation leaves the catalog unchanged.
                     // Sampler instruments need their own sample folder, so those stay one at a time.
@@ -149,6 +182,7 @@ struct SoundImportView:View {
                     else {status="Import Nord pianos/bundles, MainStage patches, sound packs, EXS and AUPRESET one at a time. Select audio or sound-bank files together."}
                 case .file:
                     if url.pathExtension.lowercased()=="stagekeyspack" {store.importLibraryBackup(url);status=nil}
+                    else if url.pathExtension.lowercased()=="uwknord" {store.inspectNordProgram(url);nordStripSelection=nil;status=nil}
                     else if url.pathExtension.lowercased()=="npno" {store.inspectNordSound(url);status=nil}
                     else if url.pathExtension.lowercased()=="ns4pbundle" {store.inspectNordBundle(url);status=nil}
                     else if ["patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,convertAfterDiscovery:false);status=nil}
