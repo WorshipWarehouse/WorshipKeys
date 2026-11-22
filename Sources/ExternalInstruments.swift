@@ -781,6 +781,12 @@ final class ExternalInstrumentRack {
                 try SamplerRendering.configure(sampler,offline:engine.isInManualRenderingMode,resident:sound.nativeSampler != nil || sound.kind == .sample)
                 if sound.kind == .soundBank {
                     try sampler.loadSoundBankInstrument(at: file, program: sound.program, bankMSB: sound.bankMSB, bankLSB: sound.bankLSB)
+                    // Register after attachment: snapshot pruning intentionally
+                    // removes unattached units before a graph transaction begins.
+                    try install(sampler,channel:channel,ready:configureCandidate) {
+                        self.samplerRegistry.storeBank(sampler,bank:BankRecipe(file:file,program:sound.program,msb:sound.bankMSB,lsb:sound.bankLSB))
+                    }
+                    completion(.success(()));return
                 } else if sound.kind == .samplerPreset {
                     try Self.verifySamples(file)
                     try install(sampler, channel: channel, ready: configureCandidate) { let document=try SamplerAttack.load(sampler,file:file,minimum:attackMinimum,curve:hostVelocityCurve);self.rememberSampler(sampler,document:document) }
@@ -835,7 +841,10 @@ final class ExternalInstrumentRack {
     private func prepareActiveSamplerResources() throws {
         let active = Set(activeSamplers().map(ObjectIdentifier.init))
         for (sampler, state) in samplerState() where active.contains(ObjectIdentifier(sampler)) {
-            try Self.verifyReferences(state)
+            switch state {
+            case .bank(let bank):guard Self.readableFile(bank.file) else{throw ExternalInstrumentError.missingFile}
+            case .preset(let document):try Self.verifyReferences(document)
+            }
         }
     }
     private func mixerState() -> [(AVAudioMixerNode, Float, Float)] {
@@ -848,9 +857,13 @@ final class ExternalInstrumentRack {
         }
         return nodes.map { ($0, $0.outputVolume, $0.pan) }
     }
-    private func restoreMixers(_ state: [(AVAudioMixerNode, Float, Float)]) {
+    private func restoreMixers(_ state: [(AVAudioMixerNode, Float, Float)],resetPan:Bool=false) {
         for (node, gain, pan) in state where node.engine === engine {
-            node.outputVolume = gain; node.pan = pan
+            node.outputVolume = gain
+            // Reconnection can reset the effective panner while its property
+            // retains the old value. Invalidate it while rollback is stopped.
+            if resetPan {node.pan = pan==0 ? 1:0}
+            node.pan = pan
         }
         // Mixer snapshots describe topology, not permission to revive a tail
         // that Panic or its deadline has already made permanently silent.
@@ -866,10 +879,13 @@ final class ExternalInstrumentRack {
     /// document state and, in DEBUG, the teardown ledger. Entries hold samplers
     /// weakly, so the registry can never keep a detached sampler alive; the
     /// document is the only state kept for a live sampler.
+    private struct BankRecipe {let file:URL;let program,msb,lsb:UInt8}
+    private enum SamplerSnapshot {case preset([String:Any]),bank(BankRecipe)}
     private final class SamplerRegistry {
         private struct Entry {
             weak var sampler: AVAudioUnitSampler?
             var document: [String: Any]?
+            var bank:BankRecipe? = nil
         }
         private var entries: [ObjectIdentifier: Entry] = [:]
         private struct WeakSampler { weak var value: AVAudioUnitSampler?; init(_ sampler: AVAudioUnitSampler) { value = sampler } }
@@ -882,10 +898,17 @@ final class ExternalInstrumentRack {
         #endif
         func track(_ sampler: AVAudioUnitSampler) {
             let id = ObjectIdentifier(sampler)
-            entries[id] = Entry(sampler: sampler, document: entries[id]?.document)
+            let previous=entries[id],same=previous?.sampler === sampler
+            entries[id] = Entry(sampler:sampler,document:same ? previous?.document:nil,bank:same ? previous?.bank:nil)
         }
         func store(_ sampler: AVAudioUnitSampler, document: [String: Any]?) {
             entries[ObjectIdentifier(sampler)] = Entry(sampler: sampler, document: document)
+        }
+        func storeBank(_ sampler:AVAudioUnitSampler,bank:BankRecipe) {
+            entries[ObjectIdentifier(sampler)]=Entry(sampler:sampler,document:nil,bank:bank)
+        }
+        func bank(for sampler:AVAudioUnitSampler)->BankRecipe? {
+            guard let entry=entries[ObjectIdentifier(sampler)],entry.sampler === sampler else{return nil};return entry.bank
         }
         func hasNativeDocument(_ sampler: AVAudioUnitSampler) -> Bool {
             guard let entry = entries[ObjectIdentifier(sampler)], entry.sampler === sampler else { return false }
@@ -947,6 +970,9 @@ final class ExternalInstrumentRack {
         try samplerRegistry.verifyDisposals(generation: graphGeneration, engineRunning: engine.isRunning)
     }
     private func rememberSampler(_ sampler:AVAudioUnitSampler,document:[String:Any]?=nil) {
+        // A bank-backed sampler must keep its original loading recipe. Generic
+        // preset replay of exported bank state can corrupt platform bank lifetime.
+        if samplerRegistry.bank(for:sampler) != nil {return}
         if let document,document["StageKeys.NativeSampler"] != nil {
             samplerRegistry.store(sampler, document: document);return
         }
@@ -970,21 +996,31 @@ final class ExternalInstrumentRack {
             samplerRegistry.store(sampler, document: state)
         }
     }
-    private func samplerState() -> [(AVAudioUnitSampler,[String:Any])] {
+    private func samplerState() -> [(AVAudioUnitSampler,SamplerSnapshot)] {
         // Enumerate only owned samplers. AVAudioEngine.attachedNodes can create
         // the input singleton and trigger microphone access in a playback app.
         samplerRegistry.prune(engine: engine)
         return samplerRegistry.live().compactMap { sampler in
+            if let bank=samplerRegistry.bank(for:sampler) {return (sampler,.bank(bank))}
             rememberSampler(sampler)
             guard let state=samplerRegistry.document(for: sampler) else{return nil}
-            return (sampler,state)
+            return (sampler,.preset(state))
         }
     }
     #if DEBUG
     private(set) var samplerRestorationCount = 0
     #endif
-    private func restoreSamplers(_ states:[(AVAudioUnitSampler,[String:Any])]) throws {
-        for (sampler,state) in states where sampler.engine === engine {
+    private func restoreSamplers(_ states:[(AVAudioUnitSampler,SamplerSnapshot)]) throws {
+        for (sampler,snapshot) in states where sampler.engine === engine {
+            if case .bank(let bank)=snapshot {
+                try sampler.loadSoundBankInstrument(at:bank.file,program:bank.program,bankMSB:bank.msb,bankLSB:bank.lsb)
+                samplerRegistry.storeBank(sampler,bank:bank)
+                #if DEBUG
+                samplerRestorationCount += 1
+                #endif
+                continue
+            }
+            guard case .preset(let state)=snapshot else{continue}
             // loadInstrument resolves document file references; assigning state
             // alone can retain metadata without repopulating offline sample data.
             let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".aupreset")
@@ -1072,7 +1108,7 @@ final class ExternalInstrumentRack {
             mixers: (nodes.compactMap { $0 as? AVAudioMixerNode } + [engine.mainMixerNode]).map { ($0, $0.outputVolume, $0.pan) },
             effects: nodes.compactMap { ($0 as? AVAudioUnit)?.auAudioUnit as? BuiltinEffectUnit }.map { ($0, $0.configurationSnapshot()) }, branches: branches)
     }
-    private func restoreGraph(_ snapshot: Rollback, samplers: [(AVAudioUnitSampler, [String: Any])], states: [(AVAudioUnit, [String: Any])], wasRunning: Bool) throws {
+    private func restoreGraph(_ snapshot: Rollback, samplers: [(AVAudioUnitSampler, SamplerSnapshot)], states: [(AVAudioUnit, [String: Any])], wasRunning: Bool) throws {
         engine.stop()
         // A failed edit may have attached the bank to a candidate mixer that is
         // about to be discarded. Reconcile before detaching nodes: AVAudioEngine
@@ -1106,7 +1142,7 @@ final class ExternalInstrumentRack {
         try injectGraphFault(.restoreSamplers)
         #endif
         try restoreSamplers(samplers)
-        restoreMixers(snapshot.mixers)
+        restoreMixers(snapshot.mixers,resetPan:true)
         replayNotes()
         try validateSamplerDisposals()
         if wasRunning {
@@ -1143,7 +1179,7 @@ final class ExternalInstrumentRack {
     private struct GraphEdit {
         var rollback: Rollback
         var mixers: [(AVAudioMixerNode, Float, Float)]
-        var samplers: [(AVAudioUnitSampler, [String: Any])]
+        var samplers: [(AVAudioUnitSampler, SamplerSnapshot)]
         var wasRunning: Bool
         var states: [(AVAudioUnit, [String: Any])] = []
     }

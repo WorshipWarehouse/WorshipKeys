@@ -75,3 +75,33 @@ stale review refusal, catalog-lock/concurrent-edit rollback and explicit selecti
 from sixteen sources without losing omitted metadata. The unsigned universal Mac
 artifact passes after these final edits. Sampler scalar controls, sampler lifetime
 fixes, concerts and set/pack workflows remain pending.
+
+Ableton scalar controls and shared managed-file helpers are restored. Three focused
+checks pass for source/zone gain, pan, coarse/fine pitch, explicit amplitude
+stages and velocity depth, zero-zone silence, persistence and transactional import.
+Bank-backed sampler runtime recipes and stopped-rollback pan invalidation are
+restored without adding a new bank importer UI. NativeBankRestorationTests uses
+original generated RIFF/audio fixtures to verify both bank programs, pitch/stereo,
+graph addition/removal/rollback, unchanged source bytes and clean teardown. Four
+affected lifecycle/importer checks pass, and the unsigned universal Mac artifact
+passes. Full restored regression results are recorded below.
+
+The separate OpenNord fork was restored at revision 67386a5. Its generated-only
+end-to-end bridge test passes, and the fresh native NordProgramTests executable
+accepts its seven-section envelope. No external decoder code or tables were copied
+into this app. The later SoundFont bank-inventory/review UI from the lost checkout
+has not been reintroduced: active feature scope is Nord/MainStage/Ableton. Existing
+bank-backed runtime support is retained and tested as an internal dependency.
+
+## Full recovered regression result
+
+The final default runner completed all 153 Swift and 10 C programs: **151 passed,
+12 skipped, zero failed**. Every skip names an unavailable optional/private
+comparison fixture; none is counted as exercised compatibility. The final unsigned
+universal macOS artifact passes for the same frozen source inputs. Focused bank/
+Ableton checks and the external generated Nord decoder/consumer checks also pass.
+See RECOVERY-VALIDATION.json for exact source hashes and result records.
+
+This verifies the recovered import foundations and runtime changes, not the full
+requested import goal. MainStage concert selection, Ableton set/pack integration
+and richer supported source/routing behavior remain explicit outstanding work.

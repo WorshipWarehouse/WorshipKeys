@@ -122,3 +122,36 @@ extension TestFixtures {
         return Data(header+body)
     }
 }
+
+/// Original generated banks for native sampler lifecycle regressions.
+extension TestFixtures {
+    /// Independent, original RIFF fixture writer. No vendor bank or audio bytes.
+    static func soundFont(presets:Int=2)->Data {
+        func word(_ n:Int)->Data {Data([UInt8(truncatingIfNeeded:n),UInt8(truncatingIfNeeded:n>>8)])}
+        func dword(_ n:Int)->Data {word(n)+word(n>>16)}
+        func name(_ s:String,_ width:Int)->Data {let bytes=Array(s.utf8.prefix(width));return Data(bytes)+Data(repeating:0,count:width-bytes.count)}
+        func chunk(_ tag:String,_ payload:Data)->Data {Data(tag.utf8)+dword(payload.count)+payload+Data(repeating:0,count:payload.count&1)}
+        func list(_ tag:String,_ payload:Data)->Data {chunk("LIST",Data(tag.utf8)+payload)}
+        func generator(_ op:Int,_ value:Int)->Data {word(op)+word(value)}
+        let frames=12000,rate=24000
+        var pcm=Data()
+        for sound in 0..<2 {
+            for frame in 0..<frames {let sample=Int16(8000*sin(Double(frame)*2*Double.pi*261.626*Double(sound+1)/Double(rate)));pcm.append(word(Int(UInt16(bitPattern:sample))))}
+            pcm.append(Data(repeating:0,count:46*2))
+        }
+        var phdr=Data(),pbag=Data(),pgen=Data()
+        for i in 0..<presets {phdr+=name("Tone \(i)",20)+word(i%128)+word(i/128)+word(i)+Data(repeating:0,count:12);pbag+=word(i)+word(0);pgen+=generator(41,i%2)}
+        phdr+=name("EOP",20)+word(0)+word(0)+word(presets)+Data(repeating:0,count:12)
+        pbag+=word(presets)+word(0);pgen+=generator(0,0)
+        let inst=name("Velocity Instrument",20)+word(0)+name("Second Instrument",20)+word(2)+name("EOI",20)+word(3)
+        let ibag=word(0)+word(0)+word(3)+word(0)+word(6)+word(0)+word(8)+word(0)
+        let igen=generator(44,0x3f01)+generator(54,1)+generator(53,0)+generator(44,0x7f40)+generator(54,1)+generator(53,1)+generator(54,1)+generator(53,1)+generator(0,0)
+        var shdr=Data()
+        for i in 0..<2 {let start=i*(frames+46);shdr+=name("Sample \(i)",20)+dword(start)+dword(start+frames)+dword(start+64)+dword(start+frames-64)+dword(rate)+Data([60,0])+word(0)+word(1)}
+        shdr+=name("EOS",20)+Data(repeating:0,count:26)
+        let pdta=chunk("phdr",phdr)+chunk("pbag",pbag)+chunk("pmod",Data(repeating:0,count:10))+chunk("pgen",pgen)+chunk("inst",inst)+chunk("ibag",ibag)+chunk("imod",Data(repeating:0,count:10))+chunk("igen",igen)+chunk("shdr",shdr)
+        let info=chunk("ifil",word(2)+word(1))+chunk("isng",name("EMU8000",8))+chunk("INAM",name("Generated bank",16))
+        let body=Data("sfbk".utf8)+list("INFO",info)+list("sdta",chunk("smpl",pcm))+list("pdta",pdta)
+        return chunk("RIFF",body)
+    }
+}

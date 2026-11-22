@@ -16,7 +16,10 @@ python3 Tools/decode-nord-program.py --opennord /path/to/opennord \
 The selected checkout must be clean, have its dependencies already installed, and
 expose `ns4Codec.decode`, `decodeAllParams` and `buildParamMap`. Only use a trusted
 checkout: this developer tool executes its decoder through esbuild and Node.
-The current tested revision is `a4ee7d847fefcb93361f6dae56025e11da41adf6`.
+The recovery check on 22 November 2026 tested fork revision
+`67386a5cc37dd6cb9fc43cf146b303ef05c568cd`, using a separate local esbuild
+0.25.5 installation. The earlier development record used
+`a4ee7d847fefcb93361f6dae56025e11da41adf6`.
 
 Open Import Sounds → Nord Program and select the `.uwknord` file. Review each
 section and its compatibility details. An unresolved section stays silent. An
@@ -89,3 +92,9 @@ The first command also checks invalid-source refusal, complete atomic publicatio
 and preservation of existing output. No factory program or vendor audio is used.
 Generated defaults have not been loaded on Nord hardware. Neither these tests nor
 finite replacement audio proves the original Nord program's sound is reproduced.
+
+Fresh recovery evidence: the fork generated an empty Stage 4 program, the bridge
+exported all seven sections and shared organ processing, original binary bytes
+and hashes matched, existing output stayed unchanged, and invalid input was
+refused. The freshly built NordProgramTests also accepted that generated envelope.
+The decoder and generated binary remain outside the application repository/bundle.
