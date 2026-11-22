@@ -1,6 +1,6 @@
 {
   "date": "2026-11-22",
-  "scope": "Recovered MainStage, backend controls and component reports; Nord/Ableton pending",
+  "scope": "Recovered common reports, MainStage and Nord; Ableton and subsequent sampler fixes pending",
   "runs": [
     {
       "run": "mainstage",
@@ -105,6 +105,40 @@
           "seconds": 0.648
         }
       ]
+    },
+    {
+      "run": "nord-final",
+      "results": [
+        {
+          "test": "NordProgramTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 1.879
+        }
+      ]
+    },
+    {
+      "run": "nord-effects",
+      "results": [
+        {
+          "test": "NordEffectMappingTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 1.729
+        },
+        {
+          "test": "NordProgramTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 1.334
+        },
+        {
+          "test": "PerformanceDeconstructionTests",
+          "status": "passed",
+          "passed": true,
+          "seconds": 0.883
+        }
+      ]
     }
   ],
   "finalInputSHA256": {
@@ -142,7 +176,7 @@
     "Sources/MainStageProcessing.swift": "89ac084883a8c32c3f55872366818b2736d115f2b45292117834692df328d5a8",
     "Sources/Models.swift": "61f026566b7d29c77711ba556c9a623d31152dceb6c27b61ff7f3b6debb47c53",
     "Sources/NordBundle.swift": "977e6da10b40d76b2c43ae3be2d5f393f350ed5205f75fd08ce0dbf48af40896",
-    "Sources/NordNative.swift": "0420c78287eb98340433f85da1d2a5aeb5920c0c7e08945ffcfc47888b5b493d",
+    "Sources/NordNative.swift": "1f254978cfb56565f369a25707391a5313cb71a91cc5cfa23de7e4334f87a30a",
     "Sources/NordPiano.swift": "90bbb49ba26839619d19f073bbce5d7c3bf9d101710fd03a55e3f69cf1451f18",
     "Sources/PatchWorkflowViews.swift": "6c34584b380acd1deb5869089e8245f75245ef050975df9f3c8e1a41ae9666a9",
     "Sources/PerformanceControls.swift": "b2f216c5a9daea64a6a2d91c2d65f5aa9374eb4fa5f7e7a8c787fdd51b701ab0",
@@ -157,13 +191,13 @@
     "Sources/ShimmerPitch.h": "3be11ae239b1d0996b7775b7afd9516a305d81fdc4cf38a45604bb717ccc5cc3",
     "Sources/SnapshotMorph.swift": "fd3a49d2a2e1cf8981764aa12f71c65627ffbd637477d5b7f34c6aa07a06ebc3",
     "Sources/SoundBrowser.swift": "caa4ac43ad568051cd6b3893f7dd0c67fd2fdae7a5183b21c681392099a418f0",
-    "Sources/SoundImportView.swift": "83236eb1385d4cb34308e1dfbb1a228fbf9ea1148393d2600907d914234aaa02",
+    "Sources/SoundImportView.swift": "96e9a9548a9715bdd9402d269c4cfc47828efeb5346125cff11897f6da05174c",
     "Sources/SoundLibrary.swift": "6e7d27894ded35e9809a01d739ad94980d9f5e9bf2bd383db6b069a3dfb7fd1f",
     "Sources/SoundSettingsControls.swift": "105f4f010fb0e1aabec0023c176e6f392540b6468061a06b98735ce10359c04e",
     "Sources/StageA11y.swift": "f05be89489bcafdae50c590b5c0364345e23492b95092513cb1b6887b19362e7",
     "Sources/StageKeysApp.swift": "bfc724befa84c482de10161301f0d11895231a85186fc199008a6e0e0ba96f52",
     "Sources/StageKeysSampler.swift": "e090fb04c79cefd47a24f4d592f8584826c53f11540edf86bd667240388f52b9",
-    "Sources/Store.swift": "c825bc209fb8c4083c5bed0a1f6bdff4efc1983bef8936c42d79e9170dbbfe78",
+    "Sources/Store.swift": "63a8eb8371e109a721c8b0e2ee1a83f89c53824b901889af68f36df45069259c",
     "Sources/SundayFactoryVoicing.swift": "959e66aef9c22824b16feebebb653ee7f927a9b4de624dc162e340b84e0681b2",
     "Sources/Synth.c": "d389c98c484cec427d560652665248bac49fb4e5adf3a52a4c1e1545c8f5817b",
     "Sources/Synth.h": "b65eb1458f9f6108cf52457912fd81be0a50e4824f5565cbc8b5450069e68f1b",
@@ -276,11 +310,13 @@
     "Tests/NativeSoundOrderTests.c": "ce966c496aaf5c37b76d3d0231f7d6658e6c64c80f47270de0fad9a2736d43af",
     "Tests/NoFactorySoundsTests.swift": "f82b56290e52f210fb40846372787bdb652657626e5f0626e0f09243e44dc575",
     "Tests/NordBundleTests.swift": "ac542c46bedd0face489abf49298497f1be04deec608b7ece670f5532e87006f",
+    "Tests/NordEffectMappingTests.swift": "df4a4ef17b790382a1436752fd9f3b12d7ec960e23246a28539627c6e19d7334",
     "Tests/NordImportFailureTests.swift": "92e0174101bccce1a88b21c98d08accc45f16df358c0890ff339359acc637d55",
     "Tests/NordNativeImportTests.swift": "a67ae91ebd6e998ee45c880146f517635ac0097bec80052d72d8b75144d2fb3b",
     "Tests/NordNativeMappingTests.swift": "cec5dfaa6c4c7f94c70fb5357acedd377086533404d3b1f2c7c95a18b87094ec",
     "Tests/NordPianoDecodeTests.swift": "cedac9daca324d11c7698d4856adee88ffe5fdbbd011d3a412e37dd1eab9a598",
     "Tests/NordPianoInspectionTests.swift": "d1f6f0ecf5c4138533e807ac5786f8e7be62fd0ee8e17e307e0c989b71cf4c70",
+    "Tests/NordProgramTests.swift": "7ab36326271e3a9a883f81fdd2bbd34bad19e0af4cacb9c470d4d5b830e12001",
     "Tests/OutputHeadroomTests.swift": "4f11cd637e2711ad435bfa4807f9601e5e72dcb50aaecaa80eb017f6b10c4d7a",
     "Tests/OutputMeterTests.swift": "0052d838b0362706ac79d8a69096fb113b628a74988b320489f1e4eb8fed8568",
     "Tests/ParallelAudioTests.swift": "df39e111a7c0bbec1c9d965516c094fd1dea5cf47d64647bc85b9e71e9615e7c",
@@ -376,13 +412,14 @@
     "Tests/test-foundation-baseline.py": "cc155198ba9cc692f269409801b5a28af48606622528d65fa2f1c048a04bce99",
     "Tests/test-library-gate.py": "5528685be37e449dc98a09d69d62e1b543a36ab80087be24e38d7e09402e5d26",
     "Tests/test-library-order-persistence.py": "cde2edf210cd489c25bbfd72a2c60555d72bd84cd3902f357f843c4380f98204",
-    "Tests/test-library.sh": "598ce2e4fbe9c7e8507b8c04a311971c3bfda0ee5695e20a7cd940877e31d05d",
+    "Tests/test-library.sh": "7de24d7212733a81e32e1afdcc67ca413928b45c7305c0dc4139b52f2880b97f",
     "Tests/test-local-library-runner.py": "b26ffc055a4862dd7b86338cd7aeede415c900716f5a45087d5b4b0ee21560a9",
     "Tests/test-mainstage-outcomes.py": "ff28d9eb902bffc042e3bed054775bd407ad6c377fbd0bc1712fbd84d9e42fee",
     "Tests/test-midi-clock-time.py": "b711ccab3cfe7e2c543844959d9af4099a156601d5fa35af5ab07008554f02a1",
     "Tests/test-midi-learn-reserved.py": "7522d14dcb52d7860b11bc54071573429f408e9d05510c7d1f1383923a819bf8",
     "Tests/test-midi-pitch-bend.py": "c09989cedaa07e68954245d6e395f445982e633ef7874318901c75e3d001614e",
     "Tests/test-modulation-capture-analysis.py": "ffa6eb07e33afcc98adbd0e5c511767c19b0f79fa8722cc5db7f225aad3a3c00",
+    "Tests/test-nord-decoder.py": "9ffdae8b9f38920f1e98263785361e853659344dc983ba9f26369b78f37ea367",
     "Tests/test-pack-document-type.py": "67c23cfa17bcaf7cab8567dbafb6379a536183a07d32e87d14684a1eb10d25c0",
     "Tests/test-pcm-pitch-evidence.py": "e55f2da27a4dcef85c4178b7f277ae40f9f0e57621991d31561004af3e9927aa",
     "Tests/test-preset-coverage.py": "e785d49cb0a47f02989a8483b9ac48b4dbe6b7b0f17e6e610d56c2241b45f2cd",
@@ -390,11 +427,61 @@
     "Tests/test-sampler-calibration.py": "15e5da76d62e3796ad46d770212a4bfb7a11866d3979b014c97dabd6de16a947",
     "Tests/test-session-schema.py": "89734b06bb488a6430304f9bd4b5e4367f2c3ed193030b88db6f060f631259ec",
     "Tests/test-snapshot-undo.py": "75177228c5edc18c929a38ba5727ec589ddcff3164d96823fb4a4125553bfd9c",
-    "Tests/verify-foundation.py": "93b0c152d8d4011dc99c3f6002ee9634883ddd8b095f06dd99de7fb3914bf7ac"
+    "Tests/verify-foundation.py": "93b0c152d8d4011dc99c3f6002ee9634883ddd8b095f06dd99de7fb3914bf7ac",
+    "Tools/AUOnsetHarness.swift": "cc6b2421e4bcc3b83d18fdfd2c445cf59bf55efde83b35c34585a46257eb3b97",
+    "Tools/ApplyFactoryVoicing.swift": "faeea5bb7d566bfb30bba80cc7dab6756e63d47766d1b3120e9aea260eedb1a5",
+    "Tools/ApplyMainStageAUState.swift": "04892639db01a63a0b27dddd77e1f5e0946f5b27496da23bb9543cc47c5a222b",
+    "Tools/AuditNordBundle.swift": "3e07786c282f82cf2ec64b965f4926a3ace1eb4a25b83c70ef1b022dab82a5a7",
+    "Tools/CaptureAppAudio.swift": "3438e91e14f4572bbdc629544c81f311d652d6cc8fe4cd6014f21accdc5a12bf",
+    "Tools/ConvertMainStageCapture.swift": "1e8c6c65b54eb62f975b83c6d6df9ad716e3422cda59f9245b71b7322f378bc8",
+    "Tools/ConvertMainStageLibrary.swift": "edaa2924447a806eff35ee6f504d8c8f7ffb68d4dccf1624f836723f9c43c62a",
+    "Tools/GenerateAppIcon.swift": "30007914d5ec6775b01da74da9843042d166c1fb1e2690a6ac0ed8b847cde0ba",
+    "Tools/InspectMainStage.swift": "98d6f6fec051623ee0c52a3b39a243053f8bc9605eefcd765d1cc63648842423",
+    "Tools/InspectNordBundle.swift": "28aed7597a844d93c37aa7e6762371a669ef3ea514d3b877009ba60e5dc12416",
+    "Tools/NordDecoderProof.swift": "7a7379df28ed8965e90caea63bb5563841b75c425af8856ea422c54d55e4edeb",
+    "Tools/NordPrivateAudit.swift": "39ea88bacf2ab843ca760b91feb4e9aca9fc8fb1380079c7ef7dd7ace6a90b1e",
+    "Tools/PlanFreeArchive.py": "8694d3a6f4bb69655466da2c9e45442fe17a54b289acb6c1c1aa316b139f94b4",
+    "Tools/RenderBudget.c": "52e2bedad7233b9a344b13e55dc3edd8427a04cd6b332e5dcbab2837f6485291",
+    "Tools/RenderEffectCapture.swift": "0288b891c8973553c0e9248d518a606878215fc090e578220cab97db49ae627c",
+    "Tools/SendMIDIProbe.swift": "6e69da129141645fa1a92a437a006439527dd6350eddccfcc6c841973d2f1e9c",
+    "Tools/VerifySamplerDisposal.swift": "9e8a86570bfcdcb76a233a7d94eba680f8f61e7e78b2569c5f93d52ea6a0ce75",
+    "Tools/analyze-modulation-capture.py": "c1e10d5e6ef2952760efdc080216e1380dc0aded12aaa3432dbed70f7368bd83",
+    "Tools/audit-mainstage-presets.py": "50dafa014c59f2fa8ddf18cac4e982a107fee7df8f1fbb0fa36802aa40e7c08a",
+    "Tools/catalog-tags.py": "9a22e0a930d2c2c1c99140a593fd03c3c23e84088aeb55ae7a8fdb56b03603c8",
+    "Tools/check-app-icon.py": "fcf3cd7fa8aefe7fb2b0e6d1bca788005aadee79ef7df78c7bde33409a9724d5",
+    "Tools/check-distribution.py": "4c2344763fa2e8820b8f74a11aeda2efed9dc6c3ab4dc43c284fee2897a3e3c8",
+    "Tools/check-pack-document-type.py": "eb887a9576ab2eaedf9ae1ee94dc7ed71af07420cc78fb11088a2a36e0a3ab23",
+    "Tools/compare-effect-captures.py": "47695f17066dc7768e28ff57325a9070bee2814e9ce3c64067b3afd2d1b9d777",
+    "Tools/compare-effect-residuals.py": "ef97037c61db07dd6a91b9ffb65b078fd50c7865ff1c1985105b4054f8061385",
+    "Tools/compare-velocity-captures.py": "2ddeeab2f9d07dfec52280c376108898662a80e27a922ddec6c0dabfe4bc5ffd",
+    "Tools/decode-nord-program.py": "0377cb694a7463911f7b9c6ad06b320ac2982c3bf87f70f10bf36ee8bc52d544",
+    "Tools/measure-pcm-pitch.py": "44fe55814cd00fe8f0fd166d62f5293a1a23b59125ea5fe45c8f0e3d122b43a1",
+    "Tools/measure-render-budget.sh": "142b275ce998639fe01c08178a5a51849024253a0099136c20e90acd1762c7d6",
+    "Tools/rea_probe.py": "54a04a171db062fdf9dc1b03be7bf23ec6e869e009cbe8c4a998401fe6eee5c8",
+    "Tools/render-reverb-comparison.c": "24cbf05b32b5fe37fdc496232c5b2642c8ab765bfb1704180fe3194e67b5393a",
+    "Tools/verify-public-mac.sh": "ece11c550b79256c57b5c81ca8865d13b6bcb99423703389e47a1c19fd1b62ba",
+    "Tools/verify-release.sh": "63b968d6a9caf3bf3d38b0024d9d96df624739798c84676c6669cd6c47db3a11",
+    "Tools/verify-sampler-calibration.py": "3b8c69b6fe7810868af7db3903723023b0fe32df53ab654746af709219fbf4e9"
   },
   "limitations": [
-    "No full suite or app build for recovery yet",
-    "No hardware qualification",
-    "No Nord or Ableton adapter recovery yet"
-  ]
+    "Full recovered suite pending",
+    "Ableton and subsequent sampler fixes pending recovery",
+    "External Nord binary decoder fresh verification pending",
+    "No hardware or physical iPad qualification",
+    "No Nord DSP equivalence established"
+  ],
+  "artifacts": {
+    "mac": {
+      "status": "passed",
+      "scheme": "StageKeysMac",
+      "configuration": "Release",
+      "architectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "signing": "disabled",
+      "command": "Tools/verify-release.sh mac /private/tmp/uwk-recovery-nord-mac-20261122",
+      "logSHA256": "8877e3d4993d6a1914357c18894a11ec93047334d070a2dbc46154ab60ddd566"
+    }
+  }
 }

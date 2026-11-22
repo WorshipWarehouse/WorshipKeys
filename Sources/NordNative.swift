@@ -121,7 +121,7 @@ enum NordProgram {
     }
     private static func fail(_ message:String)throws->Never {throw NordBundle.Failure(reason:message)}
     static func read(_ url:URL)throws->Data {try RecoverableSessionFile.read(url,limit:16_000_000)}
-    static func preview(_ bytes:Data,archiveID:String,replacements:[String:String]=[:],entries:[LibrarySound]=[])throws->Preview {
+    static func preview(_ bytes:Data,archiveID:String,replacements:[String:String]=[:],entries:[LibrarySound]=[],effects:[String:Set<String>]=[:])throws->Preview {
         guard bytes.count<=16_000_000,
               let envelope=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
               envelope["schema"] as? String==schema,envelope["model"] as? String=="ns4",
@@ -204,15 +204,50 @@ enum NordProgram {
                     ["scene":scene,"enabled":enabled.map(String.init) ?? "unknown","volume":volume ?? "unknown","pan":pan ?? "not decoded","kbZones":section["kbZones"] as? String ?? "unknown"],.strip)
             try add("parameters","Original decoded section parameters",.sourceParameters,.preservedExactly,
                     "Decoded parameter values and unknown fields are retained in program.uwknord; original program bytes are retained separately. This is data preservation, not behavior equivalence.",try flattened(section))
-            for key in ["fxMod1","fxMod2","ampSimEq","comp","delay","reverb"] {
-                if let effect=section[key] as? [String:Any] {
-                    try add(key,key,.processor,.unsupported,"Section-local Nord effect parameters are retained. No native algorithm or unit mapping is claimed or activated.",try flattened(effect))
+            let selected=effects[id] ?? [],orderedKeys=["fxMod1","fxMod2","ampSimEq","comp","delay","reverb"]
+            var available=Set<String>(),audioSlot=0
+            for key in orderedKeys {
+                if let sourceEffect=section[key] as? [String:Any] {
+                    let componentID=MainStagePatch.digest(Data((id+"/"+key).utf8))
+                    var parameters=try flattened(sourceEffect)
+                    if let mapping=correlate(key,sourceEffect) {
+                        available.insert(componentID)
+                        let active=selected.contains(componentID)
+                        var destination:PerformanceDeconstruction.Destination = .sourceArchive
+                        if active {
+                            if mapping.effect.kind==7 {
+                                let values=mapping.effect.values
+                                prepared.channelSettings.eqEnabled=mapping.effect.enabled
+                                prepared.channelSettings.equalizer=(0..<8).map{index in EQBand(frequency:values[index*3],gain:values[index*3+1],q:values[index*3+2])}
+                                destination = .equalizer
+                            } else {
+                                guard audioSlot<3 else{try fail("Choose at most three audio-effect approximations per Nord section. No processor was discarded.")}
+                                prepared.effects[audioSlot]=mapping.effect;destination = .audioSlot(audioSlot);audioSlot+=1
+                            }
+                        }
+                        for descriptor in AudioEffectCatalog.descriptors(for:mapping.effect.kind) where descriptor.index<mapping.effect.values.count && !(mapping.effect.importedDelay != nil && descriptor.index==1) {
+                            parameters["Native "+descriptor.name]=String(format:"%.6g",Double(mapping.effect.values[descriptor.index]))+" "+(descriptor.unit=="%" ? "fraction":descriptor.unit)
+                        }
+                        if let timing=mapping.effect.importedDelay {
+                            parameters["Native Left Time"]=String(format:"%.6g s",timing.left)
+                            parameters["Native Right Time"]=String(format:"%.6g s",timing.right)
+                            parameters["Native Timing"]="Absolute; native beat subdivision is unused"
+                        }
+                        let detail=(active ? "Explicitly selected native approximation. ":"Available native approximation; not selected for playback. ")+mapping.detail+" Original processor order is retained in this report; native dedicated EQ order/response may differ. Morph assignments remain archive-only."
+                        try add(key,key,.processor,.approximated,detail,parameters,destination)
+                        componentRecords[componentRecords.count-1].effect=mapping.effect
+                    } else {
+                        try add(key,key,.processor,.unsupported,"Original Nord processor parameters retained. No supported parameter correlation is available; no substitute is activated.",parameters)
+                    }
                 }
             }
+            guard selected.isSubset(of:available) else{try fail("An effect selection is unknown or no longer has a supported parameter correlation. Review the source again.")}
             try add("midi","Morph, controller and MIDI routing",.midi,.unsupported,"Decoded morph/pedal/controller assignments remain in the archive. Only the base sustain policy is applied; external routing, arp and scene switching are not reconstructed.")
-            source.stripState=state;source.components=componentRecords
+            var preparedState=prepared;preparedState.external=nil;preparedState.pluginState=nil
+            source.stripState=preparedState;source.components=componentRecords
             sources.append(source);layers[id]=prepared
         }
+        guard Set(effects.keys).isSubset(of:Set(sources.map(\.id))) else{try fail("Unknown effect source identity.")}
         guard Set(replacements.keys).isSubset(of:Set(sources.map(\.id))) else{try fail("Unknown replacement source identity.")}
         if let effects=program["organFx"] as? [String:Any],!effects.isEmpty {
             let id=MainStagePatch.digest(Data((hash+"/shared-organ-effects").utf8))
@@ -286,5 +321,62 @@ enum NordProgram {
                 guard AssetDigest.sha256(try Data(contentsOf:target))==preview.plan.document.sourceFiles[name] else{try fail("Source archive hash verification failed.")}
             }
         } catch {try? manager.removeItem(at:destination);throw error}
+    }
+}
+
+extension NordProgram {
+    struct EffectCorrelation {var effect:AudioEffect;var detail:String}
+    /// Explicit independent control correlations, not Nord DSP or calibrated knob laws.
+    static func correlate(_ key:String,_ source:[String:Any])->EffectCorrelation? {
+        func text(_ key:String)->String? {(source[key] as? [String:Any])?["value"] as? String ?? source[key] as? String}
+        func number(_ text:String?,suffix:String="")->Float? {
+            guard var text else{return nil};text=text.trimmingCharacters(in:.whitespaces)
+            if !suffix.isEmpty {guard text.hasSuffix(suffix) else{return nil};text=String(text.dropLast(suffix.count)).trimmingCharacters(in:.whitespaces)}
+            guard let value=Float(text),value.isFinite else{return nil};return value
+        }
+        func knob(_ key:String)->Float? {guard let value=number(text(key)),(0...10).contains(value) else{return nil};return value/10}
+        guard let enabled=source["on"] as? Bool else{return nil}
+        var effect:AudioEffect,detail:String
+        switch key {
+        case "fxMod1","fxMod2":
+            guard source["masterClock"] as? Bool != true,let mode=source["mode"] as? String,
+                  let amount=knob("amount"),let rate=number(text("rate")) ?? number(text("rate"),suffix:"Hz") else{return nil}
+            switch mode {
+            case "TREM":
+                guard (0.01...20).contains(rate) else{return nil};effect = .factoryDefault(kind:2)
+                effect.parameters![0]=amount;effect.parameters![1]=rate;effect.parameters![2]=1
+            case "CHOR":
+                guard (0...20).contains(rate) else{return nil};effect = .factoryDefault(kind:5)
+                effect.parameters![0]=rate;effect.parameters![1]=amount;effect.parameters![2]=0;effect.parameters![3]=0;effect.parameters![4]=1
+            case "FLANG":
+                guard (0.1...10).contains(rate) else{return nil};effect = .factoryDefault(kind:8)
+                effect.parameters![0]=rate;effect.parameters![1]=amount;effect.parameters![2]=0;effect.parameters![3]=1
+            default:return nil
+            }
+            detail="Base rate interpreted as Hz; source Amount 0–10 maps linearly to native depth 0–1. Native mix is 100%, feedback/gain boost are zero where available. This knob law and algorithm are unverified; clock-sync/variation modes are unsupported."
+        case "delay":
+            guard source["masterClock"] as? Bool==false,let tempo=text("tempo"),
+                  let ms=number(tempo.components(separatedBy:" (").first,suffix:"ms"),(1...5334).contains(ms),
+                  let mix=knob("mix"),let feedback=knob("feedback"),feedback<=0.95,
+                  let pingPong=source["pingPong"] as? Bool else{return nil}
+            effect = .factoryDefault(kind:3);effect.parameters![0]=feedback;effect.parameters![2]=20000;effect.parameters![3]=mix
+            effect.importedDelay = .init(left:Double(ms)/1000,right:Double(ms)/1000,leftSynced:false,rightSynced:false,pingPong:pingPong)
+            detail="Decoded milliseconds map to absolute delay seconds, including ping-pong state. Source Mix/Feedback 0–10 map linearly to 0–1; feedback above native 0.95 is refused rather than clipped. Analog coloration, source filters/feedback effects and exact mix law are not reproduced."
+        case "ampSimEq":
+            guard source["mode"] as? String=="off",let bass=number(text("bass"),suffix:"dB"),let mid=number(text("mid"),suffix:"dB"),let treble=number(text("treb"),suffix:"dB"),let hz=number(text("freq"),suffix:"Hz"),
+                  [bass,mid,treble].allSatisfy({(-24...24).contains($0)}),(20...20000).contains(hz) else{return nil}
+            effect = .factoryDefault(kind:7)
+            effect.parameters![4]=bass;effect.parameters![12]=hz;effect.parameters![13]=mid;effect.parameters![19]=treble
+            detail="EQ-only mode: source bass/mid/treble dB and decoded mid frequency map to native shelf/peak controls. Native shelf frequencies and Q retain StageKeys defaults, not inferred Nord values. Amp models/drive, transfer response and chain position are unverified."
+        case "reverb":
+            guard let amount=knob("amount"),let type=text("type"),["ROOM","HALL"].contains(type) else{return nil}
+            effect = .factoryDefault(kind:13);effect.stageReverbMode=type=="ROOM" ? .room:.hall
+            effect.parameters![7]=1-amount;effect.parameters![8]=amount
+            detail="An independent native room/hall family is selected. Source Amount 0–10 maps linearly to wet 0–1 and dry 1–0. Size, decay, tone and modulation use native defaults; Nord reverb algorithm, tone switch and wet law are not reproduced."
+        default:return nil // Compressor Amount/Response does not supply threshold/ratio/time units.
+        }
+        effect.enabled=enabled
+        guard effect.validate() else{return nil}
+        return .init(effect:effect,detail:detail)
     }
 }

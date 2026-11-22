@@ -32,9 +32,14 @@ struct SoundImportView:View {
                             } else {Text(source.name+" · shared processing retained").font(.headline)}
                             if let state=source.stripState {Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · \(state.muted ? "Inactive":"Active") in saved scene").font(.caption)}
                             ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption)}
+                            ForEach((source.components ?? []).filter{$0.kind == .processor && $0.effect != nil}) {component in
+                                Toggle("Use approximate "+(component.effect?.title ?? component.name),isOn:Binding(get:{store.nordProgramEffects[source.id]?.contains(component.id) ?? false},set:{store.selectNordProgramEffect(source.id,component.id,$0)}))
+                                Text(component.detail).font(.caption).foregroundStyle(.secondary)
+                            }
                             SourceComponentReport(source:source)
                         }
                     }
+                    Text("Choose up to three native audio effects per section; EQ uses its dedicated controls. Unselected processors remain archived. These are explicit approximations, not verified Nord sound matches.").font(.caption)
                     Button("Create Patch with Reviewed Nord Sections") {store.assembleNordProgram(including:nordStripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(nordStripSelection?.count ?? preview.plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
@@ -380,6 +385,7 @@ struct SourceComponentReport:View {
                 ForEach(components) {component in
                     VStack(alignment:.leading,spacing:3) {
                         Text(component.name+" · "+component.classification.title).font(.caption.weight(.semibold))
+                        if let effect=component.effect {Text("Native processor: "+effect.title).font(.caption)}
                         Text("Scope: "+component.scope.title+" · "+(component.destination?.title ?? "No active destination")).font(.caption)
                         Text(component.detail).font(.caption).foregroundStyle(.secondary)
                         ForEach(component.parameters.keys.sorted(),id:\.self) {key in

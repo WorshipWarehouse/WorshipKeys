@@ -52,3 +52,10 @@ MainStage regressions also passed before restoring the final split assertions.
 The external OpenNord checkout and dependencies are not restored yet; no fresh
 end-to-end binary decoder run is claimed. Current optional decoder documentation
 contains historical tested-revision evidence, distinct from this recovery run.
+
+Opt-in Nord effect correlations are restored. Three final focused tests pass with
+zero skips/failures, including real processed replacement audio, shared-bus exclusion,
+slot-limit rejection and rendered absolute-delay timing. The unsigned universal
+macOS Release artifact builds and passes content/document-type/architecture gates.
+This checks the recovered UI compilation as well as the runtime core; no listening
+or source-DSP equivalence is claimed. Ableton and sampler lifetime recovery remain.

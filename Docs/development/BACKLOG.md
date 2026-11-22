@@ -26,3 +26,18 @@ Local IDs are not invented GitHub issues or external status changes.
 Other retained unmerged branches cover graph transactions, startup intent, MIDI
 ownership, immutable assets and Mac qualification. Their presence is not approval
 to merge or a hardware qualification. Keep dependency work separate for review.
+
+## Current recovery priority — 22 November 2026
+
+The earlier entries above are historical planning text. IMPORT-SCOPE.md supersedes
+any references to expanding Decent Sampler/SFZ or other new format work.
+
+- Recovered: common source/definition/strip model; classified component reports;
+  schema 6; MainStage generated playback; backend controls with Solo/Mute buttons
+  absent; Nord decoded-envelope section adapter and explicit replacements.
+- In validation: opt-in independent Nord effect control correlations and Mac build.
+- Pending recovery: Ableton backend/review/scalar controls and sampler lifetime fixes.
+- Pending implementation: finish concert selection and verified Ableton set/pack
+  workflow, normalize supported routing without claiming unsupported behavior.
+- Pending final gates: complete requirement audit, full local suite and final Mac
+  artifact. External OpenNord end-to-end check needs its separate checkout/deps.

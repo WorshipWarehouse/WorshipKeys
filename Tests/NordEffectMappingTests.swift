@@ -1,0 +1,80 @@
+import Foundation
+
+@main struct NordEffectMappingTests {
+    @MainActor static func main()async throws {
+        func morph(_ value:String)->[String:String] {["value":value]}
+        let chorus:[String:Any]=["on":true,"mode":"CHOR","rate":morph("1.5"),"amount":morph("4.0"),"masterClock":false]
+        let tremolo:[String:Any]=["on":false,"mode":"TREM","rate":morph("2.0 Hz"),"amount":morph("7.0"),"masterClock":false]
+        let delay:[String:Any]=["on":true,"masterClock":false,"tempo":morph("250 ms (120 x2 bpm)"),"mix":morph("3.0"),"feedback":morph("4.0"),"pingPong":true]
+        let eq:[String:Any]=["on":true,"mode":"off","bass":"+3.0 dB","mid":"-2.0 dB","treb":"+1.0 dB","freq":morph("1500 Hz")]
+        let reverb:[String:Any]=["on":true,"type":"HALL","amount":morph("2.0")]
+        let c=NordProgram.correlate("fxMod2",chorus)!.effect
+        assert(c.kind==5 && c.values[0]==1.5 && c.values[1]==0.4 && c.values[2]==0 && c.validate())
+        assert(!NordProgram.correlate("fxMod1",tremolo)!.effect.enabled)
+        let d=NordProgram.correlate("delay",delay)!.effect
+        assert(d.playbackDelay!.left==0.25 && !d.playbackDelay!.leftSynced && d.playbackDelay!.pingPong && d.values[0]==0.4 && d.values[3]==0.3)
+        let q=NordProgram.correlate("ampSimEq",eq)!.effect
+        assert(q.values[4]==3 && q.values[12]==1500 && q.values[13] == -2 && q.values[19]==1)
+        let r=NordProgram.correlate("reverb",reverb)!.effect
+        assert(r.stageReverbMode == .hall && r.values[7]==0.8 && r.values[8]==0.2)
+        var invalid=delay;invalid["feedback"]=morph("10.0")
+        assert(NordProgram.correlate("delay",invalid)==nil,"Never silently clip source feedback to native limits")
+        invalid=chorus;invalid["masterClock"]=true;assert(NordProgram.correlate("fxMod2",invalid)==nil)
+        invalid=chorus;invalid["rate"]=morph("nan");assert(NordProgram.correlate("fxMod2",invalid)==nil)
+        invalid=eq;invalid["mode"]="Unknown amp";assert(NordProgram.correlate("ampSimEq",invalid)==nil)
+        assert(NordProgram.correlate("comp",["on":true,"amount":"5.0","response":"fast"])==nil)
+        let root=URL(fileURLWithPath:ProcessInfo.processInfo.environment["STAGEKEYS_DATA_DIR"]!)
+        var raw=Data("CBIN".utf8);raw.append(Data(repeating:0,count:60))
+        let section:[String:Any]=["id":"A","kind":"piano","enabled":true,"enabledSceneII":true,"volume":morph("0.0 dB"),"kbZones":"1111","sustainPedal":true,"octaveShift":0,"fxMod1":tremolo,"fxMod2":chorus,"ampSimEq":eq,"delay":delay,"reverb":reverb]
+        let envelope:[String:Any]=["schema":NordProgram.schema,"model":"ns4","decoder":["repository":"WorshipWarehouse/opennord","revision":String(repeating:"a",count:40),"license":"AGPL-3.0-or-later"],"source":["bytes":raw.base64EncodedString(),"sha256":AssetDigest.sha256(raw)],"program":["parsed":true,"kind":"program","name":"Generated Nord FX","layers":[section],"organFx":["mod2":chorus]],"parameters":[[String:Any]]()]
+        let bytes=try JSONSerialization.data(withJSONObject:envelope,options:[.sortedKeys]),archive=UUID().uuidString
+        let preview=try NordProgram.preview(bytes,archiveID:archive)
+        let source=preview.plan.document.sources[0],processors=source.components!.filter{$0.effect != nil}
+        assert(processors.count==5 && processors.allSatisfy{$0.destination == .sourceArchive && $0.classification == .approximated})
+        assert(preview.plan.preparedLayers[source.id]!.effects.allSatisfy{$0.kind==0},"Proposals do not activate without selection")
+        let ids=Set(processors.filter{["fxMod2","ampSimEq","delay","reverb"].contains($0.name)}.map(\.id))
+        let selected=try NordProgram.preview(bytes,archiveID:archive,effects:[source.id:ids])
+        let state=selected.plan.preparedLayers[source.id]!
+        assert(state.effects.map(\.kind)==[5,3,13] && state.channelSettings.equalizer[4].frequency==1500 && state.channelSettings.equalizer[1].gain==3)
+        assert(selected.plan.document.sources[1].components!.allSatisfy{$0.scope == .sharedBus && $0.destination == .sourceArchive && $0.effect==nil},"Shared organ effects are never offered as per-strip substitutes")
+        do {_ = try NordProgram.preview(bytes,archiveID:archive,effects:[source.id:Set(processors.map(\.id))]);fatalError("Four audio slots admitted")}catch{}
+        let store=PerformanceStore()
+        let file=root.appendingPathComponent("Effects.uwknord");try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true);try bytes.write(to:file)
+        let instrument=try TestFixtures.exs(in:root.appendingPathComponent("Generated FX instrument"))
+        assert(store.importLibrarySound(instrument,sampleRoot:instrument.deletingLastPathComponent()) != nil)
+        store.inspectNordProgram(file)
+        store.setNordProgramReplacement(source.id,store.librarySounds.last!.id)
+        for id in ids {store.selectNordProgramEffect(source.id,id,true)}
+        assert(store.nordProgramEffects[source.id]==ids)
+        let accepted=store.nordProgramPreview!.plan
+        let fourth=processors.first{$0.name=="fxMod1"}!.id
+        store.selectNordProgramEffect(source.id,fourth,true)
+        assert(store.nordProgramEffects[source.id]==ids && store.nordProgramPreview!.plan.document==accepted.document,"Refused excess selection must retain reviewed state")
+        store.assembleNordProgram()
+        assert(store.patch.layers[0].effects.map(\.kind)==[5,3,13])
+        store.save()
+        let saved=try JSONDecoder().decode(Setlist.self,from:Data(contentsOf:root.appendingPathComponent("setlist.json")))
+        assert(saved.patches.last!.layers==store.patch.layers && saved.patches.last!.deconstruction==store.patch.deconstruction)
+        try store.audio.prepareOffline();store.master=0.1;store.reverb=0;store.start()
+        store.noteOn(60,velocity:0.8)
+        var energy=0.0
+        for _ in 0..<60 {let buffer=try store.audio.offlineBlock();for channel in 0..<2 {for frame in 0..<Int(buffer.frameLength) {let x=Double(buffer.floatChannelData![channel][frame]);assert(x.isFinite);energy+=x*x}}}
+        assert(energy>0.001,"Explicit correlated processors must render through the real sampler/effect chain")
+        // A fully wet absolute delay must withhold the dry attack. This checks
+        // that the mapped timing reaches real processing, not just JSON values.
+        var fullWetSource=delay;fullWetSource["mix"]=morph("10.0");fullWetSource["feedback"]=morph("0.0");fullWetSource["pingPong"]=false
+        let fullWet=NordProgram.correlate("delay",fullWetSource)!.effect
+        var isolated=store.patch.layers[0];isolated.effects=[fullWet,AudioEffect(),AudioEffect()];isolated.channelSettings.eqEnabled=false
+        store.panic();store.commitLayer(0,isolated)
+        for _ in 0..<8 {_ = try store.audio.offlineBlock()}
+        store.noteOn(60,velocity:0.8)
+        var early=0.0,late=0.0
+        for block in 0..<60 {let buffer=try store.audio.offlineBlock();for channel in 0..<2 {for frame in 0..<Int(buffer.frameLength) {
+            let x=Double(buffer.floatChannelData![channel][frame]);assert(x.isFinite)
+            if block<12 {early+=x*x};if block>=30 {late+=x*x}
+        }}}
+        assert(late>0.001 && early<late*0.000001,"Mapped 250 ms fully wet delay must suppress the early dry attack and render later audio")
+        store.panic();store.stopAudio()
+        print("PASS Nord FX: explicit unit/control correlations, bypass, refusal without clipping, opt-in slots/EQ, shared-scope isolation, excess-selection rollback, persistence and real processed audio")
+    }
+}
