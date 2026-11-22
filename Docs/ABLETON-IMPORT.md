@@ -30,3 +30,11 @@ Original audio is copied byte-for-byte, including the packs' FLAC files. No host
 Converted maps preserve supported zones, roots, sample endpoints, loop positions, active saved layers and basic amplitude envelopes. Native sampler connection IDs are rebased per layer, and repeated references share waveform IDs. The app accepts ALP packs directly, or ADG/ADV presets with an explicitly selected sample folder. Native UI testing confirmed duplicate pack import skips existing entries (Volume 3: 0 new, 13 existing, 0 failures), and library Import Notes are visible. Existing local sounds and setlists were retained. No sound assets are bundled in the distributable app/source archives.
 
 These are sample-map conversions, not complete Live rack emulations. Live effects, MIDI chains, macro assignments, filter/LFO modulation, velocity response, envelope curves, zone crossfades and some loop behavior still require translation or differ. A musical arp preset's underlying tone can play, but its Live-generated rhythm is not recreated automatically. Import Notes make those limits explicit for each sound. Whole-patch 1:1 equivalence is not claimed.
+
+## Current selective set adapter — 22 November 2026
+
+The earlier historical notes are superseded where they call all ALS input
+unsupported. Bounded MIDI-track/Instrument Rack sampler sources now feed the
+reviewed independent-strip pipeline; unsupported set behavior remains archived.
+See [current set scope and evidence](development/ABLETON-LIVE-SETS.md).
+ALP pack extraction/selection is still unfinished.

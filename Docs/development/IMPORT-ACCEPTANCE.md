@@ -6,7 +6,7 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 
 | Requirement | Current automated evidence | Remaining scope |
 | --- | --- | --- |
-| Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | MainStageConcertTests covers bounded concert alternatives; Live Set/pack workflow remains |
+| Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | MainStageConcertTests covers bounded concert alternatives; AbletonLiveSetTests covers bounded set sources; ALP pack workflow remains |
 | Zones remain inside an instrument | MainStageLayerAssemblyTests, AbletonDeconstructionTests, AbletonSamplerControlTests | Unsupported source-specific mapping semantics remain explicit |
 | Splits/layer assignments and levels | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | Nord partial/disjoint/crossfade topology remains unresolved |
 | Independent edits and volume | Same format tests, MainStageConcertTests, StripSoloTests | More source-specific parameter translations |

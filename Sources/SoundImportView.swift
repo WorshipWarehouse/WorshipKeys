@@ -50,12 +50,14 @@ struct SoundImportView:View {
                                     var ids=abletonSelection ?? Set(plan.document.sources.filter{$0.role == .instrument}.map(\.id))
                                     if on {ids.insert(source.id)} else {ids.remove(source.id)};abletonSelection=ids
                                 }))
-                            } else {Text(source.name+" · shared rack structure retained").font(.headline)}
+                            } else {Text(source.name+(source.role == .master ? " · master context retained":" · shared context retained")).font(.headline)}
                             if let state=source.stripState {Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · Pan \(String(format:"%.2f",state.pan))").font(.caption)}
                             ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption)}
                             SourceComponentReport(source:source)
                         }
                     }
+                    if !plan.document.sources.contains(where:{$0.role == .instrument}) {Text("No instrument sources recovered. Original track metadata is retained; no playable patch can be created.").font(.caption)}
+                    ForEach(Array(plan.document.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption).foregroundStyle(.secondary)}
                     Text("Choose 1–15 instruments. Omitted source metadata is retained; tonic slots are separate.").font(.caption)
                     Button("Create Patch with Reviewed Ableton Strips") {store.assembleAbletonStrips(including:abletonSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(abletonSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
@@ -120,7 +122,7 @@ struct SoundImportView:View {
                     ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Concert, patch or channel strip · choose the effects that fill StageKeys’ visible slots",accent:StageTheme.selected){choice = .mainStage;choosing=true}
                     ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle or decoded UWKNORD program, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
                     ImportSourceCard(icon:"folder.badge.plus",title:"Sampler Folder",detail:"Scan a folder for EXS and AUPRESET instruments with their original samples",accent:StageTheme.colors[2]){choice = .library;choosing=true}
-                    ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton Rack",detail:"ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
+                    ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton",detail:"ALS, ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
                     ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 section report · review sources and choose authorized replacement sounds",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
                     ImportSourceCard(icon:"shippingbox.fill",title:"Sound Pack",detail:"Install a personal StageKeys pack or a separately downloaded sound library",accent:StageTheme.colors[3]){choice = .backup;choosing=true}
                 }
@@ -253,7 +255,7 @@ struct SoundImportView:View {
                         pending=url;status="Choose the folder containing this instrument’s samples. Imports preserve sample maps and translated rack effects, macros and MIDI settings. Conversion notes describe remaining approximations."
                         // Present the second picker after the first has dismissed.
                         DispatchQueue.main.async {choice = .samples;choosing=true}
-                    } else if ["adg","adv"].contains(url.pathExtension.lowercased()) {
+                    } else if ["als","adg","adv"].contains(url.pathExtension.lowercased()) {
                         pending=url;status="Choose the collected sample folder. Supported sampler sources will be prepared independently."
                         DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
                     } else if url.pathExtension.lowercased()=="alp" {status="Choose an extracted ADG/ADV preset and its collected sample folder. ALP pack extraction is not supported here."}

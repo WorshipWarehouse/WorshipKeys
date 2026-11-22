@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 import zlib
 
-/// Selective ADG/ADV adapter. Node/schema handling reuses StageKeys-authored
+/// Selective preset and Live Set adapter. Node/schema handling reuses StageKeys-authored
 /// AbletonImport from 6b40d35; it does not restore the old flattened importer.
 enum AbletonImport {
     struct Failure:LocalizedError {let detail:String;var errorDescription:String?{"Ableton import: "+detail}}
@@ -43,7 +43,11 @@ enum AbletonImport {
         let supported:Bool
         let findings:[String]
     }
-    struct Report {let bytes:Data,hash,name:String,sources:[Source],root:Node}
+    struct Report {
+        let bytes:Data,hash,name:String,sources:[Source],root:Node
+        var isLiveSet:Bool {root.at("LiveSet") != nil}
+        var archiveFile:String {isLiveSet ? "source.als":"source.adg"}
+    }
     struct Limits {var fileBytes:Int64=2_000_000_000;var totalBytes:Int64=4_000_000_000}
     struct Prepared {let plan:PerformanceDeconstruction.Plan,assets:[URL]}
     static func inspect(_ bytes:Data,name:String)throws->Report {
@@ -52,39 +56,94 @@ enum AbletonImport {
         guard let text=String(data:xml,encoding:.utf8),!text.contains("\0"),!text.uppercased().contains("<!DOCTYPE"),!text.uppercased().contains("<!ENTITY") else{throw Failure(detail:"Only bounded UTF-8 XML without entities is accepted.")}
         let delegate=Parser(),parser=XMLParser(data:xml);parser.shouldResolveExternalEntities=false;parser.delegate=delegate
         guard parser.parse(),!delegate.rejected,let root=delegate.root,root.name=="Ableton" else{throw Failure(detail:"Malformed or unsupported preset XML.")}
-        // Live sets use a different track/device schema; never mistake one for a preset.
-        guard root.all("LiveSet").isEmpty else{throw Failure(detail:"Live set track routing is not supported by this ADG/ADV adapter.")}
+        let live=root.at("LiveSet")
+        guard root.all("LiveSet").count==(live==nil ? 0:1) else{throw Failure(detail:"Nested or repeated Live Set roots are unsupported.")}
+        let tracks=live?.at("Tracks")?.children ?? []
+        if live != nil {
+            guard !tracks.isEmpty,tracks.count<=128,tracks.allSatisfy({["MidiTrack","AudioTrack","GroupTrack","ReturnTrack"].contains($0.name)}) else{throw Failure(detail:"Unsupported Live Set track list.")}
+            let ids=tracks.compactMap{$0.attributes["Id"]}
+            guard ids.count==Set(ids).count else{throw Failure(detail:"Duplicate Live Set track identities.")}
+        }
         let hash=AssetDigest.sha256(bytes)
-        let devices=(root.all("OriginalSimpler")+root.all("MultiSampler")).sorted{$0.ordinal<$1.ordinal}
-        let branches=root.all("InstrumentBranchPreset").filter{$0.all("InstrumentBranchPreset").count==1 && $0.all("OriginalSimpler").isEmpty && $0.all("MultiSampler").isEmpty}
+        func midiTrack(_ node:Node)->Node? {node.ancestry.first{$0.name=="MidiTrack"}}
+        func activeDevice(_ node:Node)->Bool {
+            if live==nil {return true}
+            var device=node
+            for _ in 0..<32 {
+                guard let list=device.parent,list.name=="Devices",let chain=list.parent,let wrapper=chain.parent,wrapper.name=="DeviceChain" else{return false}
+                if chain.name=="DeviceChain" {return wrapper.parent?.name=="MidiTrack"}
+                guard chain.name=="MidiToAudioDeviceChain",let branch=wrapper.parent,branch.name=="InstrumentBranch",let rack=branch.parent?.parent,rack.name=="InstrumentGroupDevice" else{return false}
+                device=rack
+            }
+            return false
+        }
+        let devices=(root.all("OriginalSimpler")+root.all("MultiSampler")).filter{activeDevice($0) && !$0.ancestry.contains{$0.name=="DrumGroupDevice"}}
+        let drums=root.all("DrumGroupDevice").filter{activeDevice($0) && !$0.ancestry.contains{$0.name=="DrumGroupDevice"}}
+        let branchTag=live==nil ? "InstrumentBranchPreset":"InstrumentBranch"
+        let branches=root.all(branchTag).filter{$0.all(branchTag).count==1 && !$0.ancestry.contains{$0.name=="DrumGroupDevice"} && $0.all("OriginalSimpler").isEmpty && $0.all("MultiSampler").isEmpty && $0.all("DrumGroupDevice").isEmpty && (live==nil || ($0.parent?.parent).map{activeDevice($0)}==true)}
+        var candidates=devices+drums+branches
+        if live != nil {
+            for track in tracks where track.name=="MidiTrack" {
+                if !candidates.contains(where:{$0.ancestry.contains(where:{$0 === track})}),let chain=track.at("DeviceChain/DeviceChain/Devices"),!chain.children.isEmpty {candidates.append(track)}
+            }
+        }
         var sources:[Source]=[]
-        for node in (devices+branches).sorted(by:{$0.ordinal<$1.ordinal}) {
-            let owners=node.ancestry.filter{$0.name=="InstrumentBranchPreset"}+(node.name=="InstrumentBranchPreset" ? [node]:[])
-            var low=0,high=127,gain=1.0,pan=0.0,enabled=true,findings=[String]()
-            for owner in owners {
-                low=max(low,try owner.integer("ZoneSettings/KeyRange/Min",0));high=min(high,try owner.integer("ZoneSettings/KeyRange/Max",127))
-                if (try owner.integer("ZoneSettings/VelocityRange/Min",1)) != 1 {findings.append("Branch velocity gate retained but not yet executable independently of the definition.")}
-                if (try owner.integer("ZoneSettings/VelocityRange/Max",127)) != 127 {findings.append("Branch velocity gate retained but not yet executable independently of the definition.")}
-                if let mixer=owner.at("MixerPreset/AbletonDevicePreset/Device/AudioBranchMixerDevice") {
-                    gain *= try mixer.number("Volume/Manual",1);pan += try mixer.number("Pan/Manual",0)
+        for node in candidates.sorted(by:{$0.ordinal<$1.ordinal}) {
+            let track=node.name=="MidiTrack" ? node:midiTrack(node)
+            let owners=node.ancestry.filter{$0.name==branchTag}+(node.name==branchTag ? [node]:[])
+            let labels=[owners.first?.string("Name"),node.at("UserName")?.attributes["Value"],track?.at("Name/EffectiveName")?.attributes["Value"],node.name]
+            let label=labels.compactMap{$0}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty} ?? node.name
+            let id=AssetDigest.sha256(Data((hash+"/\(node.ordinal)").utf8))
+            guard !label.isEmpty,label.count<=200 else{throw Failure(detail:"Oversized or empty source name.")}
+            do {
+                var low=0,high=127,gain=1.0,pan=0.0,enabled=true,findings=[String]()
+                func mixer(_ mixer:Node)throws {
+                    gain *= try mixer.number("Volume/Manual",1)
+                    let next=try mixer.number(mixer.at("Panorama") == nil ? "Pan/Manual":"Panorama/Manual",0)
+                    guard try mixer.integer("PanMode",0)==0 else{throw Failure(detail:"Split-stereo panning is retained but unsupported.")}
+                    guard pan==0 || next==0 else{throw Failure(detail:"Multiple serial panners require an explicit mapping; no summed pan law was invented.")}
+                    pan += next
                     if try !mixer.flag("Speaker/Manual"){enabled=false}
                 }
-                if let group=owner.parent?.parent,let rack=group.at("Device/InstrumentGroupDevice") {
-                    let selector=try rack.number("ChainSelector/Manual",0),minimum=try owner.number("BranchSelectorRange/Min",0),maximum=try owner.number("BranchSelectorRange/Max",127)
-                    let rackEnabled=try rack.flag("On/Manual")
-                    if selector<minimum || selector>maximum || !rackEnabled{enabled=false}
-                    let fadeMinimum=try owner.number("BranchSelectorRange/CrossfadeMin",minimum),fadeMaximum=try owner.number("BranchSelectorRange/CrossfadeMax",maximum)
-                    if fadeMinimum != minimum || fadeMaximum != maximum {findings.append("Selector crossfades are retained; dynamic/static fade laws are not reproduced.")}
+                if let track {
+                    var context:Node?=track,seen=Set<String>()
+                    while let current=context {
+                        if let value=current.at("DeviceChain/Mixer") {try mixer(value)}
+                        let parent=current.string("TrackGroupId","-1")
+                        if parent=="-1" {break}
+                        guard seen.insert(parent).inserted,let group=tracks.first(where:{$0.name=="GroupTrack" && $0.attributes["Id"]==parent}) else{throw Failure(detail:"Unknown or cyclic parent group routing.")}
+                        context=group
+                    }
                 }
+                for owner in owners {
+                    let zone="ZoneSettings/"
+                    let minimum=try owner.integer(zone+"KeyRange/Min",0),maximum=try owner.integer(zone+"KeyRange/Max",127)
+                    low=max(low,minimum);high=min(high,maximum)
+                    let velocityLow=try owner.integer(zone+"VelocityRange/Min",1),velocityHigh=try owner.integer(zone+"VelocityRange/Max",127)
+                    if velocityLow != 1 || velocityHigh != 127 {findings.append("Branch velocity gate remains archived and is not executable as this strip.")}
+                    for (key,value) in [("CrossfadeMin",minimum),("CrossfadeMax",maximum)] {
+                        if try owner.integer(zone+"KeyRange/"+key,value) != value {findings.append("Key-zone fades remain archived; no fade law was guessed.")}
+                    }
+                    if let value=owner.at(live==nil ? "MixerPreset/AbletonDevicePreset/Device/AudioBranchMixerDevice":"MixerDevice") {try mixer(value)}
+                    if let group=owner.parent?.parent,let rack=live==nil ? group.at("Device/InstrumentGroupDevice"):(group.name=="InstrumentGroupDevice" ? group:nil) {
+                        let selector=try rack.number("ChainSelector/Manual",0),a=try owner.number("BranchSelectorRange/Min",0),b=try owner.number("BranchSelectorRange/Max",127)
+                        let on=try rack.flag("On/Manual")
+                        if selector<a || selector>b || !on {enabled=false}
+                        let fadeA=try owner.number("BranchSelectorRange/CrossfadeMin",a),fadeB=try owner.number("BranchSelectorRange/CrossfadeMax",b)
+                        if fadeA != a || fadeB != b {findings.append("Selector fades and automation remain archived; no response law was guessed.")}
+                    }
+                }
+                if node.all("MultiSamplePart").contains(where:{$0.at("SelectorRange") != nil}) {findings.append("Sample selector ranges remain unsupported; no selector state was guessed.")}
+                guard (0...127).contains(low),(low...127).contains(high),gain.isFinite,(0...1).contains(gain),pan.isFinite,(-1...1).contains(pan) else{throw Failure(detail:"Unrepresentable branch/track range, gain or pan. No values were clipped.")}
+                if node.name != branchTag,try !node.flag("On/Manual"){enabled=false}
+                let sampler=["OriginalSimpler","MultiSampler"].contains(node.name)
+                if !sampler {findings.append("Opaque instrument, drum rack or device chain retained as one unresolved source; no cells or effects were invented as instruments.")}
+                sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:sampler && findings.isEmpty,findings:findings))
+            } catch {
+                sources.append(.init(id:id,name:label,node:node,low:0,high:127,gain:0,pan:0,enabled:false,supported:false,findings:[error.localizedDescription,"Unrepresentable source controls remain in the original archive. This descriptor is silent; its default strip range is not a translated source range."]))
             }
-            if node.all("MultiSamplePart").contains(where:{$0.at("SelectorRange") != nil}) {findings.append("Sample selector ranges are retained but unsupported; no selector state was guessed.")}
-            guard (0...127).contains(low),(low...127).contains(high),gain.isFinite,(0...1).contains(gain),pan.isFinite,(-1...1).contains(pan) else{throw Failure(detail:"Unrepresentable branch range, gain or pan; no values were clipped.")}
-            if node.name != "InstrumentBranchPreset",try !node.flag("On/Manual"){enabled=false}
-            let id=AssetDigest.sha256(Data((hash+"/\(node.ordinal)").utf8)),label=owners.first?.string("Name",node.string("UserName",node.name)) ?? node.string("UserName",node.name)
-            guard label.count<=200 else{throw Failure(detail:"Oversized source name.")}
-            sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:node.name != "InstrumentBranchPreset" && findings.isEmpty,findings:findings))
         }
-        guard (1...128).contains(sources.count) else{throw Failure(detail:"No recoverable preset instruments or too many sources.")}
+        guard sources.count<=128,(live != nil || !sources.isEmpty) else{throw Failure(detail:"No recoverable preset instruments or too many sources.")}
         return Report(bytes:bytes,hash:hash,name:name,sources:sources,root:root)
     }
     private static func expanded(_ bytes:Data)throws->Data {
@@ -240,26 +299,43 @@ enum AbletonImport {
                 catch {findings.append(error.localizedDescription);if error.localizedDescription.contains("Missing sample:"){failedClass = .missingAssets}}
             } else {findings.append("Unsupported/ambiguous instrument or selector behavior; original hierarchy retained, source remains silent.")}
             let componentID=AssetDigest.sha256(Data((source.id+"/instrument").utf8))
-            let component=PerformanceDeconstruction.Component(id:componentID,name:source.node.name,kind:.instrument,scope:.strip,classification:layer.external==nil ? failedClass:.approximated,detail:findings.joined(separator:" "),parameters:["sourcePath":source.node.path,"sampleZones":String(source.node.all("MultiSamplePart").count),"hierarchy":source.node.ancestry.filter{$0.name=="InstrumentBranchPreset" || $0.name=="GroupDevicePreset"}.map{"\($0.name)[\($0.ordinal)]"}.joined(separator:" > ")],destination:layer.external==nil ? .sourceArchive:.instrumentDefinition)
+            let component=PerformanceDeconstruction.Component(id:componentID,name:source.node.name,kind:.instrument,scope:.strip,classification:layer.external==nil ? failedClass:.approximated,detail:findings.joined(separator:" "),parameters:["sourcePath":source.node.path,"sampleZones":String(source.node.all("MultiSamplePart").count),"hierarchy":source.node.ancestry.filter{$0.name=="InstrumentBranchPreset" || $0.name=="GroupDevicePreset" || $0.name=="InstrumentBranch" || $0.name=="MidiTrack" || $0.name=="InstrumentGroupDevice"}.map{"\($0.name)[\($0.ordinal)]"}.joined(separator:" > ")],destination:layer.external==nil ? .sourceArchive:.instrumentDefinition)
             let mapped=layer.external?.nativeSampler?.notes.contains(Self.samplerControlMarker)==true
             var values:[String:String]=[:]
             for path in Self.samplerPaths {if let value=source.node.at(path)?.attributes["Value"] {values[path]=String(value.prefix(2000))}}
             let controls=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((source.id+"/sampler-controls").utf8)),name:"Source sampler controls",kind:.sourceParameters,scope:.instrumentDefinition,classification:mapped ? .approximated:.unsupported,detail:mapped ? "Explicit tuning, zone gain/pan and amplitude stage/velocity-depth scalars are correlated with native controls. Millisecond time values become seconds. Envelope curves and velocity/pan response are not verified equivalent. Bounded source scalar previews are shown; complete original values remain archived.":"Source controls remain archived. Existing library definitions keep their saved edits and are not silently retransformed; this definition has no verified new scalar-translation record.",parameters:values,destination:mapped ? .instrumentDefinition:.sourceArchive)
             let modulation=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((source.id+"/sampler-modulation").utf8)),name:"Source filters and modulation",kind:.processor,scope:.instrumentDefinition,classification:.unsupported,detail:"Source filter, LFO, modulation routes and envelope shapes remain archived. Unrelated template vibrato is disabled in newly translated definitions.",destination:.sourceArchive)
             var snapshot=layer;snapshot.external=nil;snapshot.pluginState=nil;snapshot.mainStageSource=nil
-            sources.append(.init(id:source.id,name:source.name,role:.instrument,file:"source.adg",sha256:report.hash,sampleReferences:references,status:layer.external==nil ? (failedClass == .missingAssets ? .missingAssets:.unsupported):.translated,findings:findings,definitionID:definitionID,stripState:snapshot,components:[component,controls,modulation]));layers[source.id]=layer
+            sources.append(.init(id:source.id,name:source.name,role:.instrument,file:report.archiveFile,sha256:report.hash,sampleReferences:references,status:layer.external==nil ? (failedClass == .missingAssets ? .missingAssets:.unsupported):.translated,findings:findings,definitionID:definitionID,stripState:snapshot,components:[component,controls,modulation]));layers[source.id]=layer
         }
-        for rack in report.root.all("GroupDevicePreset") {
+        for rack in report.root.all("GroupDevicePreset")+report.root.all("InstrumentGroupDevice").filter{report.isLiveSet && $0.parent?.name=="Devices"} {
             let descendants=report.sources.filter{$0.node.ancestry.contains(where:{$0 === rack})}
             guard !descendants.isEmpty else{continue}
             let id=AssetDigest.sha256(Data((report.hash+"/rack/\(rack.ordinal)").utf8))
             var parameters=["sourcePath":rack.path]
             for (index,child) in descendants.enumerated(){parameters["childSource\(index)"]=child.id}
             let component=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((id+"/routing").utf8)),name:"Rack hierarchy and shared processing",kind:.routing,scope:.sharedBus,classification:.unsupported,detail:"Rack ancestors, shared processors, macros, selector automation and sends remain archive-only; no common processor is duplicated onto child strips.",parameters:parameters,destination:.sourceArchive)
-            sources.append(.init(id:id,name:rack.string("Name","Instrument rack"),role:.sharedBus,file:"source.adg",sha256:report.hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+            sources.append(.init(id:id,name:rack.string("Name","Instrument rack"),role:.sharedBus,file:report.archiveFile,sha256:report.hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+        }
+        var globalFindings=["Original rack hierarchy, source processors, macros, selectors, MIDI and routing remain in the retained source. Shared effects are not duplicated. Clips and automation are not executed. ALP extraction is a separate workflow."]
+        if report.isLiveSet,let live=report.root.at("LiveSet") {
+            let contexts=(live.at("Tracks")?.children ?? [])+[live.at("MasterTrack"),live.at("MainTrack"),live.at("PreHearTrack")].compactMap{$0}
+            for track in contexts {
+                let title=track.string("Name/EffectiveName",track.name)
+                if track.name=="MidiTrack" {
+                    if !report.sources.contains(where:{$0.node === track || $0.node.ancestry.contains(where:{$0 === track})}) {globalFindings.append(String(title.prefix(200))+": no recoverable instrument; original track metadata and clips retained without a playable strip.")}
+                    continue
+                }
+                let role:PerformanceDeconstruction.Role=["MasterTrack","MainTrack","PreHearTrack"].contains(track.name) ? .master:.sharedBus
+                let scope:PerformanceDeconstruction.Scope=role == .master ? .master:.sharedBus
+                let id=AssetDigest.sha256(Data((report.hash+"/context/\(track.ordinal)").utf8))
+                let detail="Track context retained. Audio clips, routing, sends, source processors and automation are not duplicated onto instrument strips or played by this import."
+                let component=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((id+"/routing").utf8)),name:"Track routing and processing",kind:.routing,scope:scope,classification:.unsupported,detail:detail,parameters:["sourcePath":track.path,"trackType":track.name,"trackID":track.attributes["Id"] ?? "unknown","groupID":track.string("TrackGroupId","-1")],destination:.sourceArchive)
+                sources.append(.init(id:id,name:String(title.prefix(200)),role:role,file:report.archiveFile,sha256:report.hash,sampleReferences:[],status:.unsupported,findings:[detail],components:[component]))
+            }
         }
         if cancelled(){throw CancellationError()}
-        let document=PerformanceDeconstruction(name:report.name,format:"Ableton ADG/ADV selective",sourceArchiveID:archiveID,sourceFiles:["source.adg":report.hash],sources:sources,definitions:definitions,findings:["Original rack hierarchy, source processors, macros, selectors, MIDI and routing remain in the retained source. Shared effects are not duplicated. Live sets/ALP packs are unsupported here."])
+        let document=PerformanceDeconstruction(name:report.name,format:report.isLiveSet ? "Ableton Live Set selective":"Ableton ADG/ADV selective",sourceArchiveID:archiveID,sourceFiles:[report.archiveFile:report.hash],sources:sources,definitions:definitions,findings:globalFindings)
         guard document.valid else{throw Failure(detail:"Source report exceeds metadata bounds.")}
         for asset in assets where !used.contains(asset) {try manager.removeItem(at:asset)}
         assets=assets.filter{used.contains($0)}
@@ -270,7 +346,7 @@ enum AbletonImport {
         guard !manager.fileExists(atPath:directory.path) else{throw Failure(detail:"Source archive exists; no files overwritten.")}
         try manager.createDirectory(at:directory,withIntermediateDirectories:true)
         do {
-            let file=directory.appendingPathComponent("source.adg");try report.bytes.write(to:file,options:.atomic)
+            let file=directory.appendingPathComponent(report.archiveFile);try report.bytes.write(to:file,options:.atomic)
             guard try AssetDigest.sha256(file)==report.hash else{throw Failure(detail:"Source archive verification failed.")}
         } catch {try? manager.removeItem(at:directory);throw error}
     }

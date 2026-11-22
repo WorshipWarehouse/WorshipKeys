@@ -2244,7 +2244,7 @@ final class PerformanceStore: ObservableObject {
                 let base=saveURL.deletingLastPathComponent().appendingPathComponent("Ableton Sources",isDirectory:true)
                 let reusable=existing.compactMap(\.sourceArchiveID).first {id in
                     guard UUID(uuidString:id) != nil else{return false}
-                    let file=base.appendingPathComponent(id).appendingPathComponent("source.adg")
+                    let file=base.appendingPathComponent(id).appendingPathComponent(report.archiveFile)
                     return (try? RecoverableSessionFile.read(file,limit:16_000_000)).map{AssetDigest.sha256($0)}==report.hash
                 }
                 let archiveID=reusable ?? UUID().uuidString,archive=base.appendingPathComponent(archiveID,isDirectory:true)
@@ -2281,8 +2281,9 @@ final class PerformanceStore: ObservableObject {
             guard abletonReviewedEntries.allSatisfy({entry in current.first{$0.id==entry.id}==entry && entry.sound.map{rack.contentIssue(for:$0)==nil}==true}) else {
                 abletonDeconstruction=nil;throw AbletonImport.Failure(detail:"An imported library instrument changed. Prepare the source again and review the updated strips before creating a patch.")
             }
-            let archive=saveURL.deletingLastPathComponent().appendingPathComponent("Ableton Sources/"+plan.document.sourceArchiveID+"/source.adg")
-            guard AssetDigest.sha256(try RecoverableSessionFile.read(archive,limit:16_000_000))==plan.document.sourceFiles["source.adg"] else{throw AbletonImport.Failure(detail:"The retained source changed. No patch was created.")}
+            let sourceFile=plan.document.sourceFiles["source.als"]==nil ? "source.adg":"source.als"
+            let archive=saveURL.deletingLastPathComponent().appendingPathComponent("Ableton Sources/"+plan.document.sourceArchiveID+"/"+sourceFile)
+            guard AssetDigest.sha256(try RecoverableSessionFile.read(archive,limit:16_000_000))==plan.document.sourceFiles[sourceFile] else{throw AbletonImport.Failure(detail:"The retained source changed. No patch was created.")}
             guard !sessionRecoveryRequired,!settingsRecoveryRequired else{throw AbletonImport.Failure(detail:"Recover the saved session/settings before adding a patch; prepared library instruments are retained.")}
             if let id=currentSetlistID {_ = try localSetlistLibrary().load(id:id)}
             let candidate=try plan.assemble(including:selection)
