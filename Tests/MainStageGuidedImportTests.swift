@@ -80,7 +80,42 @@ import Darwin
         store.audio.noteOn(key:64,pitch:64,instrument:-1,layer:1,velocity:0.7)
         var secondEnergy=0.0
         for _ in 0..<40 {let buffer=try store.audio.offlineBlock();for frame in 0..<Int(buffer.frameLength){let value=Double(buffer.floatChannelData![0][frame]);assert(value.isFinite);secondEnergy+=value*value}}
-        store.audio.stop();assert(secondEnergy>0.001,"Second independent source must play through the real engine")
+        assert(secondEnergy>0.001,"Second independent source must play through the real engine")
+        // Integration: solo must gate the actual independently imported strips,
+        // not only separately constructed sampler fixtures.
+        store.start();store.master=0.2;store.reverb=0
+        var firstStrip=store.patch.layers[0];firstStrip.pan = -1;store.commitLayer(0,firstStrip)
+        var secondStrip=store.patch.layers[1];secondStrip.pan=1;store.commitLayer(1,secondStrip)
+        store.toggleSolo(0);assert(store.isSoloed(0))
+        store.setGain(1,0.8)
+        func importedSoloEnergy() throws -> (Double,Double) {
+            store.panic();store.noteOn(60,velocity:0.8)
+            for _ in 0..<4 {_ = try store.audio.offlineBlock()} // Existing fader/mixer settling.
+            var energy=[0.0,0.0]
+            for _ in 0..<24 {
+                let buffer=try store.audio.offlineBlock()
+                for channel in 0..<2 {for frame in 0..<Int(buffer.frameLength) {
+                    let value=Double(buffer.floatChannelData![channel][frame]);assert(value.isFinite);energy[channel]+=value*value
+                }}
+            }
+            store.noteOff(60);return (energy[0],energy[1])
+        }
+        let importedSolo=try importedSoloEnergy()
+        assert(importedSolo.0>0.001 && importedSolo.1<importedSolo.0*0.0001,"Solo must isolate the imported first channel despite edits to the second")
+        let firstID=store.patch.layers[0].id
+        store.reorderLayer(0,1)
+        assert(store.isSoloed(1) && store.patch.layers[1].id==firstID)
+        assert(store.patch.deconstruction!.sources[0].destinationLayerID==firstID,"Source mappings must follow imported strip identity through solo/reorder")
+        let reorderedSolo=try importedSoloEnergy()
+        assert(reorderedSolo.0>0.001 && reorderedSolo.1<reorderedSolo.0*0.0001)
+        assert(store.unresolvedImportedSources.count==1,"Solo/reordering must retain the visible missing instrument")
+        store.save()
+        let combinedSaved=try JSONDecoder().decode(Setlist.self,from:Data(contentsOf:root.appendingPathComponent("setlist.json")))
+        assert(combinedSaved.patches.last!.layers==store.patch.layers && combinedSaved.patches.last!.deconstruction==store.patch.deconstruction)
+        store.toggleSolo(1);assert(store.soloedLayerIDs.isEmpty)
+        store.panic();store.stopAudio()
+        print("PASS integration: imported independent strips retain solo, source identity, missing-source visibility, reordered rendering and saved arrangement")
+
         let count=store.librarySounds.count
         store.importMainStageAutomatically(patch,locations:[.init(instruments:patch,samples:patch,label:"Synthetic source")]);try await wait()
         assert(store.librarySounds.count==count && store.mainStageOutcomes[0].state == .duplicate)

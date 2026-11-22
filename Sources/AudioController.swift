@@ -525,8 +525,14 @@ final class AudioController {
         patchLoading = loading
         for (index, level) in levels where index < 15 { gain(index, level, seconds: 0) }
     }
+    private var soloChannels:Set<Int>=[]
+    /// Control-thread performance gate; authored levels and tonic are unchanged.
+    func setSoloChannels(_ channels:Set<Int>) {
+        soloChannels=channels.intersection(Set(0..<15))
+        for (index,level) in levels where index<15 {gain(index,level,seconds:0)}
+    }
     private var outputTrims:[Int:Float]=[:]
-    private func scaledGain(_ index:Int,_ gain:Float)->Float { gain * (outputTrims[index] ?? 1) * (index < 15 ? (patchLoading ? 0 : patchGain) : 1) }
+    private func scaledGain(_ index:Int,_ gain:Float)->Float { gain * (outputTrims[index] ?? 1) * (index < 15 ? (patchLoading || (!soloChannels.isEmpty && !soloChannels.contains(index)) ? 0 : patchGain) : 1) }
     func setPatchVolume(_ db:Float) { patchGain=pow(10,max(-24,min(12,db))/20);for (index,gain) in levels where index<15 { self.gain(index,gain) } }
     func gain(_ index: Int, _ gain: Float, seconds: Float = 0.025) {
         levels[index] = gain

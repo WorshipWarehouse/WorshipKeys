@@ -545,6 +545,7 @@ final class PerformanceStore: ObservableObject {
                 catch { message=audio.lastChangeFailure.map { AudioChangeFailure(diagnostic:$0).localizedDescription } ?? error.localizedDescription }
             }
         }
+        synchronizeSolo()
         let original=patch.layers[session.index]
         configureMIDI(session.index,original); audio.configure(session.index,original)
         audio.gain(session.index,original.loaded && !original.muted ? original.gain : 0)
@@ -562,7 +563,7 @@ final class PerformanceStore: ObservableObject {
         guard let token=beginAudition(index) else{return nil}
         panic();audition?.isolatedLibrary=true
         for i in patch.layers.indices where i != index {audio.gain(i,0)}
-        audio.gain(15,0);previewLayer(index,layer,token:token)
+        audio.gain(15,0);audio.gain(index,0,seconds:0);audio.setSoloChannels([]);previewLayer(index,layer,token:token)
         return token
     }
     func cancelAudition() { endAudition(audition?.token) }
@@ -914,6 +915,7 @@ final class PerformanceStore: ObservableObject {
         midiFX.onNoteAt = { [weak self] channel, key, pitch, velocity, sourceID, at in
             guard let self, !self.patchLoading, self.started, self.patch.layers.indices.contains(channel) else { return }
             if let audition=self.audition,audition.isolatedLibrary,audition.index != channel{return}
+            guard self.soloAllows(channel) || self.audition?.isolatedLibrary == true else{return}
             let l = self.playbackLayer(channel)
             let pitch = pitch + self.patch.transpose
             if let destination = l.midiDestinationID, (0...127).contains(pitch) {
@@ -1260,6 +1262,7 @@ final class PerformanceStore: ObservableObject {
     private func applyPreparedPatch(forceAudioUnitReload:Bool=false) {
         do { try audio.preparePatchResources(patch.layers) }
         catch { audio.rejectPatchChange(error); message = error.localizedDescription; return }
+        synchronizeSolo()
         cancelTransition()
         let generation = UUID(); patchLoadGeneration = generation
         let patchID = patch.id
@@ -1373,18 +1376,69 @@ final class PerformanceStore: ObservableObject {
         snapshotUndo = nil
         applyPatch(); save()
     }
+    @Published private(set) var soloedLayerIDs:Set<UUID>=[]
+    private var soloPatchID:UUID?
+    func isSoloed(_ index:Int)->Bool {patch.layers.indices.contains(index) && soloedLayerIDs.contains(patch.layers[index].id)}
+    private func soloAllows(_ index:Int)->Bool {soloedLayerIDs.isEmpty || isSoloed(index)}
+    private func effectiveMIDIGain(_ index:Int,_ layer:Layer)->Float {soloAllows(index) && !layer.muted ? layer.gain:0}
+    private func soloHasConflictingMIDI(_ ids:Set<UUID>)->Bool {
+        guard !ids.isEmpty else{return false}
+        return patch.layers.contains {active in
+            guard ids.contains(active.id),let destination=active.midiDestinationID else{return false}
+            return patch.layers.contains {other in
+                guard let otherDestination=other.midiDestinationID else{return false}
+                return !ids.contains(other.id) && other.midiOutputChannel==active.midiOutputChannel &&
+                    (destination==otherDestination || destination==ExternalMIDIOutput.broadcastID || otherDestination==ExternalMIDIOutput.broadcastID)
+            }
+        }
+    }
+    /// Reordering follows stable strip identity; choosing another patch clears solo.
+    private func synchronizeSolo() {
+        if soloPatchID != patch.id {soloedLayerIDs=[];soloPatchID=patch.id}
+        soloedLayerIDs.formIntersection(Set(patch.layers.filter(\.loaded).map(\.id)))
+        if soloHasConflictingMIDI(soloedLayerIDs) {
+            soloedLayerIDs=[]
+            message="Solo cleared because external MIDI strips now share a destination/channel. Assign separate channels to solo them."
+        }
+        audio.setSoloChannels(Set(patch.layers.indices.filter{isSoloed($0)}))
+        for (index,layer) in patch.layers.enumerated() {
+            if let destination=layer.midiDestinationID {sendMIDI(destination,0xb0|UInt8(layer.midiOutputChannel),7,UInt8(max(0,min(127,Int(effectiveMIDIGain(index,layer)*127)))))}
+        }
+    }
+    func toggleSolo(_ index:Int) {
+        guard patch.layers.indices.contains(index),patch.layers[index].loaded else{return}
+        var proposed=soloPatchID==patch.id ? soloedLayerIDs:[]
+        let id=patch.layers[index].id
+        if proposed.contains(id) {proposed.remove(id)} else {proposed.insert(id)}
+        if soloHasConflictingMIDI(proposed) {
+            message="Solo cannot isolate strips sharing an external MIDI destination/channel. Assign separate MIDI channels first.";return
+        }
+        cancelAudition();cancelTransition()
+        // Newly excluded sources release their notes/tails; removing solo never
+        // replays old notes. Selected sources continue without retriggering.
+        for channel in patch.layers.indices where patch.layers[channel].loaded && !proposed.isEmpty && !proposed.contains(patch.layers[channel].id) {
+            midiFX.panic(channel:channel);audio.panic(channel:channel)
+            let layer=patch.layers[channel]
+            if let destination=layer.midiDestinationID {
+                sendMIDI(destination,0xb0|UInt8(layer.midiOutputChannel),64,0)
+                sendMIDI(destination,0xb0|UInt8(layer.midiOutputChannel),123,0)
+                sendMIDI(destination,0xb0|UInt8(layer.midiOutputChannel),120,0)
+            }
+        }
+        soloPatchID=patch.id;soloedLayerIDs=proposed;synchronizeSolo();applySustain()
+    }
     func setGain(_ index: Int, _ value: Float) {
         guard patch.layers.indices.contains(index),value.isFinite,(0...1).contains(value) else{return}
         cancelTransition(); activeSnapshot = nil
         setlist.patches[selected].layers[index].gain = value
         let layer = patch.layers[index]; audio.gain(index, layer.muted ? 0 : value)
-        if let d = layer.midiDestinationID { sendMIDI(d, 0xb0 | UInt8(layer.midiOutputChannel), 7, UInt8(max(0,min(127,Int((layer.muted ? 0 : value)*127))))) }
+        if let d = layer.midiDestinationID { sendMIDI(d, 0xb0 | UInt8(layer.midiOutputChannel), 7, UInt8(max(0,min(127,Int(effectiveMIDIGain(index,layer)*127))))) }
     }
     func mute(_ index: Int) {
         guard patch.layers.indices.contains(index) else{return}
         cancelTransition()
         setlist.patches[selected].layers[index].muted.toggle()
-        let l = patch.layers[index]; audio.gain(index, l.muted ? 0 : l.gain); if let d = l.midiDestinationID { sendMIDI(d, 0xb0 | UInt8(l.midiOutputChannel), 7, UInt8(l.muted ? 0 : Int(l.gain * 127))) }
+        let l = patch.layers[index]; audio.gain(index, l.muted ? 0 : l.gain); if let d = l.midiDestinationID { sendMIDI(d, 0xb0 | UInt8(l.midiOutputChannel), 7, UInt8(Int(effectiveMIDIGain(index,l)*127))) }
     }
     func renamePatch(_ name:String) {let value=name.trimmingCharacters(in:.whitespacesAndNewlines);guard !patchLock,!value.isEmpty,value.count<=200 else{return};setlist.patches[selected].name=value;save()}
     func addPatch(_ name:String = "New Patch") {
@@ -1534,7 +1588,7 @@ final class PerformanceStore: ObservableObject {
                     self.setlist.patches[self.selected].layers[i].pan = state.pan
                 }
             }
-            for i in self.patch.layers.indices { self.setlist.patches[self.selected].layers[i].gain = initial[i] + Float(fraction) * (snapshot.gains[i] - initial[i]); if self.patch.layers[i].external != nil { self.audio.gain(i, self.patch.layers[i].gain) }; if let d = self.patch.layers[i].midiDestinationID { self.sendMIDI(d, 0xb0 | UInt8(self.patch.layers[i].midiOutputChannel), 7, UInt8(max(0,min(127,Int(self.patch.layers[i].gain*127))))) } }
+            for i in self.patch.layers.indices { self.setlist.patches[self.selected].layers[i].gain = initial[i] + Float(fraction) * (snapshot.gains[i] - initial[i]); if self.patch.layers[i].external != nil { self.audio.gain(i, self.patch.layers[i].gain) }; if let d = self.patch.layers[i].midiDestinationID { self.sendMIDI(d, 0xb0 | UInt8(self.patch.layers[i].midiOutputChannel), 7, UInt8(max(0,min(127,Int(self.effectiveMIDIGain(i,self.patch.layers[i])*127))))) } }
             if let target = snapshot.modulation { self.modWheel = SnapshotMorph.interpolateFloat(from: initialWheel, to: target, fraction: Float(fraction)) }
             if let target = snapshot.tonicLevel { self.tonicGain = SnapshotMorph.interpolateFloat(from: initialTonicGain, to: target, fraction: Float(fraction)) }
             if let target = snapshot.tonicBrightness { self.tonicBrightness = SnapshotMorph.interpolateFloat(from: initialBrightness, to: target, fraction: Float(fraction)) }
@@ -1598,6 +1652,7 @@ final class PerformanceStore: ObservableObject {
         }
         if !preserveHeldNotes && requiresNoteReset(from:previous,to:layer) { midiFX.panic(channel:index); audio.panic(channel:index) }
         cancelTransition(); setlist.patches[selected].layers[index] = layer
+        synchronizeSolo()
         configureMIDI(index, layer)
         audio.gain(index, layer.loaded && !layer.muted ? layer.gain : 0); updateToneFilters(); save()
     }
@@ -2055,11 +2110,17 @@ final class PerformanceStore: ObservableObject {
         midiFX.configure(channel: index, program: program, tempo: performedTempo)
         refreshLookaheadChannels()
         if let d = layer.midiDestinationID {
-            sendMIDI(d, 0xb0 | UInt8(layer.midiOutputChannel), 7, UInt8(layer.muted ? 0 : Int(layer.gain*127)))
+            sendMIDI(d, 0xb0 | UInt8(layer.midiOutputChannel), 7, UInt8(Int(effectiveMIDIGain(index,layer)*127)))
             sendMIDI(d, 0xb0 | UInt8(layer.midiOutputChannel), 10, UInt8(max(0,min(127,Int((layer.pan+1)*63.5)))))
         }
     }
+    #if DEBUG
+    var debugSendMIDI:((Int32,UInt8,UInt8,UInt8)->Void)?
+    #endif
     private func sendMIDI(_ destination: Int32, _ status: UInt8, _ a: UInt8, _ b: UInt8) {
+        #if DEBUG
+        if let observer=debugSendMIDI {observer(destination,status,a,b);return}
+        #endif
         do { try midiOutput?.send(destinationID: destination, status: status, data1: a, data2: b) }
         catch { message = error.localizedDescription }
     }

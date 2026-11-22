@@ -24,3 +24,13 @@ format expansion are not part of active development. Solo/Mute strip buttons sta
 removed. Backend performance behavior is retained when its recovery is verified.
 The five-layer tonic engine remains independent. No hardware, sonic-equivalence,
 release, physical iPad or hosted-CI qualification is claimed.
+
+## Fresh validation of the first recovery checkpoints
+
+MainStage: four focused checks passed, zero skips/failures. Restored backend
+controls: five focused checks passed, zero skips/failures. The final combined
+MainStageGuidedImportTests passed after restoring its integration assertions: both
+imported sources play, transient solo follows reorder, missing-source metadata
+remains visible and saving retains the arrangement. No Solo/Mute buttons were
+added. Detailed results and final input hashes are in RECOVERY-VALIDATION.json.
+Full regression and app artifacts remain pending until subsequent recovery.
