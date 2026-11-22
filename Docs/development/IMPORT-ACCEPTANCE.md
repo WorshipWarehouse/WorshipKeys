@@ -12,13 +12,14 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 | Independent edits and volume | Same format tests, MainStageConcertTests, StripSoloTests | More source-specific parameter translations |
 | Effect scope and source/destination mapping | PerformanceDeconstructionTests, NordEffectMappingTests | Shared/master playback routing remains unsupported and archived |
 | Shared processing is not duplicated | Same component/Nord tests, AbletonDeconstructionTests | Do not equate archived topology with executable sends |
-| Missing sounds permit partial import | MainStageGuidedImportTests, AbletonReviewImportTests, NordProgramTests | Real-source dependencies are local, never public fixtures |
+| Missing sounds permit partial import | MainStageGuidedImportTests, MainStageConcertTests (missing selected/inherited CSTs), AbletonReviewImportTests, NordProgramTests | Real-source dependencies are local, never public fixtures |
 | Save/reopen and reusable instruments | Format tests and reviewed Store tests | Portable report sharing is explicitly refused pending policy |
 | One strip edit does not mutate another | Format tests, StripSoloTests | Source envelopes/filters/MIDI coverage is bounded by adapter |
 | Actual audio, not only parsing | Generated format render tests and AbletonSamplerControlTests | Original proprietary engines/assets and DSP equivalence unverified |
 | Fifteen-source explicit selection | MainStageLayerAssemblyTests, AbletonReviewImportTests | All omitted-source metadata remains retained |
 | Independent tonic engine | StripSoloTests and existing TonicPadTests | Physical hardware qualification is separate |
 | Original bytes and transactional writes | Format tests, AbletonReviewImportTests, AbletonPackWorkflowTests, TransactionalImportTests | Crash-orphan staging ownership journal not implemented |
+| Per-strip shaping controls | SoundSettingsControls, Editors and generated strip/audio tests | Imported sampler ADSR is displayed read-only; editable per-strip envelope overrides remain required |
 | Runtime resource restoration | NativeBankRestorationTests, GraphCompletionFailureTests, SamplerBoundaryRegressionTests | No new bank-import UI or format expansion requested |
 
 The recovery validation JSON records fresh focused results and exact inputs.
@@ -27,10 +28,10 @@ fixture skips and0 failures across158 Swift and10 C entries, including the ALP
 workflow. The unsigned universal Mac artifact passes for that same code.
 IMPORTERS-FULL-VALIDATION.json records individual outcomes and source/test hashes.
 The generated native Mac walkthrough in ABLETON-PACK-UI-VALIDATION.json confirms
-explicit alternatives, strip review and distinct performance strips. A remaining
-requirement gap is partial concert preparation when a selected CST is unavailable;
-that currently blocks healthy inherited/selected channels and needs an unresolved
-source descriptor. Console/file existence, historical validation, normalized control values
+explicit alternatives, strip review and distinct performance strips. The subsequent missing-CST fix has separate focused evidence and a fresh full run
+in progress; this recorded checkpoint is not a claim to cover untested edits.
+Imported sampler ADSR is still read-only in SoundSettingsControls/StageKeysSamplerControls,
+so the requested editable envelope surface remains incomplete. Console/file existence, historical validation, normalized control values
 or spectral tests alone do not establish complete compatibility or source DSP
 sound equivalence. The external OpenNord decoder has a separate generated-binary
 end-to-end check; its current dependencies must be installed before claiming a

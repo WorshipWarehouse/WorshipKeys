@@ -51,6 +51,8 @@ enum MainStagePatch {
     struct Channel:Codable,Equatable {
         var name:String
         var file:String
+        /// CST digest normally; when sourceMetadataFile is present, the digest
+        /// belongs to that retained declaration, never to nonexistent CST bytes.
         var sha256:String
         var instruments:[String]
         var devices:[Device]
@@ -63,6 +65,7 @@ enum MainStagePatch {
         var isMaster:Bool? = nil
         var unresolvedReason:String? = nil
         var sourceScope:String? = nil
+        var sourceMetadataFile:String? = nil
         var nativeInstrumentStatus: String {
             if let unresolvedReason {return "Archive only: "+unresolvedReason}
             if isMaster==true {return "Master/output/metronome context retained; it is not a playable instrument strip."}
@@ -92,7 +95,7 @@ enum MainStagePatch {
         var thirdPartyAudioUnits:[Device] { devices.filter{$0.format=="PSDD"} }
         /// A channel can be converted when its sampler can be located or its saved Audio
         /// Unit is installed. Whether the component is actually present is decided later.
-        var isConvertible:Bool { isBus != true && isMaster != true && unresolvedReason==nil && (!instruments.isEmpty || !thirdPartyAudioUnits.isEmpty) }
+        var isConvertible:Bool { isBus != true && isMaster != true && sourceMetadataFile==nil && unresolvedReason==nil && (!instruments.isEmpty || !thirdPartyAudioUnits.isEmpty) }
     }
     struct Report:Codable,Equatable {
         var version=1
@@ -167,8 +170,8 @@ enum MainStagePatch {
         for (index,channel) in report.channels.enumerated() {
             let id=digest(Data(((report.preservedFiles["data.plist"] ?? archive)+"/"+channel.file+"/"+String(index)).utf8))
             var source=PerformanceDeconstruction.Source(id:id,name:channel.name,role:channel.isBus == true ? .sharedBus:channel.isMaster == true ? .master:.instrument,
-                file:channel.file,sha256:channel.sha256,sampleReferences:channel.instruments,
-                status:channel.isConvertible && channel.unsupportedInstrumentFamily==nil ? .missingAssets:.unsupported,
+                file:channel.sourceMetadataFile ?? channel.file,sha256:channel.sha256,sampleReferences:channel.instruments,
+                status:channel.sourceMetadataFile != nil ? .missingAssets:channel.isConvertible && channel.unsupportedInstrumentFamily==nil ? .missingAssets:.unsupported,
                 findings:[channel.nativeInstrumentStatus])
             if channel.hasMappings {source.findings.append("Source controller mappings retained; review their translation.")}
             if channel.hasMIDIState {source.findings.append("Source MIDI routing retained; review its translation.")}
@@ -220,12 +223,17 @@ enum MainStagePatch {
             result.append(C(id:digest(Data((sourceID+"/"+key).utf8)),name:name,kind:kind,scope:componentScope ?? scope,
                             classification:classification,detail:detail,parameters:parameters,effect:effect,destination:destination,sourceEffectIndex:index))
         }
-        if report.preservedFiles[channel.file]==channel.sha256 {
-            add("archive","Original channel source",.sourceParameters,.preservedExactly,"Original channel bytes are retained; this is data preservation, not sound equivalence.",parameters:["file":channel.file,"sha256":channel.sha256],destination:.sourceArchive)
+        let sourceFile=channel.sourceMetadataFile ?? channel.file
+        if report.preservedFiles[sourceFile]==channel.sha256 {
+            let metadata=channel.sourceMetadataFile != nil
+            add("archive",metadata ? "Original channel declaration":"Original channel source",.sourceParameters,.preservedExactly,
+                metadata ? "Original declaring metadata is retained. The referenced CST is unavailable; no CST bytes or sound were fabricated.":"Original channel bytes are retained; this is data preservation, not sound equivalence.",
+                parameters:["file":sourceFile,"sha256":channel.sha256,"referencedChannel":channel.file],destination:.sourceArchive)
         }
         if channel.isBus != true && channel.isMaster != true {
             let classification:Classification
-            if channel.unresolvedReason != nil || channel.unsupportedInstrumentFamily != nil {classification = .unsupported}
+            if channel.sourceMetadataFile != nil {classification = .missingAssets}
+            else if channel.unresolvedReason != nil || channel.unsupportedInstrumentFamily != nil {classification = .unsupported}
             else if layer?.external?.kind == .audioUnit || (layer==nil && channel.instruments.isEmpty && !channel.thirdPartyAudioUnits.isEmpty) {classification = .requiresOriginalPlugin}
             else if layer != nil {classification = .approximated}
             else {classification = channel.isConvertible ? .missingAssets:.unsupported}
@@ -289,7 +297,15 @@ enum MainStagePatch {
     }
     static func digest(_ data:Data)->String {SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()}
     private static func contained(_ file:URL,in root:URL)->Bool {
-        file.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(root.resolvingSymlinksInPath().standardizedFileURL.path+"/")
+        // Foundation may leave /private/tmp unresolved for a missing leaf while
+        // resolving its existing root to /tmp. Resolve the parent consistently;
+        // read/retention still reject a symbolic-link or nonregular leaf below.
+        let parent=file.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        return parent.appendingPathComponent(file.lastPathComponent).standardizedFileURL.path.hasPrefix(root.resolvingSymlinksInPath().standardizedFileURL.path+"/")
+    }
+    static func isMissingFile(_ error:Error)->Bool {
+        let value=error as NSError
+        return value.domain==NSCocoaErrorDomain && [NSFileNoSuchFileError,NSFileReadNoSuchFileError].contains(value.code)
     }
     static func read(_ file:URL,in root:URL)throws->Data {
         guard contained(file,in:root) else{throw Failure.invalid("A patch reference leaves the selected patch folder.")}
@@ -483,18 +499,40 @@ enum MainStagePatch {
         let authoredName=engine?["name"] as? String ?? patch.deletingPathExtension().lastPathComponent
         guard authoredName.count<=200 else{throw Failure.invalid("The patch name exceeds the supported length.")}
         var result=Report(name:authoredName,channels:[],blockers:[],preservedFiles:["data.plist":digest(bytes)])
+        var concertManifest:MainStageConcert.Manifest?
         if let selected=document["StageKeys.concertSelection"] as? String {
             guard selected.count<=1000,let hash=document["StageKeys.concertManifestSHA256"] as? String else{throw Failure.invalid("Invalid concert source manifest reference.")}
-            _ = try verifiedRead(patch.appendingPathComponent("concert-manifest.json"),in:patch,sha256:hash)
+            let manifestBytes=try verifiedRead(patch.appendingPathComponent("concert-manifest.json"),in:patch,sha256:hash)
+            let manifest=try JSONDecoder().decode(MainStageConcert.Manifest.self,from:manifestBytes)
+            guard manifest.version==1,manifest.selection==selected,manifest.files.count<=4096,manifest.channelOrigins.count<=128,manifest.inventory.entries.count<=1024 else{throw Failure.invalid("Invalid concert declaration manifest.")}
+            concertManifest=manifest
             result.preservedFiles["concert-manifest.json"]=hash;result.concertSelection=selected
             result.blockers.append("Selected concert performance: "+selected+". Other patches remain alternatives in the retained original concert. Parent patch controls, aliases, shared sends and master processing require separate translation.")
         }
         if document["StageKeys.channelStripOnly"] as? Bool==true {result.blockers.append("Imported channel strip only: parent-patch buses, sends and patch-level MIDI settings were not included in the CST document.")}
         for channel in channels {
             guard let filename=channel["Filename"] as? String,filename==URL(fileURLWithPath:filename).lastPathComponent,filename.lowercased().hasSuffix(".cst") else{throw Failure.invalid("Unsafe or unsupported channel-strip reference.")}
-            let data=try read(patch.appendingPathComponent(filename),in:patch)
             let name=channel["Channel_name"] as? String ?? filename
             guard name.count<=200 else{throw Failure.invalid("A channel name exceeds the supported length.")}
+            let data:Data
+            do {data=try read(patch.appendingPathComponent(filename),in:patch)}
+            catch where isMissingFile(error) {
+                let scope=channel["StageKeys.sourceScope"] as? String
+                guard (scope?.count ?? 0)<=1000 else{throw Failure.invalid("Oversized source hierarchy metadata.")}
+                var metadataFile="data.plist",metadataHash=digest(bytes)
+                if let manifest=concertManifest {
+                    guard let scope,let hash=manifest.files[scope+"/data.plist"] else{throw Failure.invalid("Missing original channel declaration in the concert manifest.")}
+                    metadataFile="Original.concert/"+scope+"/data.plist"
+                    guard metadataFile.count<=1000 else{throw Failure.invalid("Original channel declaration path exceeds the report limit.")}
+                    _ = try verifiedRead(patch.appendingPathComponent(metadataFile),in:patch,sha256:hash)
+                    metadataHash=hash;result.preservedFiles[metadataFile]=hash
+                }
+                let reference=concertManifest?.channelOrigins[filename].map{String(URL(fileURLWithPath:$0).lastPathComponent.prefix(240))} ?? filename
+                let reason="Missing channel-strip source: "+reference+". Its original declaration is retained; instrument identity and output role cannot be inferred from a numeric channel ID alone."
+                result.channels.append(Channel(name:name,file:filename,sha256:metadataHash,instruments:[],devices:[],hasMappings:false,hasMIDIState:channel["MIDITransform"] != nil,isBus:channel["Channel_inputIsBus"] as? Bool,parameterSummary:channelParameterSummary(channel),isMaster:false,unresolvedReason:reason,sourceScope:scope,sourceMetadataFile:metadataFile))
+                result.blockers.append(name+": "+reason)
+                continue
+            }
             var deviceList:[Device]=[]
             do{deviceList=try devices(data)}catch{result.blockers.append("\(name): \(error.localizedDescription)")}
             let instruments=instrumentReferences(data)

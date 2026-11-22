@@ -133,8 +133,15 @@ enum MainStageConcert {
             let metadata=try document(original.appendingPathComponent(path+"/data.plist"),in:original)
             for (index,value) in (metadata["channels"] as? [[String:Any]] ?? []).enumerated() {
                 guard let file=value["Filename"] as? String,safeName(file,"cst"),channels.count<128 else{throw MainStagePatch.Failure.invalid("Unsafe channel reference or more than 128 inherited/patch channels.")}
-                let raw=try MainStagePatch.read(original.appendingPathComponent(path+"/"+file),in:original),name="scope-\(scopeIndex)-channel-\(index).cst"
-                try raw.write(to:view.appendingPathComponent(name),options:.withoutOverwriting)
+                let name="scope-\(scopeIndex)-channel-\(index).cst"
+                let raw:Data?
+                do {raw=try MainStagePatch.read(original.appendingPathComponent(path+"/"+file),in:original)}
+                catch where MainStagePatch.isMissingFile(error) {
+                    // Keep its declaration/origin without inventing a CST. The
+                    // derived parser creates an explicit metadata-backed source.
+                    raw=nil
+                }
+                if let raw {try raw.write(to:view.appendingPathComponent(name),options:.withoutOverwriting)}
                 var channel=value;channel["Filename"]=name;channel["StageKeys.sourceScope"]=path
                 channels.append(channel);origins[name]=path+"/"+file
             }

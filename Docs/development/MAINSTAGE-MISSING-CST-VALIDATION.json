@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-22",
+  "scope": "Missing selected/inherited CSTs preserve original declaring metadata and permit healthy-source conversion",
+  "tests": [
+    {
+      "test": "MainStageConcertTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.743
+    },
+    {
+      "test": "PerformanceDeconstructionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.603
+    },
+    {
+      "test": "SessionMigrationTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.806
+    },
+    {
+      "test": "MainStageGuidedImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.991
+    },
+    {
+      "test": "TransactionalImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.685
+    },
+    {
+      "test": "MainStagePatchTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.741
+    }
+  ],
+  "fullSuite": {
+    "passed": 156,
+    "skippedPrivateFixtures": 12,
+    "failed": 0,
+    "log": "/private/tmp/uwk-concert-partial-full-20261122.log"
+  },
+  "macOS": {
+    "status": "passed",
+    "scope": "Unsigned universal artifact gate",
+    "log": "/private/tmp/uwk-concert-partial-mac-20261122.log"
+  },
+  "inputs": {
+    "Sources/MainStageConcert.swift": "b1785752c57904a6fbef740a1efc195ed032611703cd666a00a4244a18d1635a",
+    "Sources/MainStagePatch.swift": "b90ead0437978da4a46bbe637c012ea413eff167b4cf74541fd5425d3b1925f0",
+    "Tests/MainStageConcertTests.swift": "42503d7741ee984fe53a16562d23ab5cfeff7b20fbe5488f0d87ce062a0af589"
+  },
+  "limits": [
+    "Missing-file errors only; unreadable/unsafe/oversized source or archive I/O errors remain failures",
+    "Missing CST engine and output role are not guessed from numeric channel ID",
+    "No vendor samples or files used",
+    "Editable imported sampler ADSR remains a separate requirement"
+  ]
+}

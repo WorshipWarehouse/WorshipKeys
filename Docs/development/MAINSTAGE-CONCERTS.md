@@ -30,9 +30,19 @@ per serialized document, 128 MB hierarchy metadata, 2 GB per archived asset and
 4 GB total archived bytes. Unsafe paths, symlinks, excessive depth, stale previews,
 copy-limit failures and cancellation are refused without publishing a partial
 archive. Invalid alternatives remain visible when their parent hierarchy is
-otherwise readable. A selected performance with missing/unreadable CST files
-cannot yet be prepared; original sample dependency gaps retain the existing
-partial-conversion/missing-source workflow.
+otherwise readable. Missing selected or inherited CST files become explicit
+metadata-backed unresolved sources; healthy channels continue through review and
+conversion. Standalone patches use the same missing-CST handling. The descriptor
+hashes the actual original declaring metadata, with its real retained file path;
+it does not claim a hash or original bytes for a nonexistent CST. The original
+concert manifest keeps the missing channel's declared origin. Missing buses remain
+nonplayable shared contexts. A numeric channel ID alone cannot establish a missing
+instrument's output/master role. Unsafe references, symbolic links (including
+dangling links), nonregular files, oversized documents and archive I/O failures
+still refuse preparation instead of masquerading as missing assets. Repairing the
+original and preparing a new archive can resolve the source; old retained snapshots
+remain unchanged. Original sample dependency gaps retain the existing partial-
+conversion/missing-source workflow.
 
 Parent patch controls, unrecognized alias/override semantics, shared sends,
 master processing, scene switching, unsupported engines and source DSP remain
@@ -60,3 +70,38 @@ used as an automated public fixture. This observation supports the hierarchy
 schema, not sound/routing equivalence. See MAINSTAGE-CONCERTS-VALIDATION.json for
 fresh results and input hashes. Full-suite recovery results in RECOVERY-VALIDATION
 precede this feature; they are not mislabeled as a full rerun of this change.
+
+
+## Missing-CST preservation and compatibility
+
+`Channel.sourceMetadataFile` is an optional conversion-report field. It identifies
+the actual file to which `sha256` belongs when the CST is unavailable. For concerts
+this is the untouched `Original.concert/<node>/data.plist`; for a standalone patch
+it is its original `data.plist`. The common source descriptor uses that same real
+file and hash. Its instrument component is classified as missing required assets;
+no sampler definition, CST bytes or active fallback instrument is created.
+Existing reports without this field keep their CST-digest interpretation, and the
+existing unresolved reason prevents older readers from activating these sources.
+No session schema change is required.
+
+The missing-leaf path check resolves the containing directory consistently before
+appending its name. Foundation on the test Mac resolved an existing `/private/tmp`
+parent to `/tmp` while leaving a nonexistent leaf unresolved; comparing those two
+representations incorrectly reported an escape. Parent canonicalization handles
+that alias while existing regular-file/symlink and root-containment checks remain
+in force. Missing-file classification accepts only Cocoa's specific no-such-file
+errors. It never converts size, permission, write or containment errors into a
+missing-source success.
+
+The extended generated concert regression verifies selected/inherited missing CSTs,
+known bus scope, two healthy converted instrument strips and independent native
+audio, exact original declaration hashes, tamper refusal, report/session round trips,
+standalone patch retention, absent bytes in the retained snapshot, existing/dangling
+symlink and nonregular-file refusal, and repair/retry. No vendor fixture is used.
+
+
+Fresh missing-CST validation: six affected regressions pass, and the complete
+default suite reports156 passed,12 private-fixture skips and0 failures. The
+unsigned universal Mac artifact passes. MAINSTAGE-MISSING-CST-VALIDATION.json
+records exact input hashes and the final checks; earlier concert validation
+records describe their own historical checkpoints.
