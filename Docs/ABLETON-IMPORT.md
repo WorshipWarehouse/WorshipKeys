@@ -38,3 +38,7 @@ unsupported. Bounded MIDI-track/Instrument Rack sampler sources now feed the
 reviewed independent-strip pipeline; unsupported set behavior remains archived.
 See [current set scope and evidence](development/ABLETON-LIVE-SETS.md).
 ALP pack extraction/selection is still unfinished.
+
+A bounded pl-a pack inventory/extraction backend now exists, with original-byte
+retention and generated/native/sanitizer checks. It is not yet connected to an ALP
+selection/decode/catalog workflow. See [pack scope](development/ABLETON-PACKS.md).
