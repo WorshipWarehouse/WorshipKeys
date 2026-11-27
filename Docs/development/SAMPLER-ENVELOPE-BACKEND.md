@@ -5,9 +5,11 @@ bytes, bank-relative envelope differences, unrelated envelopes and sample zones.
 Unsupported mappings and out-of-range results are rejected rather than clipped.
 With no override, the existing load path is unchanged.
 
-This is backend groundwork. Per-strip persistence, editor controls and controller
+This historical checkpoint is backend groundwork. Per-strip persistence, editor controls and controller
 integration are not implemented in this checkpoint. It does not establish source
 application sonic equivalence.
+
+The subsequent integration is documented in [Imported sampler envelope editing](SAMPLER-ENVELOPE-EDITING.md).
 
 ## Local validation — 26 November 2026
 

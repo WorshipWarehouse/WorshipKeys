@@ -283,8 +283,19 @@ struct ChannelCompressorControls:View {
 struct StageKeysSamplerControls:View {
     @EnvironmentObject private var store:PerformanceStore
     let sound:ExternalSound
+    @Binding var settings:ChannelSettings
     @State private var map:StageKeysSampler.Map?
     @State private var failure:String?
+    private func envelopeControl(_ title:String,keyPath:WritableKeyPath<EXSNative.Envelope,Double>,base:EXSNative.Envelope,range:ClosedRange<Double>,unit:String)->some View {
+        let value=Binding<Double>(get:{(settings.samplerEnvelopeOverride ?? base)[keyPath:keyPath]},set:{value in
+            var envelope=settings.samplerEnvelopeOverride ?? base;envelope[keyPath:keyPath]=value;settings.samplerEnvelopeOverride=envelope
+        })
+        return HStack {
+            Text(title).frame(width:180,alignment:.leading)
+            Slider(value:value,in:range).accessibilityLabel(title)
+            Text("\(value.wrappedValue,specifier: "%.3f") \(unit)").monospacedDigit().frame(width:80,alignment:.trailing)
+        }.font(.caption)
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {Image(systemName:"pianokeys");Text("StageKeys Sampler").font(StageTheme.font(16,weight:.semibold));Spacer();Text("Native playback").font(.caption).foregroundStyle(.secondary)}
@@ -294,6 +305,19 @@ struct StageKeysSamplerControls:View {
                     Text("Amplitude Envelope").font(StageTheme.font(14,weight:.semibold))
                     Text("Attack \(envelope.attack,specifier: "%.3f") s · Decay \(envelope.decay,specifier: "%.3f") s · Sustain \(envelope.sustain*100,specifier: "%.0f")% · Release \(envelope.release,specifier: "%.3f") s").font(.caption).monospacedDigit()
                     Text("Source base values; group release offsets are added during playback.").font(.caption).foregroundStyle(.secondary)
+                }
+                if sound.nativeSampler != nil, let base=map.editableEnvelope {
+                    Toggle("Edit Amplitude Envelope",isOn:Binding(get:{settings.samplerEnvelopeOverride != nil},set:{settings.samplerEnvelopeOverride=$0 ? base:nil}))
+                    if settings.samplerEnvelopeOverride != nil {
+                        envelopeControl("Attack — high velocity",keyPath:\.attack,base:base,range:0...10,unit:"s")
+                        envelopeControl("Attack — low velocity",keyPath:\.lowVelocityAttack,base:base,range:0...10,unit:"s")
+                        envelopeControl("Decay",keyPath:\.decay,base:base,range:0...10,unit:"s")
+                        envelopeControl("Sustain",keyPath:\.sustain,base:base,range:0...1,unit:"")
+                        envelopeControl("Release",keyPath:\.release,base:base,range:0...10,unit:"s")
+                        Text("Edits affect this strip. Source files and relative differences between sample groups are preserved. Attack Smoothing still applies. Changes outside a group's supported range are refused.").font(.caption).foregroundStyle(.secondary)
+                    }
+                } else if sound.nativeSampler != nil {
+                    Text("Envelope editing is unavailable for this source's envelope routing.").font(.caption).foregroundStyle(.secondary)
                 }
                 DisclosureGroup("Sample Map") {
                     ScrollView {

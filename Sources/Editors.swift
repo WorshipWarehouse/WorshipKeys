@@ -79,7 +79,7 @@ struct SoundEditor: View {
                     VStack(spacing:12) {
                         ScrollView(.horizontal,showsIndicators:false) { SoundSettingsControls(layer:$draft).frame(minWidth:700) }
                         if draft.loaded && draft.midiDestinationID == nil {InstrumentGainMatchControls(layer:$draft,trimDraft:$gainMatchTrimDraft,index:index)}
-                        if draft.external?.kind == .samplerPreset {StageKeysSamplerControls(sound:draft.external!)}
+                        if draft.external?.kind == .samplerPreset {StageKeysSamplerControls(sound:draft.external!,settings:$draft.channelSettings)}
                         if let report=store.mainStageImportReport {
                             Menu("Preview MainStage Processing") {
                                 ForEach(Array(report.channels.enumerated()),id:\.offset) {position,channel in

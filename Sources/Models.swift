@@ -401,6 +401,10 @@ struct Layer: Codable, Identifiable, Equatable {
     var octaveEffect = false
     var effects = [AudioEffect(), AudioEffect(), AudioEffect()]
     var channelSettings = ChannelSettings()
+    var samplerEnvelope:EXSNative.Envelope? {
+        guard midiDestinationID == nil, external?.kind == .samplerPreset, external?.nativeSampler != nil else{return nil}
+        return channelSettings.samplerEnvelopeOverride
+    }
     var samplerAttackMinimum:Float {
         if let explicit=channelSettings.samplerAttackMinimum {return explicit}
         // Preserve the authored attack. The former Steinway smoothing masked a
@@ -596,7 +600,7 @@ enum ProgramChangeMapping {
 /// downgrade cannot be mistaken for corruption.
 enum SetlistSchema {
     static let oldestSupported = 1
-    static let current = 6
+    static let current = 7
     static var supported: ClosedRange<Int> { oldestSupported...current }
 }
 

@@ -502,6 +502,7 @@ final class PerformanceStore: ObservableObject {
         previous.instrument != proposed.instrument || previous.external != proposed.external ||
         previous.pluginState != proposed.pluginState ||
         previous.samplerAttackMinimum != proposed.samplerAttackMinimum ||
+        previous.samplerEnvelope != proposed.samplerEnvelope ||
         previous.importedRack?.audioTopology != proposed.importedRack?.audioTopology ||
         previous.midiDestinationID != proposed.midiDestinationID ||
         previous.effectiveTranspose != proposed.effectiveTranspose ||

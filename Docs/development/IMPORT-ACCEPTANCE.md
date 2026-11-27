@@ -20,7 +20,7 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 | Fifteen-source explicit selection | MainStageLayerAssemblyTests, AbletonReviewImportTests | All omitted-source metadata remains retained |
 | Independent tonic engine | StripSoloTests and existing TonicPadTests | Physical hardware qualification is separate |
 | Original bytes and transactional writes | Format tests, AbletonReviewImportTests, AbletonPackWorkflowTests, TransactionalImportTests | Crash-orphan staging ownership journal not implemented |
-| Per-strip shaping controls | SoundSettingsControls, Editors and generated strip/audio tests | Imported sampler ADSR is displayed read-only; editable per-strip envelope overrides remain required |
+| Per-strip shaping controls | SoundSettingsControls, Editors and generated strip/audio tests | Native sampler overrides have model/runtime/editor integration and actual-engine workflow coverage; unsupported envelope routes stay explicit |
 | Runtime resource restoration | NativeBankRestorationTests, GraphCompletionFailureTests, SamplerBoundaryRegressionTests | No new bank-import UI or format expansion requested |
 
 The latest naming validation in IMPORTED-SOUND-NAMES-VALIDATION.json records157
@@ -32,10 +32,23 @@ IMPORTED-SOUND-NAMES-UI-VALIDATION.json confirms Grand Piano 3d/Warm Pad in revi
 performance strips, keyboard-range accessibility labels and saved session data.
 The separate missing-CST record verifies partial selected/inherited concert imports.
 Historical full/recovery records describe their own earlier checkpoints.
-Imported sampler ADSR is still read-only in SoundSettingsControls/StageKeysSamplerControls,
-so the requested editable envelope surface remains incomplete. Console/file existence, historical validation, normalized control values
+Imported native sampler ADSR editing is documented in SAMPLER-ENVELOPE-EDITING.md;
+its current validation record is SAMPLER-ENVELOPE-VALIDATION.json. Console/file existence, historical validation, normalized control values
 or spectral tests alone do not establish complete compatibility or source DSP
 sound equivalence. The external OpenNord decoder has a separate generated-binary
 end-to-end check; its current dependencies must be installed before claiming a
 fresh run. Physical iPad, hardware latency and prolonged live-rig soak remain
 separate work and do not block Mac implementation.
+
+
+Current envelope checkpoint:160 passed,12 private-fixture skips,0 final failures
+across172 default entries, with the initial Core MIDI failure and isolated retry
+retained. Two final focused checks also pass after strengthening reopen-audio and
+invalid-edit coverage. Both unsigned Mac and Simulator artifacts pass. Native Mac
+800x560 walkthrough confirms accessible envelope controls and Confirm/Discard.
+See SAMPLER-ENVELOPE-VALIDATION.json for exact hashes and outcomes.
+
+The whole objective remains active: every-strip routing/send controls are an
+explicit requirement. ChannelSettings.routingGroup currently has no consumers,
+and shared/master source processing is archived rather than executable. A routing
+implementation audit is required; do not call archived routing a playable send.

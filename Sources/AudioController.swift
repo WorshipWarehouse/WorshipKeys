@@ -267,6 +267,7 @@ final class AudioController {
     private var externalStates: [Int: Data] = [:]
     private var forcedPluginReloads=Set<Int>()
     private var samplerAttacks:[Int:Float]=[:]
+    private var samplerEnvelopes:[Int:EXSNative.Envelope]=[:]
     private var samplerHostCurves:[Int:Int]=[:]
     private var levels: [Int: Float] = [:]
     private var diagnosticRecorder:AudioDiagnosticRecorder?
@@ -367,13 +368,17 @@ final class AudioController {
         let hostCurve = layer.importedRack?.mainStageAmplitudeVelocityCurve ?? layer.external?.nativeSampler?.rack.mainStageAmplitudeVelocityCurve
         guard let sound = layer.external,
               (revalidateResources && sound.kind != .audioUnit) || externalSounds[index] != sound || externalStates[index] != layer.pluginState ||
-              samplerAttacks[index] != layer.samplerAttackMinimum || samplerHostCurves[index] != hostCurve else { return }
+              samplerAttacks[index] != layer.samplerAttackMinimum || samplerEnvelopes[index] != layer.samplerEnvelope || samplerHostCurves[index] != hostCurve else { return }
         do {
             #if DEBUG
             if let failure = debugSoundPreparationFailure { throw failure }
             #endif
             guard let rack = externalRack else { throw ExternalInstrumentError.invalidComponent }
             try rack.validateSound(sound, checkInstallation: checkInstallation)
+            if let envelope=layer.samplerEnvelope {
+                guard let name=sound.fileName else{throw ExternalInstrumentError.unsupportedFormat}
+                _ = try SamplerEnvelopeEdit.prepare(SamplerEnvelopeEdit.document(rack.libraryURL.appendingPathComponent(name)),envelope:envelope)
+            }
         } catch {
             throw changeFailure(error, phase: .prepareSound, slot: index,
                                 retained: externalRack?.unit(channel: index) != nil && engine.isRunning ? true : nil,
@@ -404,6 +409,7 @@ final class AudioController {
         externalSounds[channel]=sound
         externalStates[channel]=nil
         samplerAttacks[channel]=0
+        samplerEnvelopes[channel]=nil
         samplerHostCurves[channel]=sound?.nativeSampler?.rack.mainStageAmplitudeVelocityCurve
     }
     var running: Bool { engine.isRunning }
@@ -605,7 +611,7 @@ final class AudioController {
         cancelPendingConfigurations()
         forcedPluginReloads.removeAll()
         externalSounds.removeAll(); externalStates.removeAll()
-        samplerAttacks.removeAll(); samplerHostCurves.removeAll()
+        samplerAttacks.removeAll(); samplerHostCurves.removeAll(); samplerEnvelopes.removeAll()
         effects.removeAll(); importedRacks.removeAll()
     }
     /// Offline document edits must not instantiate instruments or capture old
@@ -674,7 +680,7 @@ final class AudioController {
         let hostCurve = layer.importedRack?.mainStageAmplitudeVelocityCurve ?? layer.external?.nativeSampler?.rack.mainStageAmplitudeVelocityCurve
         if forceReload {forcedPluginReloads.insert(index)}
         let changed = forcedPluginReloads.contains(index) || samplerHostCurves[index] != hostCurve || externalSounds[index] != layer.external ||
-            externalStates[index] != layer.pluginState || samplerAttacks[index] != layer.samplerAttackMinimum
+            externalStates[index] != layer.pluginState || samplerAttacks[index] != layer.samplerAttackMinimum || samplerEnvelopes[index] != layer.samplerEnvelope
         if changed, let sound = layer.external {
             guard let rack = externalRack else {
                 onError?(changeFailure(ExternalInstrumentError.invalidComponent, phase: .loadInstrument, slot: index).localizedDescription)
@@ -689,7 +695,7 @@ final class AudioController {
             // Rack installation retires the old voice only after candidate
             // preparation succeeds. Do not remove it or change active caches,
             // gain/pan/effects before the loader has accepted the replacement.
-            rack.load(sound, channel: index, attackMinimum: layer.samplerAttackMinimum, hostVelocityCurve: hostCurve, configureCandidate: {
+            rack.load(sound, channel: index, attackMinimum: layer.samplerAttackMinimum, hostVelocityCurve: hostCurve, envelope: layer.samplerEnvelope, configureCandidate: {
                 // AU state belongs to the staged candidate. A rejected document
                 // must roll back before the loader reports installation success.
                 guard shouldInstall?() ?? true else { throw ExternalInstrumentError.superseded }
@@ -703,6 +709,7 @@ final class AudioController {
                     self.externalSounds[index] = sound
                     self.externalStates[index] = layer.pluginState
                     self.samplerAttacks[index] = layer.samplerAttackMinimum
+                    self.samplerEnvelopes[index] = layer.samplerEnvelope
                     self.samplerHostCurves[index] = hostCurve
                     self.unavailableConfigurations.remove(index)
                     guard self.applyLayerConfiguration(index, layer, forceEffects: true) else {
@@ -742,6 +749,7 @@ final class AudioController {
             onLookaheadEligibilityLost?(index)
             externalStates[index] = layer.pluginState
             samplerAttacks[index] = layer.samplerAttackMinimum
+            samplerEnvelopes[index] = layer.samplerEnvelope
             samplerHostCurves[index] = hostCurve
         }
         unavailableConfigurations.remove(index)

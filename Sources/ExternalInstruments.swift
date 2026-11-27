@@ -155,6 +155,7 @@ final class ExternalInstrumentRack {
         var nativePreset:URL? = nil
         var attackMinimum:Float=0
         var hostVelocityCurve:Int?
+        var envelope:EXSNative.Envelope?
         var sourceGain: AVAudioMixerNode
         var mixer: AVAudioMixerNode
         var stereoPan: AVAudioMixerNode
@@ -266,7 +267,7 @@ final class ExternalInstrumentRack {
         if topology != voice.parallelTopology {
             guard branches == nil || voice.unit is AVAudioUnitSampler else{throw ExternalInstrumentError.unsupportedFormat}
             let state: [String:Any]
-            if let file=voice.nativePreset {state=try SamplerHostVelocity.prepare(SamplerSplitRegions.prepare(SamplerAttack.prepare(try PropertyListSerialization.propertyList(from:Data(contentsOf:file),options:[],format:nil) as? [String:Any] ?? [:],minimum:voice.attackMinimum)),curve:voice.hostVelocityCurve)}
+            if let file=voice.nativePreset {state=try SamplerHostVelocity.prepare(SamplerSplitRegions.prepare(SamplerAttack.prepare(try SamplerEnvelopeEdit.prepare(SamplerEnvelopeEdit.document(file),envelope:voice.envelope),minimum:voice.attackMinimum)),curve:voice.hostVelocityCurve)}
             else {state=voice.unit.auAudioUnit.fullStateForDocument ?? [:]}
             try editGraph {
                 var nodes:[AVAudioNode]=[],parallel:[ImportedBranchVoice]=[]
@@ -697,7 +698,7 @@ final class ExternalInstrumentRack {
         if kind == .samplerPreset, (try? Self.verifySamples(file)) == nil { return .missingSamples }
         return nil
     }
-    func load(_ sound: ExternalSound, channel: Int, attackMinimum:Float=0, hostVelocityCurve:Int?=nil, configureCandidate: (() throws -> Void)? = nil, completion: @escaping (Result<Void, Error>) -> Void) {
+    func load(_ sound: ExternalSound, channel: Int, attackMinimum:Float=0, hostVelocityCurve:Int?=nil, envelope:EXSNative.Envelope?=nil, configureCandidate: (() throws -> Void)? = nil, completion: @escaping (Result<Void, Error>) -> Void) {
         precondition(Thread.isMainThread)
         guard (0..<16).contains(channel) else { completion(.failure(ExternalInstrumentError.invalidChannel)); return }
         if graphBatchDepth == 0 { lastGraphFailure = nil }
@@ -789,8 +790,8 @@ final class ExternalInstrumentRack {
                     completion(.success(()));return
                 } else if sound.kind == .samplerPreset {
                     try Self.verifySamples(file)
-                    try install(sampler, channel: channel, ready: configureCandidate) { let document=try SamplerAttack.load(sampler,file:file,minimum:attackMinimum,curve:hostVelocityCurve);self.rememberSampler(sampler,document:document) }
-                    voices[channel]?.nativePreset=file;voices[channel]?.attackMinimum=attackMinimum;voices[channel]?.hostVelocityCurve=hostVelocityCurve
+                    try install(sampler, channel: channel, ready: configureCandidate) { let document=try SamplerAttack.load(sampler,file:file,minimum:attackMinimum,curve:hostVelocityCurve,envelope:envelope);self.rememberSampler(sampler,document:document) }
+                    voices[channel]?.nativePreset=file;voices[channel]?.attackMinimum=attackMinimum;voices[channel]?.hostVelocityCurve=hostVelocityCurve;voices[channel]?.envelope=envelope
                     if sound.nativeSampler != nil {
                         // MainStage starts with unity volume/expression. Keep any
                         // actual received values across instrument changes/reloads.

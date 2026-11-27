@@ -21,6 +21,7 @@ enum StageKeysSampler {
         var zones:[Zone]
         var layerCount:Int
         var amplitudeEnvelope:EXSNative.Envelope?
+        var editableEnvelope:EXSNative.Envelope? = nil
     }
     /// `true` denotes the supported twelve-timbre velocity selector; `false`
     /// denotes a looped full-range pad; nil means the map is unsafe for Tonic.
@@ -56,7 +57,7 @@ enum StageKeysSampler {
             }
         }
         let program=(state["StageKeys.NativeSampler"] as? Data).flatMap{try? JSONDecoder().decode(NativeSamplerProgram.self,from:$0)}
-        return Map(sampleCount:Set(references.values).count,zones:zones,layerCount:layers.count,amplitudeEnvelope:program?.amplitudeEnvelope)
+        return Map(sampleCount:Set(references.values).count,zones:zones,layerCount:layers.count,amplitudeEnvelope:program?.amplitudeEnvelope,editableEnvelope:try? SamplerEnvelopeEdit.base(state))
     }
     /// Upgrade only our untouched v1 envelope reconstruction. Audio, zones,
     /// routing and user rack processing are never rebuilt or replaced.
@@ -546,6 +547,12 @@ enum SamplerSplitRegions {
 /// Per-strip derived sampler state. Never rewrites a shared preset or sample.
 /// Time/level differences between prepared banks remain relative to their base.
 enum SamplerEnvelopeEdit {
+    static func document(_ file:URL)throws->[String:Any] {
+        guard let size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<=16_000_000 else{throw ExternalInstrumentError.unsupportedFormat}
+        let bytes=try Data(contentsOf:file)
+        guard bytes.count<=16_000_000,let state=try PropertyListSerialization.propertyList(from:bytes,options:[],format:nil) as? [String:Any] else{throw ExternalInstrumentError.unsupportedFormat}
+        return state
+    }
     private struct Target {let bank:Int,envelope:Int,bankID:Int,envelopeID:Int,values:EXSNative.Envelope,velocityAttack:Bool}
     private static func targets(_ state:[String:Any])throws->[Target] {
         guard let instrument=state["Instrument"] as? [String:Any],let banks=instrument["Layers"] as? [[String:Any]],(1...64).contains(banks.count) else{throw ExternalInstrumentError.unsupportedFormat}
