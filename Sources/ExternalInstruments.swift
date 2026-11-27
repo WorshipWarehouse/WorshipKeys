@@ -392,12 +392,7 @@ final class ExternalInstrumentRack {
         [sharedProcessingInput,sharedProcessingReturn].filter{$0.engine === engine}+(sharedProcessingGraph?.nodes ?? [])
     }
     static func supportsSharedProcessing(_ rack:ImportedRack)->Bool {
-        func audioOnly(_ rack:ImportedRack)->Bool {
-            rack.branches==nil && rack.macros.isEmpty && rack.mainStageUnityControllers==nil && rack.mainStageAmplitudeVelocityCurve==nil &&
-                (rack.audioRacks ?? []).allSatisfy{$0.branches.allSatisfy{audioOnly($0.rack)}}
-        }
-        func units(_ rack:ImportedRack)->Int {rack.effects.count+(rack.audioRacks ?? []).reduce(0){$0+$1.branches.reduce(0){$0+units($1.rack)}}}
-        return rack.validate() && (1...12).contains(rack.effectCount) && units(rack)<=12 && audioOnly(rack)
+        SharedProcessingStage.supports(rack)
     }
     private func prepareSharedProcessing(_ format:AVAudioFormat) {
         guard sharedProcessingInput.engine == nil else{return}
@@ -977,6 +972,7 @@ final class ExternalInstrumentRack {
             node.pan = pan
         }
         if sharedProcessingReturn.engine === engine {sharedProcessingReturn.outputVolume=sharedProcessingGraph==nil ? 0:sharedProcessingReturnLevel}
+        for voice in voices.values {voice.processingSend?.outputVolume=voice.processingSendLevel}
         // Mixer snapshots describe topology, not permission to revive a tail
         // that Panic or its deadline has already made permanently silent.
         let now = ProcessInfo.processInfo.systemUptime

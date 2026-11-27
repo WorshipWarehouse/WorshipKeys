@@ -1292,7 +1292,7 @@ final class PerformanceStore: ObservableObject {
         audio.withInstrumentCatalog { applyPreparedPatch(forceAudioUnitReload:forceAudioUnitReload) }
     }
     private func applyPreparedPatch(forceAudioUnitReload:Bool=false) {
-        do { try audio.preparePatchResources(patch.layers) }
+        do { try audio.preparePatchResources(patch.layers);try audio.prepareSharedProcessing(patch.sharedProcessing,layers:patch.layers) }
         catch { audio.rejectPatchChange(error); message = error.localizedDescription; return }
         synchronizeSolo()
         cancelTransition()
@@ -1341,6 +1341,7 @@ final class PerformanceStore: ObservableObject {
         audio.setPatchVolume(patch.volumeDB)
         do {
             try audio.withGraphChanges {
+                try audio.configureSharedProcessing(patch.sharedProcessing,layers:patch.layers)
                 for (i, l) in patch.layers.enumerated() {
                     configureMIDI(i, l)
                     let accepted = audio.configure(i, l, forceReload:forceAudioUnitReload && l.external?.kind == .audioUnit, shouldInstall: { [weak self] in
@@ -1488,6 +1489,19 @@ final class PerformanceStore: ObservableObject {
         guard !patchLock,setlist.patches.count<128 else{return}
         var copy=source.duplicate();copy.name=source.name;copy.programChangeEnabled=false;copy.programChangeNumber=nil
         setlist.patches.append(copy);choose(setlist.patches.count-1);save()
+    }
+    /// Explicit authored native stage; archived source buses never call this.
+    @discardableResult func setSharedProcessing(_ stage:SharedProcessingStage?)->Bool {
+        guard !patchLock else{return false}
+        do {
+            try audio.prepareSharedProcessing(stage,layers:patch.layers)
+            cancelAudition()
+            if started || audio.running {
+                try audio.withGraphChanges {try audio.configureSharedProcessing(stage,layers:patch.layers)}
+            } else {audio.prepareOfflineEditing()}
+            setlist.patches[selected].sharedProcessing=stage
+            save();return true
+        } catch {message=error.localizedDescription;return false}
     }
     func setPatchVolume(_ db:Float) { guard db.isFinite else {return};setlist.patches[selected].volumeDB=max(-24,min(12,db));audio.setPatchVolume(patch.volumeDB);save() }
     /// Patch Settings Program Change opt-in. An absent legacy flag reads as off;
@@ -1680,6 +1694,7 @@ final class PerformanceStore: ObservableObject {
             }
         }
         if !preserveHeldNotes && requiresNoteReset(from:previous,to:layer) { midiFX.panic(channel:index); audio.panic(channel:index) }
+        if previous.id != layer.id {setlist.patches[selected].remapLayerReferences([previous.id:layer.id])}
         cancelTransition(); setlist.patches[selected].layers[index] = layer
         synchronizeSolo()
         configureMIDI(index, layer)
@@ -3479,6 +3494,7 @@ final class PerformanceStore: ObservableObject {
     /// recall still installs its saved sound. No graph or live intent is changed.
     private func preparePatchActivation(_ candidate: Patch) throws {
         try audio.preparePatchResources(candidate.layers)
+        try audio.prepareSharedProcessing(candidate.sharedProcessing,layers:candidate.layers)
         if let sound = candidate.tonicState?.sound {
             var layer = Layer.empty(); layer.external = sound
             try audio.prepareSoundChange(15, layer, revalidateResources: true)

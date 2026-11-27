@@ -1,0 +1,82 @@
+{
+  "date": "2026-11-27",
+  "scope": "One explicitly authored patch-level shared processing chain; archived source proposals remain inactive",
+  "schema": 11,
+  "sources": {
+    "Sources/Models.swift": "af93460fbbfe576457a47c32b3810567129ac8326047c1ffb055197e39052051",
+    "Sources/AudioController.swift": "ffe9ff5443f09655f99a0d4e801b2a12f2e1d4031f29103daa68924bb7de88b5",
+    "Sources/ExternalInstruments.swift": "6b63d758fdbfd0701e4408964e78bdd5a2ebf56707ee88e0e964936c8052c3fc",
+    "Sources/Store.swift": "57a8fe436ecdaac95987380a445745330b3473a2d9bc77772ac2ee80abf506d9",
+    "Sources/SetlistShare.swift": "00012642d8b394aa27d31f47b14f9d841878ff04ab46ff60f18b2abe38045999",
+    "Sources/Editors.swift": "281561fc1d57da37658b8a630d2db023d969e04eac238c1423fa6a14f4e3f8fe",
+    "Tests/SavedSharedProcessingTests.swift": "c149ea1f0f454f5f8b849275b9a25a341d054438b9f66c59848b74caff247daa",
+    "Tests/SessionSchemaVersionTests.swift": "ac58fb21472260ca62dc16c08c08a818069e24b0b5e52851eae50aa39755ee99",
+    "Tests/test-library.sh": "3c01032c8f13b463aebc3b6586c6175521ff8be798bb38a1e570a8a210e0fcd3"
+  },
+  "initialFocused": {
+    "path": "/private/tmp/uwk-saved-shared-stage-20261127",
+    "passed": 4,
+    "skipped": 0,
+    "failed": 0
+  },
+  "initialFullBeforeShareFix": {
+    "path": "/private/tmp/uwk-saved-shared-stage-full-20261127",
+    "passed": 166,
+    "skipped": 12,
+    "failed": 0
+  },
+  "portableIdentityRegression": {
+    "beforeFix": "/private/tmp/uwk-shared-stage-share-repro-20261127.log",
+    "beforeFixStatus": "failed: SetlistError.invalid after layer identity collisions",
+    "afterFix": "/private/tmp/uwk-saved-shared-stage-final-focused-20261127",
+    "afterFixPassed": 6,
+    "afterFixSkipped": 0,
+    "afterFixFailed": 0
+  },
+  "finalFull": {
+    "status": "passed",
+    "path": "/private/tmp/uwk-saved-shared-stage-final-full-20261127",
+    "method": "Complete default Swift/C plan, reusing six passing focused checks against the same core; all source/test inputs hashed and checked unchanged",
+    "passed": 166,
+    "skipped": 12,
+    "failed": 0,
+    "total": 178,
+    "resultsSHA256": "0a1f28da9addb1ca87f6b9503efc64d2f0f6aa5d4cc4be8cc8eaa7daeea209c3",
+    "unchangedInputs": "/private/tmp/uwk-saved-shared-stage-final-full-20261127/inputs.json"
+  },
+  "macOS": {
+    "status": "passed",
+    "log": "/private/tmp/uwk-saved-shared-stage-mac-final-20261127.log"
+  },
+  "simulator": {
+    "status": "passed",
+    "log": "/private/tmp/uwk-saved-shared-stage-simulator-final-20261127.log"
+  },
+  "interactiveUI": {
+    "status": "unverified: native windows unavailable",
+    "build": "0.54.0 (58), macOS 27.2.1, ARM64",
+    "data": "isolated generated PCM test session",
+    "appPID": 19691,
+    "observations": [
+      "Exact running build selection returned cgWindowNotFound",
+      "Finder selection also returned cgWindowNotFound",
+      "Process sample showed main thread in NSApplication event loop",
+      "Isolated review app closed after verified executable/PID match"
+    ],
+    "sample": "/private/tmp/uwk-saved-shared-stage-ui-sample-20261127.txt",
+    "notVerified": [
+      "Visual layout",
+      "Confirm/Discard pointer and keyboard behavior",
+      "Accessibility presentation",
+      "Patch change while sheet open"
+    ]
+  },
+  "remaining": [
+    "Multiple shared stages and bus-to-bus/master routing",
+    "Source-review activation and parameter bindings",
+    "Snapshot stage controls",
+    "Reusable strip-preset shared dependencies",
+    "Physical platform and hardware qualification",
+    "Source sonic equivalence"
+  ]
+}

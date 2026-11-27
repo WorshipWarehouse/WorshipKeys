@@ -504,6 +504,35 @@ struct TonicPatchState: Codable, Equatable {
     var shimmer:Float
     var valid:Bool {(0..<12).contains(root) && (0..<12).contains(timbre) && [gain,brightness,shimmer].allSatisfy{$0.isFinite && (0...1).contains($0)} && (sound == nil || sound?.kind == .samplerPreset)}
 }
+/// One explicitly authored shared processor chain. Input identity follows the
+/// instrument strip across reordering; sample zones and tonic never become inputs.
+/// Source topology remains separate: this is an executable native routing choice.
+struct SharedProcessingStage:Codable,Equatable,Identifiable {
+    struct Input:Codable,Equatable {
+        var layerID:UUID
+        var level:Float
+    }
+    var id=UUID()
+    var name:String
+    var rack:ImportedRack
+    var returnLevel:Float=1
+    var inputs:[Input]
+    static func supports(_ rack:ImportedRack)->Bool {
+        func audioOnly(_ rack:ImportedRack)->Bool {
+            rack.branches==nil && rack.macros.isEmpty && rack.mainStageUnityControllers==nil && rack.mainStageAmplitudeVelocityCurve==nil &&
+                (rack.audioRacks ?? []).allSatisfy{$0.branches.allSatisfy{audioOnly($0.rack)}}
+        }
+        func units(_ rack:ImportedRack)->Int {rack.effects.count+(rack.audioRacks ?? []).reduce(0){$0+$1.branches.reduce(0){$0+units($1.rack)}}}
+        return rack.validate() && (1...12).contains(rack.effectCount) && units(rack)<=12 && audioOnly(rack)
+    }
+    func valid(layers:[Layer])->Bool {
+        !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && name.count<=200 && Self.supports(rack) &&
+            returnLevel.isFinite && (0...1).contains(returnLevel) && inputs.count<=15 &&
+            Set(inputs.map(\.layerID)).count==inputs.count && inputs.allSatisfy {input in
+                input.level.isFinite && (0...1).contains(input.level) && layers.contains{$0.id==input.layerID}
+            }
+    }
+}
 struct Patch: Codable, Identifiable {
     var id = UUID()
     var name: String
@@ -530,7 +559,8 @@ struct Patch: Codable, Identifiable {
     var silencePrevious = false
     var conversionNotes:[String]?
     var deconstruction:PerformanceDeconstruction?
-    enum CodingKeys: String, CodingKey { case id,name,tempo,transpose,playIn,hearIn,keyDirection,octaveShift,tempoLocked,layers,snapshots,visualMode,silencePrevious,volumeDB,programChangeEnabled,programChangeNumber,tonicState,conversionNotes,deconstruction }
+    var sharedProcessing:SharedProcessingStage?
+    enum CodingKeys: String, CodingKey { case id,name,tempo,transpose,playIn,hearIn,keyDirection,octaveShift,tempoLocked,layers,snapshots,visualMode,silencePrevious,volumeDB,programChangeEnabled,programChangeNumber,tonicState,conversionNotes,deconstruction,sharedProcessing }
     init(name: String, layers: [Layer], snapshots: [Snapshot]) { self.name = name; self.layers = layers; self.snapshots = snapshots }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -551,6 +581,7 @@ struct Patch: Codable, Identifiable {
         silencePrevious = try c.decodeIfPresent(Bool.self, forKey: .silencePrevious) ?? false
         conversionNotes = try c.decodeIfPresent([String].self,forKey:.conversionNotes)
         deconstruction = try c.decodeIfPresent(PerformanceDeconstruction.self,forKey:.deconstruction)
+        sharedProcessing = try c.decodeIfPresent(SharedProcessingStage.self,forKey:.sharedProcessing)
     }
     var keyDirectionResolved: KeyDirection { keyDirection ?? .nearest }
     /// Octave offset that explains the stored transposition when none was saved.
@@ -562,15 +593,26 @@ struct Patch: Codable, Identifiable {
         patch.programChangeEnabled=false
         return patch
     }
+    /// One reference-remapping boundary for duplicate, replacement and portable
+    /// import. Source identities remain stable; destination identities follow copies.
+    mutating func remapLayerReferences(_ destinations:[UUID:UUID]) {
+        if deconstruction != nil {
+            for i in deconstruction!.sources.indices {
+                if let old=deconstruction!.sources[i].destinationLayerID,let mapped=destinations[old] {deconstruction!.sources[i].destinationLayerID=mapped}
+            }
+        }
+        if sharedProcessing != nil {
+            for i in sharedProcessing!.inputs.indices {
+                if let mapped=destinations[sharedProcessing!.inputs[i].layerID] {sharedProcessing!.inputs[i].layerID=mapped}
+            }
+        }
+    }
     func duplicate() -> Patch {
         var p = self; p.id = UUID(); p.name += " Copy"
         var destinations:[UUID:UUID]=[:]
         p.layers = layers.map { var l = $0; l.id = UUID(); destinations[$0.id]=l.id; return l }
-        if p.deconstruction != nil {
-            for i in p.deconstruction!.sources.indices {
-                if let old=p.deconstruction!.sources[i].destinationLayerID {p.deconstruction!.sources[i].destinationLayerID=destinations[old]}
-            }
-        }
+        p.remapLayerReferences(destinations)
+        if p.sharedProcessing != nil {p.sharedProcessing!.id=UUID()}
         p.snapshots = snapshots.map { var s = $0; s.id = UUID(); return s }
         return p
     }
@@ -604,7 +646,7 @@ enum ProgramChangeMapping {
 /// downgrade cannot be mistaken for corruption.
 enum SetlistSchema {
     static let oldestSupported = 1
-    static let current = 10
+    static let current = 11
     static var supported: ClosedRange<Int> { oldestSupported...current }
 }
 
@@ -636,6 +678,7 @@ struct Setlist: Codable {
         guard Set(patches.map(\.id)).count == patches.count else { throw SetlistError.invalid }
         for p in patches {
             guard p.deconstruction?.valid ?? true else {throw SetlistError.invalid}
+            guard p.sharedProcessing.map({version>=11 && $0.valid(layers:p.layers)}) ?? true else {throw SetlistError.invalid}
             guard p.conversionNotes.map({$0.count<=128 && $0.allSatisfy{$0.count<=2000}}) ?? true else {throw SetlistError.invalid}
             guard p.tonicState?.valid ?? true else{throw SetlistError.invalid}
             guard p.volumeDB.isFinite,(-24...12).contains(p.volumeDB),p.programChangeNumber == nil || (0...127).contains(p.programChangeNumber!), !p.name.isEmpty, p.name.count <= 200, p.tempo.isFinite, (20...300).contains(p.tempo), (-24...24).contains(p.transpose), (0...11).contains(p.playIn), (0...11).contains(p.hearIn), p.octaveShift.map({ (PatchTransposition.minimumOctave...PatchTransposition.maximumOctave).contains($0) }) ?? true, (1...15).contains(p.layers.count), p.snapshots.count <= 16, (0...2).contains(p.visualMode), Set(p.layers.map(\.id)).count == p.layers.count, Set(p.snapshots.map(\.id)).count == p.snapshots.count else { throw SetlistError.invalid }

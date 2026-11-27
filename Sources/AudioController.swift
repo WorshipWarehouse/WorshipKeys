@@ -563,6 +563,29 @@ final class AudioController {
             eqEnabled: c.eqEnabled, bands: c.equalizer.map { ($0.frequency, $0.gain, $0.q) },
             compressorEnabled: c.compressorEnabled, threshold: c.threshold, attack: c.compressorAttack, release: c.compressorRelease, makeup: c.makeup,ratio:c.ratio,inputGain:c.compressorInputGain ?? 0,mix:c.compressorMix ?? 1)
     }
+    private var sharedStage:SharedProcessingStage?
+    private var sharedStageSends:[Int:Float]=[:]
+    func prepareSharedProcessing(_ stage:SharedProcessingStage?,layers:[Layer])throws {
+        guard stage.map({$0.valid(layers:layers)}) ?? true else{throw ExternalInstrumentError.unsupportedEffect}
+    }
+    /// Patch-level routing. Stage data is independent of voice topology and all
+    /// sends are reapplied after asynchronous instrument replacement completes.
+    func configureSharedProcessing(_ stage:SharedProcessingStage?,layers:[Layer])throws {
+        try prepareSharedProcessing(stage,layers:layers)
+        guard let rack=externalRack else {throw ExternalInstrumentError.invalidComponent}
+        let sends=Dictionary(uniqueKeysWithValues:layers.enumerated().compactMap {index,layer -> (Int,Float)? in
+            guard index<15,let input=stage?.inputs.first(where:{$0.layerID==layer.id}) else{return nil}
+            return (index,input.level)
+        })
+        try rack.withGraphChanges(capturingControls:true) {
+            try rack.configureSharedProcessing(stage?.rack,level:stage?.returnLevel ?? 1,tempo:tempo)
+            for index in 0..<15 where rack.unit(channel:index) != nil {
+                let enabled=layers.indices.contains(index) && layers[index].external != nil && layers[index].midiDestinationID==nil
+                guard rack.sharedProcessingSend(channel:index,level:enabled ? sends[index] ?? 0:0) else{throw ExternalInstrumentError.unsupportedEffect}
+            }
+        }
+        sharedStage=stage;sharedStageSends=sends
+    }
     private var hostGraphBatchDepth = 0
     private var pendingPatchFailure: Error?
     func withGraphChanges(_ operation: () throws -> Void) throws {
@@ -571,6 +594,7 @@ final class AudioController {
         hostGraphBatchDepth += 1
         defer { hostGraphBatchDepth -= 1; if outer { pendingPatchFailure = nil } }
         let initialRequests = configurationRequests
+        let previousStage=sharedStage,previousStageSends=sharedStageSends
         do {
             if let rack = externalRack {
                 try rack.withGraphChanges {
@@ -582,6 +606,7 @@ final class AudioController {
                 if outer, let failure = pendingPatchFailure { throw failure }
             }
         } catch {
+            sharedStage=previousStage;sharedStageSends=previousStageSends
             // Whole-patch callers may already have changed selection, MIDI or
             // control caches inside the batch. A rack rollback alone cannot
             // publish that batch as Running; explicit retry rebuilds the saved
@@ -613,6 +638,7 @@ final class AudioController {
         externalSounds.removeAll(); externalStates.removeAll()
         samplerAttacks.removeAll(); samplerHostCurves.removeAll(); samplerEnvelopes.removeAll()
         effects.removeAll(); importedRacks.removeAll()
+        sharedStage=nil;sharedStageSends.removeAll()
     }
     /// Offline document edits must not instantiate instruments or capture old
     /// live AU state over the newly authored settings. Rebuild at next Start.
@@ -776,7 +802,12 @@ final class AudioController {
         sk_pan(synth, Int32(index), layer.pan)
         sk_block_sustain(synth, Int32(index), layer.blockSustain ? 1 : 0)
         guard configureEffects(index, layer.effects, force: forceEffects) else { return false }
-        return configureImported(index,layer.importedRack ?? layer.external?.nativeSampler?.rack)
+        guard configureImported(index,layer.importedRack ?? layer.external?.nativeSampler?.rack) else{return false}
+        if index<15,externalRack?.unit(channel:index) != nil {
+            let level=layer.external != nil && layer.midiDestinationID==nil ? sharedStageSends[index] ?? 0:0
+            guard externalRack?.sharedProcessingSend(channel:index,level:level)==true else{return false}
+        }
+        return true
     }
     @discardableResult
     private func configureImported(_ index:Int,_ rack:ImportedRack?) -> Bool {
@@ -884,7 +915,14 @@ final class AudioController {
         sk_clock(synth,Float(tempo))
         if !metronomeFollowsMIDIClock { sk_metronome_tempo(metronomeEngine, Float(tempo)) }
         sk_metronome_enable(metronomeEngine, enabled ? 1 : 0)
-        if changed { for (index,chain) in effects { configureEffects(index,chain,force:true) }; for (index,rack) in importedRacks {configureImported(index,rack)} }
+        if changed {
+            for (index,chain) in effects { configureEffects(index,chain,force:true) }
+            for (index,rack) in importedRacks {configureImported(index,rack)}
+            if let sharedStage {
+                do {try externalRack?.configureSharedProcessing(sharedStage.rack,level:sharedStage.returnLevel,tempo:self.tempo)}
+                catch {rejectPatchChange(error)}
+            }
+        }
     }
     /// Forward the wheel to every hosted instrument. The Audio Unit or sampler
     /// keeps its own bend range, so StageKeys sends the position unchanged.

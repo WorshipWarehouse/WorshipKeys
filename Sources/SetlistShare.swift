@@ -331,6 +331,7 @@ enum SetlistShare {
                 used.insert(patch.id)
                 patch.layers.forEach { used.insert($0.id) }
                 patch.snapshots.forEach { used.insert($0.id) }
+                if let stage=patch.sharedProcessing {used.insert(stage.id)}
             }
         }
         func nextID() -> UUID {
@@ -345,11 +346,21 @@ enum SetlistShare {
                 collisions.append("The patch identity for “\(setlist.patches[p].name)” is already in use; a new identity will be assigned.")
                 setlist.patches[p].id = nextID()
             } else { used.insert(setlist.patches[p].id) }
+            var layerDestinations:[UUID:UUID]=[:]
             for l in setlist.patches[p].layers.indices {
+                let oldID=setlist.patches[p].layers[l].id
                 if used.contains(setlist.patches[p].layers[l].id) {
                     collisions.append("A layer identity in “\(setlist.patches[p].name)” is already in use; a new identity will be assigned.")
                     setlist.patches[p].layers[l].id = nextID()
                 } else { used.insert(setlist.patches[p].layers[l].id) }
+                layerDestinations[oldID]=setlist.patches[p].layers[l].id
+            }
+            setlist.patches[p].remapLayerReferences(layerDestinations)
+            if let stageID=setlist.patches[p].sharedProcessing?.id {
+                if used.contains(stageID) {
+                    collisions.append("A shared chain identity is already in use; a new identity will be assigned.")
+                    setlist.patches[p].sharedProcessing!.id=nextID()
+                } else {used.insert(stageID)}
             }
             for s in setlist.patches[p].snapshots.indices {
                 if used.contains(setlist.patches[p].snapshots[s].id) {

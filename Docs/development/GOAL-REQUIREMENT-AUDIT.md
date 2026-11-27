@@ -78,3 +78,13 @@ rollback and bounded tails; see SHARED-PROCESSING-HOST.md. This internal API is
 not wired to serialized Patch data, user review or source graph activation.
 Multiple stage identities, bus-to-bus routes, persistence/recovery and the
 source-specific parameter decisions remain implementation work.
+
+Saved-chain checkpoint: schema 11 adds one explicitly authored native shared
+chain to Patch. Stable layer-ID sends survive swaps, duplication and Store
+restart with actual offline playback; Patch Settings has Confirm/Discard controls.
+See SAVED-SHARED-PROCESSING.md and its validation record. This is manual native
+processing, not automatic reconstruction of an imported source graph. Native
+window access was unavailable for the interactive editor walkthrough in this
+session, so build/Store evidence does not establish its visual usability.
+Multiple stage identities, stage-to-stage/master routes, source-review bindings
+and strip-preset shared dependencies remain required work.

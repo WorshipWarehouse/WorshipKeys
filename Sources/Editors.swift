@@ -493,6 +493,7 @@ struct PatchEditor: View {
                     row("Visual state when Patch is selected","Have this Patch recall a specific visual state when it is selected") {
                         Picker("Visual state",selection:$store.setlist.patches[store.selected].visualMode){Text("Don't change").tag(0);Text("Show Effects").tag(1);Text("Show Notes").tag(2)}.pickerStyle(.segmented).labelsHidden().frame(width:335)
                     }
+                    SharedProcessingPatchControls(initial:store.patch.sharedProcessing).id(store.patch.id)
                     if let imported=store.patch.deconstruction {
                         DisclosureGroup("Imported Sources · "+imported.name) {
                             Text("Original import report. Replacements and edits use the current strips; archived source settings remain available for future translation.").font(.caption)
@@ -747,6 +748,92 @@ extension MIDIArpStyle {
 }
 extension MIDIFXKind {
     var title: String { switch self { case .bypass: return "No Effect"; case .arpeggiator: return "Arpeggiator"; case .easyChord: return "Easy Chord"; case .octaveUp: return "Octave Up"; case .sequencer: return "Sequencer" } }
+}
+
+/// Edits an authored shared chain. Draft controls do not alter playback until
+/// Confirm succeeds; dismissing Patch Settings discards the unconfirmed draft.
+struct SharedProcessingPatchControls:View {
+    @EnvironmentObject var store:PerformanceStore
+    @State private var draft:SharedProcessingStage
+    @State private var editing=false
+    init(initial:SharedProcessingStage?) {
+        _draft=State(initialValue:initial ?? Self.empty())
+    }
+    private static func empty()->SharedProcessingStage {
+        SharedProcessingStage(name:"Shared Chain",rack:ImportedRack(effects:[AudioEffect.factoryDefault(kind:9)]),inputs:[])
+    }
+    private func effect(_ index:Int)->Binding<AudioEffect> {
+        Binding(get:{draft.rack.effects.indices.contains(index) ? draft.rack.effects[index]:AudioEffect()},set:{value in
+            guard draft.rack.effects.indices.contains(index) else{return};draft.rack.effects[index]=value
+        })
+    }
+    private func parameter(_ index:Int,_ descriptor:AudioEffectParameterDescriptor)->Binding<Float> {
+        Binding(get:{effect(index).wrappedValue.values[descriptor.index]},set:{value in
+            var fx=effect(index).wrappedValue,values=fx.values;values[descriptor.index]=value;fx.parameters=values;effect(index).wrappedValue=fx
+        })
+    }
+    private func send(_ layer:Layer)->Binding<Float> {
+        Binding(get:{draft.inputs.first{$0.layerID==layer.id}?.level ?? 0},set:{value in
+            if let index=draft.inputs.firstIndex(where:{$0.layerID==layer.id}) {draft.inputs[index].level=value}
+            else {draft.inputs.append(.init(layerID:layer.id,level:value))}
+        })
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Shared Processing").font(.headline)
+            if editing {
+                Text("Changes apply on Confirm. Closing Patch Settings discards this draft.").font(.caption).foregroundStyle(.secondary)
+                TextField("Chain name",text:$draft.name)
+                HStack {Text("Return Level");Slider(value:$draft.returnLevel,in:0...1).accessibilityLabel("Shared Chain Return");Text("\(Int(draft.returnLevel*100))%").monospacedDigit()}
+                Text("Post-fader Sends").font(.subheadline.bold())
+                ForEach(Array(store.patch.layers.enumerated()),id:\.element.id) {index,layer in
+                    HStack {
+                        Text("\(index+1) · \(layer.name)").frame(width:220,alignment:.leading)
+                        Slider(value:send(layer),in:0...1).accessibilityLabel("Shared Chain Send · \(layer.name)")
+                        Text("\(Int(send(layer).wrappedValue*100))%").monospacedDigit().frame(width:45)
+                    }.disabled(layer.external==nil || layer.midiDestinationID != nil)
+                }
+                Text("Sends follow each strip's fader and pan. Direct output is controlled in the strip's Routing settings. Tonic stays independent. This chain is saved with the patch; source buses are not replaced automatically.").font(.caption).foregroundStyle(.secondary)
+                Text("Processor Order").font(.subheadline.bold())
+                ForEach(draft.rack.effects.indices,id:\.self) {index in
+                    DisclosureGroup("\(index+1) · \(draft.rack.effects[index].title)") {
+                        VStack(alignment:.leading,spacing:10) {
+                            Picker("Processor \(index+1)",selection:Binding(get:{effect(index).wrappedValue.kind},set:{kind in effect(index).wrappedValue=AudioEffect.factoryDefault(kind:kind)})) {
+                                ForEach(AudioEffectCatalog.pickerOrder,id:\.self){kind in Text(AudioEffectCatalog.names[kind]).tag(kind)}
+                            }
+                            Toggle("Processor Enabled",isOn:effect(index).enabled)
+                            ForEach(AudioEffectCatalog.descriptors(for:effect(index).wrappedValue.kind)) {descriptor in
+                                HStack {Text(descriptor.name).frame(width:170,alignment:.leading);Slider(value:parameter(index,descriptor),in:descriptor.minimum...descriptor.maximum).accessibilityLabel("Shared Processor \(index+1) · \(descriptor.name)");Text(String(format:"%.2f %@",parameter(index,descriptor).wrappedValue,descriptor.unit)).monospacedDigit().frame(width:90)}
+                            }
+                            HStack {
+                                Button("Move Earlier"){draft.rack.effects.swapAt(index,index-1)}.disabled(index==0)
+                                Button("Move Later"){draft.rack.effects.swapAt(index,index+1)}.disabled(index+1==draft.rack.effects.count)
+                                Spacer()
+                                Button("Remove Processor"){draft.rack.effects.remove(at:index)}.disabled(draft.rack.effects.count==1)
+                            }
+                        }.padding(.vertical,8)
+                    }
+                }
+                if draft.rack.audioRacks?.isEmpty == false {Text("This chain also contains nested audio routing. It is retained while editing these top-level processors.").font(.caption)}
+                Button("Add Processor"){draft.rack.effects.append(AudioEffect.factoryDefault(kind:9))}.disabled(draft.rack.effects.count>=12)
+                HStack {
+                    Button("Discard Chain Changes"){draft=store.patch.sharedProcessing ?? Self.empty();editing=false}
+                    Spacer()
+                    Button("Confirm Shared Chain") {if store.setSharedProcessing(draft) {editing=false}}.disabled(!draft.valid(layers:store.patch.layers) || store.patchLock)
+                }
+            } else if let stage=store.patch.sharedProcessing {
+                Text(stage.name+" · \(stage.rack.effectCount) processors · \(stage.inputs.filter{$0.level>0}.count) sends")
+                HStack {
+                    Button("Edit Shared Chain"){draft=stage;editing=true}
+                    Spacer()
+                    Button("Remove Shared Chain"){if store.setSharedProcessing(nil) {draft=Self.empty()}}
+                }.disabled(store.patchLock)
+            } else {
+                Text("One shared chain processes audio from selected sound strips. Imported source effects remain in their compatibility report until explicitly translated.").font(.caption).foregroundStyle(.secondary)
+                Button("Create Shared Chain"){draft=Self.empty();editing=true}.disabled(store.patchLock)
+            }
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))
+    }
 }
 
 struct SnapshotNoteEditor: View {
