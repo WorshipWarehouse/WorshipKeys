@@ -407,10 +407,10 @@ enum SamplerAttack {
         }
         instrument["Layers"]=layers;var state=original;state["Instrument"]=instrument;return state
     }
-    @discardableResult static func load(_ sampler:AVAudioUnitSampler,file:URL,minimum:Float,curve:Int?=nil)throws->[String:Any] {
+    @discardableResult static func load(_ sampler:AVAudioUnitSampler,file:URL,minimum:Float,curve:Int?=nil,envelope:EXSNative.Envelope?=nil)throws->[String:Any] {
         let bytes=try Data(contentsOf:file)
         guard bytes.count<=16_000_000,let original=try PropertyListSerialization.propertyList(from:bytes,options:[],format:nil) as? [String:Any] else{throw ExternalInstrumentError.unsupportedFormat}
-        let prepared=try SamplerHostVelocity.prepare(SamplerSplitRegions.prepare(prepare(original,minimum:minimum)),curve:curve),temporary=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".aupreset")
+        let prepared=try SamplerHostVelocity.prepare(SamplerSplitRegions.prepare(prepare(try SamplerEnvelopeEdit.prepare(original,envelope:envelope),minimum:minimum)),curve:curve),temporary=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".aupreset")
         defer{try? FileManager.default.removeItem(at:temporary)}
         try PropertyListSerialization.data(fromPropertyList:prepared,format:.xml,options:0).write(to:temporary)
         try sampler.loadInstrument(at:temporary)
@@ -540,5 +540,80 @@ enum SamplerSplitRegions {
         let used=Set(layers.flatMap{($0["Zones"] as? [[String:Any]] ?? []).compactMap{$0["waveform"] as? Int}})
         references=references.filter{key,_ in !key.hasPrefix("Sample:") || used.contains(Int(key.dropFirst(7)) ?? -1)}
         instrument["Layers"]=layers;var state=original;state["Instrument"]=instrument;state["file-references"]=references;return state
+    }
+}
+
+/// Per-strip derived sampler state. Never rewrites a shared preset or sample.
+/// Time/level differences between prepared banks remain relative to their base.
+enum SamplerEnvelopeEdit {
+    private struct Target {let bank:Int,envelope:Int,bankID:Int,envelopeID:Int,values:EXSNative.Envelope,velocityAttack:Bool}
+    private static func targets(_ state:[String:Any])throws->[Target] {
+        guard let instrument=state["Instrument"] as? [String:Any],let banks=instrument["Layers"] as? [[String:Any]],(1...64).contains(banks.count) else{throw ExternalInstrumentError.unsupportedFormat}
+        var result:[Target]=[]
+        for (index,bank) in banks.enumerated() {
+            guard let id=bank["ID"] as? Int,(0..<64).contains(id),let envelopes=bank["Envelopes"] as? [[String:Any]],envelopes.count<=64,let connections=bank["Connections"] as? [[String:Any]] else{throw ExternalInstrumentError.unsupportedFormat}
+            var found=0
+            for (position,envelope) in envelopes.enumerated() where envelope["enabled"] as? Bool != false {
+                guard let eid=envelope["ID"] as? Int,(0..<256).contains(eid) else{throw ExternalInstrumentError.unsupportedFormat}
+                let source=0x20000000+id*256+eid,factor=0x23e00000+id*256+eid
+                guard connections.contains(where:{$0["source"] as? Int==source && (($0["destination"] as? Int ?? 0)&0xfff00000)==0x50100000 && $0["enabled"] as? Bool != false}) else{continue}
+                guard let stages=envelope["Stages"] as? [[String:Any]],stages.count<=16 else{throw ExternalInstrumentError.unsupportedFormat}
+                func value(_ stage:Int,_ key:String,_ maximum:Double)throws->Double {
+                    let matches=stages.filter{($0["stage"] as? NSNumber)?.intValue==stage}
+                    guard matches.count==1,let number=matches[0][key] as? NSNumber else{throw ExternalInstrumentError.unsupportedFormat}
+                    let value=number.doubleValue;guard value.isFinite,(0...maximum).contains(value) else{throw ExternalInstrumentError.unsupportedFormat};return value
+                }
+                let attack=try value(1,"time",30),decay=try value(3,"time",30),sustain=try value(4,"level",1),release=try value(5,"time",30)
+                let factors=connections.filter{$0["destination"] as? Int==factor && $0["enabled"] as? Bool != false}
+                guard factors.allSatisfy({$0["source"] as? Int==301 && $0["transform"] as? Int==1 && $0["inverse"] as? Bool != true}) else{throw ExternalInstrumentError.unsupportedFormat}
+                result.append(.init(bank:index,envelope:position,bankID:id,envelopeID:eid,values:.init(attack:attack,lowVelocityAttack:attack,decay:decay,sustain:sustain,release:release),velocityAttack:!factors.isEmpty));found+=1
+            }
+            guard found==1 else{throw ExternalInstrumentError.unsupportedFormat}
+        }
+        return result
+    }
+    static func base(_ state:[String:Any])throws->EXSNative.Envelope {
+        let selected=try targets(state)
+        guard let bytes=state["StageKeys.NativeSampler"] as? Data,bytes.count<=1_000_000 else{throw ExternalInstrumentError.unsupportedFormat}
+        let program=try JSONDecoder().decode(NativeSamplerProgram.self,from:bytes)
+        guard program.valid else{throw ExternalInstrumentError.unsupportedFormat}
+        if let base=program.amplitudeEnvelope,base.valid {return base}
+        guard !selected.contains(where:{$0.velocityAttack}),let base=selected.first?.values,base.valid,selected.allSatisfy({$0.values==base}) else{throw ExternalInstrumentError.unsupportedFormat}
+        return base
+    }
+    static func prepare(_ original:[String:Any],envelope:EXSNative.Envelope?)throws->[String:Any] {
+        guard let envelope else{return original}
+        guard envelope.valid else{throw ExternalInstrumentError.unsupportedFormat}
+        let baseline=try base(original),selected=try targets(original)
+        var state=original,instrument=state["Instrument"] as! [String:Any],banks=instrument["Layers"] as! [[String:Any]]
+        for target in selected {
+            var envelopes=banks[target.bank]["Envelopes"] as! [[String:Any]],stages=envelopes[target.envelope]["Stages"] as! [[String:Any]],connections=banks[target.bank]["Connections"] as! [[String:Any]]
+            let oldAttack=target.velocityAttack ? max(baseline.attack,baseline.lowVelocityAttack):baseline.attack
+            let offset=target.values.attack-oldAttack
+            let high=envelope.attack+offset,low=envelope.lowVelocityAttack+offset
+            let decay=envelope.decay+target.values.decay-baseline.decay,sustain=envelope.sustain+target.values.sustain-baseline.sustain,release=envelope.release+target.values.release-baseline.release
+            guard [high,low,decay,release].allSatisfy({$0.isFinite && (0...30).contains($0)}),sustain.isFinite,(0...1).contains(sustain) else{throw ExternalInstrumentError.unsupportedFormat}
+            let attack=max(high,low)
+            for i in stages.indices {
+                switch (stages[i]["stage"] as? NSNumber)?.intValue {
+                case 1:stages[i]["time"]=attack
+                case 3:stages[i]["time"]=decay
+                case 4:stages[i]["level"]=sustain
+                case 5:stages[i]["time"]=release
+                default:break
+                }
+            }
+            let factor=0x23e00000+target.bankID*256+target.envelopeID
+            connections.removeAll{$0["destination"] as? Int==factor && $0["source"] as? Int==301}
+            if abs(high-low)>0.000001 {
+                guard attack>0 else{throw ExternalInstrumentError.unsupportedFormat}
+                connections.append(["name":"StageKeys strip envelope velocity","ID":(connections.compactMap{$0["ID"] as? Int}.max() ?? 0)+1,"enabled":true,"source":301,"destination":factor,"control":0,"transform":1,"inverse":false,"min value":low/attack,"max value":(low+(high-low)*128/127)/attack])
+            }
+            envelopes[target.envelope]["Stages"]=stages;banks[target.bank]["Envelopes"]=envelopes;banks[target.bank]["Connections"]=connections
+        }
+        instrument["Layers"]=banks;state["Instrument"]=instrument
+        var program=try JSONDecoder().decode(NativeSamplerProgram.self,from:state["StageKeys.NativeSampler"] as! Data)
+        program.amplitudeEnvelope=envelope;state["StageKeys.NativeSampler"]=try JSONEncoder().encode(program)
+        return state
     }
 }
