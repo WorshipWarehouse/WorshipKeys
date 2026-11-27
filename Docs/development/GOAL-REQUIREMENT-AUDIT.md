@@ -68,4 +68,13 @@ record plus six individually scoped processor records, with stable source order
 and bounded native control proposals. The rotary has an explicit partial control
 proposal and isolated native render check. Shared proposals remain inactive and
 are excluded from strip insert selectors. Separate shared-stage ownership and
-rollback/tail integration are still required before source-graph execution.
+rollback/tail integration were required before source-graph execution. The next
+checkpoint below supplies one internal stage, without claiming source activation.
+
+Native shared-host checkpoint: `ExternalInstrumentRack` now owns one ordered
+shared processing graph with independent post-fader input sends. The dedicated
+SharedProcessingHostTests verifies actual offline playback, live controls,
+rollback and bounded tails; see SHARED-PROCESSING-HOST.md. This internal API is
+not wired to serialized Patch data, user review or source graph activation.
+Multiple stage identities, bus-to-bus routes, persistence/recovery and the
+source-specific parameter decisions remain implementation work.

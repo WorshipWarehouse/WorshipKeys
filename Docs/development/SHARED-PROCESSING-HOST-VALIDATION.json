@@ -1,0 +1,44 @@
+{
+  "date": "2026-11-27",
+  "scope": "Internal single shared-stage host only; no saved or imported source-stage activation",
+  "sources": {
+    "Sources/ExternalInstruments.swift": "9223cc626268cbafd5f118d81d6873b33186d444913128f9e80dfafecaaf6a3d",
+    "Tests/SharedProcessingHostTests.swift": "98e4f1938196134726adda735f98464e6d548edd6d864a217d1774a9b09bc97e",
+    "Tests/test-library.sh": "31814ebe90857210c814b930552fc006e01c6aad5723978bd958d5e85fddcc3f"
+  },
+  "focused": {
+    "freshCore": "/private/tmp/uwk-shared-stage-fresh-20261127",
+    "passed": 5,
+    "skipped": 0,
+    "failed": 0
+  },
+  "macOS": {
+    "command": "Tools/verify-release.sh mac /private/tmp/uwk-shared-stage-mac-20261127",
+    "log": "/private/tmp/uwk-shared-stage-mac-20261127.log",
+    "status": "passed"
+  },
+  "fullSuite": {
+    "status": "passed with isolated CoreMIDI retry",
+    "initialLog": "/private/tmp/uwk-shared-stage-full-20261127.log",
+    "initialPassed": 36,
+    "initialFailure": "KeyboardPerformanceSettingsTests: MIDIClientCreateWithBlock assertion",
+    "isolatedSameExecutableRetry": "/private/tmp/uwk-shared-stage-keyboard-isolated-20261127.log",
+    "isolatedRetryStatus": "passed",
+    "resumedLog": "/private/tmp/uwk-shared-stage-resumed-20261127.log",
+    "passed": 165,
+    "skipped": 12,
+    "failed": 0,
+    "total": 177,
+    "results": "/private/tmp/uwk-shared-stage-full-20261127/results.json",
+    "initialResults": "/private/tmp/uwk-shared-stage-full-20261127/initial-attempt-results.json",
+    "unchangedInputs": "/private/tmp/uwk-shared-stage-full-20261127/resume-inputs.json",
+    "resultsSHA256": "ce29d2cf221d5fa99ab38114341c316bfd331690c4d7983ab50f51eb2cdf1719"
+  },
+  "unverified": [
+    "Physical audio/MIDI latency",
+    "Live-rig soak",
+    "Physical iPad",
+    "Source sonic equivalence",
+    "Persistent stage routing and import activation"
+  ]
+}

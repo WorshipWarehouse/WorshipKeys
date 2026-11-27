@@ -54,7 +54,7 @@ import Foundation
         let restored=try pulse(0);assert(abs(restored/changed-1)<0.05,"Control rollback restores processor, return and send")
         store.setGain(0,0);let muted=try pulse(0);assert(muted<1e-12)
         store.setGain(0,0.4);assert(rack.sharedProcessingSend(channel:0,level:0))
-        let noSend=try pulse(0);assert(noSend<1e-12 && (try! pulse(1))>0.001,"Each post-fader send remains independent")
+        let noSend=try pulse(0),otherSend=try pulse(1);assert(noSend<1e-12 && abs(otherSend/second-pow(10.0,-6.0/10)*0.25)<0.01,"Each post-fader send remains independent")
         assert(rack.sharedProcessingSend(channel:0,level:1))
         var invalid=first;invalid.effects[0].parameters=[.nan]
         for value in [invalid,ImportedRack(effects:Array(repeating:gain,count:13)),ImportedRack(mainStageUnityControllers:true,effects:[gain])] {
@@ -72,7 +72,8 @@ import Foundation
         assert(rack.debugSharedProcessingDestination(channel:0)==rack.debugSharedProcessingDestination(channel:1))
         let processed=try pulse(1);assert(processed>0.001)
         // A new voice joins the same stage, not a fresh copy of its processors.
-        assert(store.audio.configure(4,TestFixtures.layer(0,gain:0.2)))
+        assert(store.audio.configure(4,TestFixtures.layer(1,gain:0.35)))
+        store.audio.gain(4,0.35,seconds:0)
         assert(rack.sharedProcessingSend(channel:4,level:1) && rack.debugSharedProcessingDestination(channel:4)==rack.debugSharedProcessingDestination(channel:0))
         rack.routing(channel:4,StripAudioRouting(mainOutput:false,sharedHallSend:0))
         let late=try pulse(4);assert(late>0.001 && rack.debugSharedProcessingEffectCount==4)
@@ -87,11 +88,12 @@ import Foundation
         // a replacement transaction is still rollback-eligible.
         for count in 1...3 {try rack.configureSharedProcessing(ImportedRack(effects:Array(repeating:gain,count:count)))}
         let accepted=rack.debugSharedProcessingRack,acceptedID=rack.debugSharedProcessingDestination(channel:1)
+        let beforeFailure=try pulse(1);assert(beforeFailure>0.00001)
         rack.debugGraphFault={if case .graphConnected=$0 {return Rejected.planned};return nil}
         do {try rack.configureSharedProcessing(multi);assertionFailure("Replacement fault ignored")}catch{}
         rack.debugGraphFault=nil
         assert(rack.lastGraphFailure?.rollbackSucceeded==true && rack.debugSharedProcessingRack==accepted && rack.debugSharedProcessingDestination(channel:1)==acceptedID)
-        let afterFailure=try pulse(1);assert(afterFailure>0.001)
+        let afterFailure=try pulse(1);assert(abs(afterFailure/beforeFailure-1)<0.05)
         store.panic();rack.debugExpireRetiredTails()
         try rack.configureSharedProcessing(first)
         assert(rack.debugRetiredTailCount<=2 && rack.debugSharedProcessingEffectCount==1)
