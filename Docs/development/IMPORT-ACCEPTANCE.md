@@ -10,7 +10,7 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 | Independent instruments become separate strips | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | MainStageConcertTests covers bounded concert alternatives; AbletonLiveSetTests covers bounded set sources; AbletonPackWorkflowTests covers explicit ALP alternatives and retained-parent integrity |
 | Zones remain inside an instrument | MainStageLayerAssemblyTests, AbletonDeconstructionTests, AbletonSamplerControlTests | Unsupported source-specific mapping semantics remain explicit |
 | Splits/layer assignments and levels | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | Nord partial/disjoint/crossfade topology remains unresolved |
-| Independent edits and volume | Same format tests, MainStageConcertTests, StripSoloTests | More source-specific parameter translations |
+| Independent edits and volume | Same format tests, MainStageConcertTests, StripSoloTests, ReorderedMIDIControlsTests | More source-specific parameter translations |
 | Effect scope and source/destination mapping | PerformanceDeconstructionTests, NordEffectMappingTests, ReviewedSharedHallWorkflowTests | Nord/MainStage/Ableton allow one explicit native hall replacement; automatic source topology and master translation remain unsupported |
 | Shared processing is not duplicated | Same component/Nord tests, AbletonDeconstructionTests, ReviewedSharedHallWorkflowTests | Reviewed hall inputs share one native destination; original processors remain archived |
 | Missing sounds permit partial import | MainStageGuidedImportTests, MainStageConcertTests (missing selected/inherited CSTs), AbletonReviewImportTests, NordProgramTests | Real-source dependencies are local, never public fixtures |
@@ -88,3 +88,8 @@ binding with current strip configuration using layer IDs. Changed routes and
 instruments, removed/unassigned sources and unavailable internal audio routes are
 distinguished without rewriting provenance or claiming runtime readiness. See
 SAVED-SHARED-HALL-REPORT.md.
+
+Requirement audit found and corrected a reorder gap: learned effect bypass and
+parameter controls now follow their sound through swaps and drag reorder, along
+with volume assignments and pending learn targets. Global controls keep their
+scope. See REORDERED-MIDI-CONTROLS.md for the reproduced failure and native checks.

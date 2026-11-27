@@ -1,0 +1,56 @@
+# Original deconstruction requirement audit — 27 November 2026
+
+This audit uses the original goal attachment and the owner's later amendments:
+Nord, MainStage and Ableton are the active source families; macOS is first;
+Solo/Mute strip buttons were removed. Existing sampler code is an internal
+playback/conversion dependency. The goal remains active. A successful check below
+supports its stated bounded behavior, not every variant of a vendor format.
+
+The audit found a reproducible defect in learned effect controls after strip
+reordering. REORDERED-MIDI-CONTROLS.md records the failure and correction. This
+record distinguishes supported implementations from archived/unresolved behavior;
+unsupported metadata retention is not counted as executable translation.
+
+| Original requirement | Current authoritative implementation/evidence | What the evidence does not establish |
+| --- | --- | --- |
+| Common performance/source/definition/zone/effect concepts, stable IDs | `PerformanceDeconstruction` in MainStagePatch; Layer/Patch in Models; ExternalSound/NativeSamplerProgram/StageKeysSampler; PerformanceDeconstructionTests and MainStageLayerAssemblyTests | A universal executable representation of every proprietary engine or routing graph |
+| Metadata, definitions, samples, internal velocity groups | Format tests assert reusable definitions and internal zones; source archives retain original bytes | Proprietary assets are not generated or distributed |
+| MIDI, source parameters and unsupported components | Classified component/source records, retained envelopes and source archives; format reports/tests | All raw mappings are not automatically executable MIDI translations |
+| Nord fork inspection/reuse with license boundary | NORD-DECODER.md; external Tools/decode-nord-program.py; fresh generated-only Tests/test-nord-decoder.py against clean fork 67386a5 | Other Nord models or permission to bundle AGPL decoder/source/assets with the MIT app |
+| Nord piano/organ/synth sections and section identity | NordProgramTests; fresh real decoder yields seven instrument sections and one separate shared-organ context; current native adapter accepts it | This does not reconstruct proprietary Nord synthesis or sample libraries |
+| Nord levels, saved activation, splits, sustain/octave controls | NordProgramTests includes actual lower/upper replacement audio at split boundary; unsupported/disjoint/crossfade topology refuses replacements | Other scenes, dynamic morphs, unverified hardware boundary conventions and source DSP |
+| Nord effects/parameters and dependencies | NordEffectMappingTests; raw envelope and per-component reports; explicit opt-in independent correlations; unresolved engines remain silent | Correlated controls do not establish sonic equivalence |
+| MainStage channels and concerts become independent strips | MainStageGuidedImportTests, MainStageConcertTests, MainStageLayerAssemblyTests | Unsupported synths, unavailable plugins and missing assets remain unresolved |
+| MainStage splits/velocity/volume/pan/MIDI/effects, bus/master separation | MainStage source records and tests; partial source components retain scope; MainStageProcessing and EXS suites | Arbitrary bus graphs, macros, scripts and unsupported device parameters remain archived |
+| Ableton chains/nested relationships and source identity | AbletonDeconstructionTests, AbletonSamplerControlTests, AbletonLiveSetTests | Unsupported/drum ownership and unresolved devices are not silently split into arbitrary playable sounds |
+| Ableton alternatives and packages | AbletonPackWorkflowTests, AbletonPackAudioTests; explicit choice of preset/set and archive integrity | A package is not automatically layered into one performance |
+| Ableton zones, levels, routing and unsupported devices/macros | Existing bounded adapters and tests; AbletonRoutingAdmissionTests refuses explicit unmatched/ambiguous outputs including cache reuse | Raw send units, arbitrary group summing, selectors/macros and source effects are not all executable translations |
+| Multisample regions stay inside one instrument; samples reused | MainStageLayerAssemblyTests, AbletonDeconstructionTests, AbletonSamplerControlTests, NativeBankRestorationTests | Independent oscillator/sample zones are not arbitrarily treated as separate performance instruments |
+| Instrument selection, gain/pan, key/velocity/transpose controls | Existing SoundEditor/keyboard layer editors and format/Store tests | Platform-specific physical device qualification is separate |
+| Envelope/filter controls where supported | SamplerEnvelopeWorkflowTests/SamplerEnvelopeEditTests; native sampler editor and existing filter controls | Unsupported source-specific modulators/filter engines remain explicit |
+| MIDI effect, three audio slots, EQ and compressor | Existing Layer/ChannelSettings models, editors, signal-order and effect tests; source component destinations bounded in validation | More recovered source effects than available slots are not silently flattened |
+| Independent replacement/removal/reordering/combination | Store/format tests, AllSoundSlotsTests, strip editing; ReorderedMIDIControlsTests corrects learned effect targets and pending learn on both reorder paths | A current MIDI reorder fix does not qualify every possible graph failure/rollback during reorder |
+| Reusable strip saving and reopening | MainStageGuidedImportTests, NordProgramTests, AbletonReviewImportTests and native strip workflow tests | Portable sharing of source archives has a separate explicit policy refusal |
+| Separate local/strip/shared/master effect scopes | PerformanceDeconstructionTests and NordEffectMappingTests; source components retain their scope | An archived processor is not an active translated processor |
+| Shared bus without duplicated inserts | ReviewedSharedHallWorkflowTests, NordEffectMappingTests and native Mac review walkthrough; one explicit reviewed native hall destination | Multiple arbitrary source buses and automatic original processor/send semantics remain incomplete |
+| Inspect saved source-to-destination mapping after edits | Saved report comparison and PerformanceDeconstructionTests; native Patch Settings walkthrough; unchanged saved session bytes | Configuration comparison is not runtime resource readiness |
+| Explicit fifteen-position selection with retained metadata | MainStageLayerAssemblyTests, AbletonReviewImportTests; Plan.assemble checks selection/count and retains omitted source records | Bounded parser input limits still reject oversized source documents explicitly |
+| Five-layer tonic remains independent | Existing tonic engine and TonicPadTests/StripSoloTests; imported assembly only fills fifteen sound positions | Physical rig latency and soak are separate release gates |
+| Pre-import source overview and partial success | SoundImportView component/source reports; generated format and Store review tests; unresolved sources stay silent while healthy sources render | Dedicated pointer walkthroughs of every MainStage/Ableton disclosure/error/cancel combination remain unverified |
+| Exact source preservation and honest missing assets | Retained-byte/hash tests across formats; partial selected/inherited concert tests; transactional/recovery suites | Retained bytes do not grant redistribution rights or make an archive playable |
+| Original ten numbered test properties | Independent count/zones/splits/levels/scope/missing assets/round-trip/edit isolation/native playback assertions exist across named format tests; shared routing has dedicated native workflow coverage | Broader claims require broader fixtures; private-fixture skips are not passes |
+| Local build, regression, review, local commit; no unapproved merge | Versioned validation records and local Git history; builds outside checkout; current work is local | No issue closure, public release, hosted CI or hardware qualification is implied |
+
+## Remaining audit and implementation work
+
+The current source-bus mechanism is one explicitly selected native hall replacement.
+It does not yet satisfy arbitrary original multi-bus routing or automatic source
+send/processor translation. Those source components remain honestly archived and
+must not be called equivalent. Continue investigating actual source routing and
+processor evidence before deciding which additional translations are supportable.
+
+The end-to-end acceptance audit also still needs to reconcile every required
+source variant and user flow with current runtime evidence, including the remaining
+MainStage/Ableton review pointer walkthroughs. A table of existing test names is not
+proof of complete acceptance. The current MIDI reorder correction is concrete audit
+progress, not a declaration that the full goal is complete.

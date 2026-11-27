@@ -60,6 +60,16 @@ enum MIDIControlTarget: Codable, Hashable, Identifiable {
     case effectEnabled(Int, Int, Int)
     case effectParameter(Int, Int, Int, Int)
 
+    /// Follow the sound when a strip position changes; global controls keep their scope.
+    func remappingSoundPositions(_ positions:[Int:Int])->MIDIControlTarget {
+        switch self {
+        case .soundLevel(let index):return .soundLevel(positions[index] ?? index)
+        case .effectEnabled(let index,let slot,let kind):return .effectEnabled(positions[index] ?? index,slot,kind)
+        case .effectParameter(let index,let slot,let kind,let parameter):return .effectParameter(positions[index] ?? index,slot,kind,parameter)
+        default:return self
+        }
+    }
+
     private static func effectName(_ kind: Int) -> String {
         AudioEffectCatalog.names.indices.contains(kind) ? AudioEffectCatalog.names[kind] : "Effect"
     }

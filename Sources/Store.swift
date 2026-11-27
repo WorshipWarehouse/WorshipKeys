@@ -1379,13 +1379,7 @@ final class PerformanceStore: ObservableObject {
         panic(); cancelTransition()
         setlist.patches[selected].layers.swapAt(index, destination)
         for s in patch.snapshots.indices { setlist.patches[selected].snapshots[s].gains.swapAt(index, destination); if setlist.patches[selected].snapshots[s].sounds != nil { setlist.patches[selected].snapshots[s].sounds!.swapAt(index,destination) } }
-        for cc in Array(setlist.assignments.keys) {
-            if setlist.assignments[cc] == index { setlist.assignments[cc] = destination }
-            else if setlist.assignments[cc] == destination { setlist.assignments[cc] = index }
-        }
-        if let controls=setlist.controlAssignments {
-            for (cc,target) in controls { if case .soundLevel(let old)=target { if old == index { setlist.controlAssignments?[cc] = .soundLevel(destination) } else if old == destination { setlist.controlAssignments?[cc] = .soundLevel(index) } } }
-        }
+        remapLayerAssignments([index:destination,destination:index])
         // The pending undo holds gains and sound states in the old layer order.
         snapshotUndo = nil
         applyPatch(); save()
@@ -1400,13 +1394,16 @@ final class PerformanceStore: ObservableObject {
             setlist.patches[selected].snapshots[s].gains = order.map { old.snapshots[s].gains[$0] }
             if let sounds = old.snapshots[s].sounds { setlist.patches[selected].snapshots[s].sounds = order.map { sounds[$0] } }
         }
-        for cc in Array(setlist.assignments.keys) { if let previous=setlist.assignments[cc] { setlist.assignments[cc]=order.firstIndex(of:previous) } }
-        if let controls=setlist.controlAssignments {
-            for (cc,target) in controls { if case .soundLevel(let previous)=target, let position=order.firstIndex(of:previous) { setlist.controlAssignments?[cc] = .soundLevel(position) } }
-        }
+        remapLayerAssignments(Dictionary(uniqueKeysWithValues:order.enumerated().map{($0.element,$0.offset)}))
         // The pending undo holds gains and sound states in the old layer order.
         snapshotUndo = nil
         applyPatch(); save()
+    }
+    private func remapLayerAssignments(_ positions:[Int:Int]) {
+        setlist.assignments=setlist.assignments.mapValues{positions[$0] ?? $0}
+        setlist.controlAssignments=setlist.controlAssignments?.mapValues{$0.remappingSoundPositions(positions)}
+        if let target=learningTarget {learningTarget=target.remappingSoundPositions(positions)}
+        if let index=learning {learning=positions[index] ?? index}
     }
     @Published private(set) var soloedLayerIDs:Set<UUID>=[]
     private var soloPatchID:UUID?

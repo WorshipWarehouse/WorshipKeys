@@ -70,3 +70,8 @@ A reviewed single-source-bus replacement now has MainStage/Ableton import contro
 and typed provenance; see [REVIEWED-SHARED-HALL.md](REVIEWED-SHARED-HALL.md). It is
 a manual native hall approximation. Nord review now shares the control and has Store/native UI validation. Multiple
 original buses and automatic source send semantics remain open.
+
+Original-requirement audit identified a learned MIDI reorder defect. Both reorder
+paths now remap sound-level, effect bypass/parameter and pending learn targets;
+the pre-fix failure and corrected dispatch/audio checks are documented in
+REORDERED-MIDI-CONTROLS.md. The complete requirement audit remains active.
