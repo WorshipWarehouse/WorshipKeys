@@ -43,11 +43,58 @@ enum AbletonImport {
         let supported:Bool
         let findings:[String]
         var sourceLabel:String?=nil
+        var routingIssue:String?=nil
     }
     struct Report {
         let bytes:Data,hash,identity,name:String,sources:[Source],root:Node
         var isLiveSet:Bool {root.at("LiveSet") != nil}
         var archiveFile:String {isLiveSet ? "source.als":"source.adg"}
+    }
+    /// This is source inventory, not a guessed interpretation of send units or
+    /// destination IDs. Complete XML remains in the retained, hashed original.
+    static func routingParameters(_ track:Node)->[String:String] {
+        func preview(_ raw:String)->String {
+            let suffix=" … [truncated; original retained]"
+            return raw.count<=2000 ? raw:String(raw.prefix(2000-suffix.count))+suffix
+        }
+        var values=["trackID":preview(track.attributes["Id"] ?? "unknown"),"groupID":preview(track.string("TrackGroupId","-1")),"sourcePath":preview(track.path)]
+        let chain=track.at("DeviceChain")
+        for kind in ["AudioInputRouting","AudioOutputRouting","MidiInputRouting","MidiOutputRouting"] {
+            for key in ["Target","UpperDisplayString","LowerDisplayString"] {
+                if let raw=chain?.at(kind+"/"+key)?.attributes["Value"] {values[kind+"/"+key]=preview(raw)}
+            }
+        }
+        let routes=chain?.children.filter{$0.name=="AudioOutputRouting"} ?? []
+        values["audioOutputDeclarationCount"]=String(routes.count)
+        values["audioOutputTargetCount"]=String(routes.flatMap{$0.children.filter{$0.name=="Target"}}.count)
+        if let sends=chain?.at("Mixer/Sends") {
+            values["sourceSendCount"]=String(sends.children.count)
+            for (index,send) in sends.children.prefix(24).enumerated() {
+                values["rawSend\(index)/type"]=send.name
+                values["rawSend\(index)/id"]=preview(send.attributes["Id"] ?? "not recorded")
+                if let raw=send.at("Send/Manual")?.attributes["Value"] {values["rawSend\(index)/Manual"]=preview(raw)}
+            }
+            if sends.children.count>24 {values["sendPreviewLimit"]="First 24 entries shown; complete source retained"}
+        }
+        return values
+    }
+    private static func outputRoutingIssue(_ track:Node?,tracks:[Node])->String? {
+        var current=track,seen=Set<String>()
+        while let node=current {
+            let chains=node.children.filter{$0.name=="DeviceChain"}
+            if chains.count>1 {return "Ambiguous track device-chain routing; no master-output substitution was made."}
+            let routes=chains.first?.children.filter{$0.name=="AudioOutputRouting"} ?? []
+            if !routes.isEmpty {
+                let targets=routes.flatMap{$0.children.filter{$0.name=="Target"}}
+                guard routes.count==1,targets.count==1,let raw=targets.first?.attributes["Value"],!raw.isEmpty else{return "Missing or ambiguous explicit audio output target; no master-output substitution was made."}
+                guard raw=="AudioOut/Master" else{return "Unmapped source audio output "+String(raw.prefix(160))+". Review its destination and shared processing; this source stays silent rather than being routed to the app master."}
+            }
+            let parent=node.string("TrackGroupId","-1")
+            if parent=="-1" {return nil}
+            guard seen.insert(parent).inserted,let group=tracks.first(where:{$0.name=="GroupTrack" && $0.attributes["Id"]==parent}) else{return "Unknown or cyclic parent group routing."}
+            current=group
+        }
+        return nil
     }
     struct Limits {var fileBytes:Int64=2_000_000_000;var totalBytes:Int64=4_000_000_000}
     struct SampleResolution {var files:[String:URL]=[:];var issues:[String:String]=[:]}
@@ -105,7 +152,9 @@ enum AbletonImport {
                 ImportedSoundNames.file(name) ?? node.name
             let id=AssetDigest.sha256(Data((identity+"/\(node.ordinal)").utf8))
             guard !label.isEmpty,label.count<=200 else{throw Failure(detail:"Oversized or empty source name.")}
+            let routingIssue=outputRoutingIssue(track,tracks:tracks)
             do {
+                if let routingIssue {throw Failure(detail:routingIssue)}
                 var low=0,high=127,gain=1.0,pan=0.0,enabled=true,findings=[String]()
                 func mixer(_ mixer:Node)throws {
                     gain *= try mixer.number("Volume/Manual",1)
@@ -154,9 +203,9 @@ enum AbletonImport {
                 if node.name != branchTag,try !node.flag("On/Manual"){enabled=false}
                 let sampler=["OriginalSimpler","MultiSampler"].contains(node.name)
                 if !sampler {findings.append("Opaque instrument, drum rack or device chain retained as one unresolved source; no cells or effects were invented as instruments.")}
-                sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:sampler && findings.isEmpty,findings:findings,sourceLabel:sourceLabel))
+                sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:sampler && findings.isEmpty,findings:findings,sourceLabel:sourceLabel,routingIssue:routingIssue))
             } catch {
-                sources.append(.init(id:id,name:label,node:node,low:0,high:127,gain:0,pan:0,enabled:false,supported:false,findings:[error.localizedDescription,"Unrepresentable source controls remain in the original archive. This descriptor is silent; its default strip range is not a translated source range."],sourceLabel:sourceLabel))
+                sources.append(.init(id:id,name:label,node:node,low:0,high:127,gain:0,pan:0,enabled:false,supported:false,findings:[error.localizedDescription,"Unrepresentable source controls remain in the original archive. This descriptor is silent; its default strip range is not a translated source range."],sourceLabel:sourceLabel,routingIssue:routingIssue))
             }
         }
         guard sources.count<=128,(live != nil || !sources.isEmpty) else{throw Failure(detail:"No recoverable preset instruments or too many sources.")}
@@ -245,7 +294,7 @@ enum AbletonImport {
             layer.low=source.low;layer.high=source.high;layer.pan=source.pan;layer.muted = !source.enabled
             let token=source.id.prefix(32),uuid=String(token.prefix(8))+"-"+String(token.dropFirst(8).prefix(4))+"-"+String(token.dropFirst(12).prefix(4))+"-"+String(token.dropFirst(16).prefix(4))+"-"+String(token.dropFirst(20));layer.id=UUID(uuidString:uuid)!
             let references=Array(Set(source.node.all("FileRef").map{$0.string("Name")})).sorted()
-            if let entry=existing.first(where:{$0.id=="ableton-source-"+source.id}),let sound=entry.sound {
+            if source.routingIssue==nil,let entry=existing.first(where:{$0.id=="ableton-source-"+source.id}),let sound=entry.sound {
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
                 definitionID=AssetDigest.sha256(try encoder.encode(sound));definitions.append(.init(id:definitionID!,sound:sound))
                 if var saved=entry.layer {saved.id=layer.id;if ImportedSoundNames.roleLabel(saved.name){saved.name=source.name};layer=saved};layer.external=sound
@@ -325,7 +374,20 @@ enum AbletonImport {
             let controls=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((source.id+"/sampler-controls").utf8)),name:"Source sampler controls",kind:.sourceParameters,scope:.instrumentDefinition,classification:mapped ? .approximated:.unsupported,detail:mapped ? "Explicit tuning, zone gain/pan and amplitude stage/velocity-depth scalars are correlated with native controls. Millisecond time values become seconds. Envelope curves and velocity/pan response are not verified equivalent. Bounded source scalar previews are shown; complete original values remain archived.":"Source controls remain archived. Existing library definitions keep their saved edits and are not silently retransformed; this definition has no verified new scalar-translation record.",parameters:values,destination:mapped ? .instrumentDefinition:.sourceArchive)
             let modulation=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((source.id+"/sampler-modulation").utf8)),name:"Source filters and modulation",kind:.processor,scope:.instrumentDefinition,classification:.unsupported,detail:"Source filter, LFO, modulation routes and envelope shapes remain archived. Unrelated template vibrato is disabled in newly translated definitions.",destination:.sourceArchive)
             var snapshot=layer;snapshot.external=nil;snapshot.pluginState=nil;snapshot.mainStageSource=nil
-            sources.append(.init(id:source.id,name:source.name,role:.instrument,file:report.archiveFile,sha256:report.hash,sampleReferences:references,status:layer.external==nil ? (failedClass == .missingAssets ? .missingAssets:.unsupported):.translated,findings:findings,definitionID:definitionID,stripState:snapshot,components:[component,controls,modulation]));layers[source.id]=layer
+            var components=[component,controls,modulation]
+            if report.isLiveSet,let track=source.node.name=="MidiTrack" ? source.node:source.node.ancestry.first(where:{$0.name=="MidiTrack"}) {
+                var parameters=routingParameters(track)
+                parameters["preparedMainOutputSetting"]=String(layer.audioRouting.mainOutput)
+                parameters["preparedSharedHallSendSetting"]=String(layer.audioRouting.sharedHallSend)
+                let explicitMaster=parameters["AudioOutputRouting/Target"]=="AudioOut/Master" && source.routingIssue==nil
+                let active=explicitMaster && layer.external != nil
+                let classification:PerformanceDeconstruction.Classification=active ? .approximated:(explicitMaster ? failedClass:.unsupported)
+                parameters["instrumentPreparation"]=layer.external == nil ? "Unresolved definition":"Playable definition prepared"
+                let inactive=explicitMaster && !active ? "No playable instrument was prepared; this routing is not active. ":""
+                let detail=inactive+(source.routingIssue ?? (explicitMaster ? "Source declares master output. Playback uses the strip's editable routing; retained library edits may differ. Source master processing, sends, send units and input/MIDI routing remain untranslated. Raw fields are bounded previews; complete values remain archived. No source return was cloned onto this strip.":"Source output destination was not recorded. Playback uses normal strip routing, but source routing is unverified. Raw fields are bounded previews; complete source metadata remains archived. Send units, input/MIDI routing and destinations are not guessed."))
+                components.append(.init(id:AssetDigest.sha256(Data((source.id+"/track-routing").utf8)),name:"Track output and source sends",kind:.routing,scope:.strip,classification:classification,detail:detail,parameters:parameters,destination:active ? .strip:.sourceArchive))
+            }
+            sources.append(.init(id:source.id,name:source.name,role:.instrument,file:report.archiveFile,sha256:report.hash,sampleReferences:references,status:layer.external==nil ? (failedClass == .missingAssets ? .missingAssets:.unsupported):.translated,findings:findings,definitionID:definitionID,stripState:snapshot,components:components));layers[source.id]=layer
         }
         for rack in report.root.all("GroupDevicePreset")+report.root.all("InstrumentGroupDevice").filter{report.isLiveSet && $0.parent?.name=="Devices"} {
             let descendants=report.sources.filter{$0.node.ancestry.contains(where:{$0 === rack})}
@@ -349,7 +411,7 @@ enum AbletonImport {
                 let scope:PerformanceDeconstruction.Scope=role == .master ? .master:.sharedBus
                 let id=AssetDigest.sha256(Data((report.identity+"/context/\(track.ordinal)").utf8))
                 let detail="Track context retained. Audio clips, routing, sends, source processors and automation are not duplicated onto instrument strips or played by this import."
-                let component=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((id+"/routing").utf8)),name:"Track routing and processing",kind:.routing,scope:scope,classification:.unsupported,detail:detail,parameters:["sourcePath":track.path,"trackType":track.name,"trackID":track.attributes["Id"] ?? "unknown","groupID":track.string("TrackGroupId","-1")],destination:.sourceArchive)
+                let component=PerformanceDeconstruction.Component(id:AssetDigest.sha256(Data((id+"/routing").utf8)),name:"Track routing and processing",kind:.routing,scope:scope,classification:.unsupported,detail:detail,parameters:routingParameters(track).merging(["trackType":track.name],uniquingKeysWith:{$1}),destination:.sourceArchive)
                 sources.append(.init(id:id,name:String(title.prefix(200)),role:role,file:report.archiveFile,sha256:report.hash,sampleReferences:[],status:.unsupported,findings:[detail],components:[component]))
             }
         }

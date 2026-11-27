@@ -56,3 +56,12 @@ Remaining active goal work: audit original source-bus/send bindings and processo
 selection in the review/IR/runtime path, followed by a complete original-requirement
 audit. Keep incompatible and proprietary processing explicit; the fixed manual
 Large Hall is not arbitrary source-bus compatibility.
+
+
+## Output admission — 27 November 2026
+
+Ableton explicit unmatched/ambiguous output routes now stay unresolved; cached
+conversions cannot force them to app master. Raw route/send previews and inactive
+missing-asset classification are implemented and covered by native rendering and
+persistence checks. See ABLETON-ROUTING-VALIDATION.json. Continue the reviewed
+source-bus mapping work and qualify the native pre-import disclosure flow.

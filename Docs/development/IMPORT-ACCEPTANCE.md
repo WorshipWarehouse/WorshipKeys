@@ -60,3 +60,18 @@ amounts are still archived rather than bound to executable destination buses.
 The manual shared hall does not by itself complete source routing translation.
 Next audit adapter routing evidence and add explicit reviewed mappings where
 supported, without merging unrelated source buses or guessing processor parity.
+
+
+27 November output-admission checkpoint: explicit unmatched or ambiguous Ableton
+Live Set output targets are unresolved rather than silently routed to the app
+master. Older cached library entries cannot bypass the policy. Raw input/output
+and send previews remain bounded, marked and scoped; no send amount is guessed.
+Known outputs awaiting samples are labeled missing assets and not active.
+See ABLETON-ROUTING-ADMISSION.md and ABLETON-ROUTING-VALIDATION.json. Final outcomes:
+162 passed,12 private skips,0 final failures across174 entries, with the initial
+Core MIDI failure and exact-executable retry retained. Both platform artifacts pass.
+Native performance warnings were observed, but the pre-import parameter walkthrough
+remains unverified because picker automation lost its window binding.
+
+This fixes incorrect admission and exposes original routing. It does not complete
+executable source-bus mapping or the whole goal.
