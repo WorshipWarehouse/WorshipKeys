@@ -1,0 +1,137 @@
+{
+  "date": "2026-11-27",
+  "scope": "Nord review integration of one explicit shared native hall replacement; automatic source routing and original processor parity remain unverified",
+  "tests": {
+    "focused": [
+      {
+        "test": "NordEffectMappingTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.787
+      },
+      {
+        "test": "NordProgramTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.106
+      },
+      {
+        "test": "PerformanceDeconstructionTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.698
+      },
+      {
+        "test": "ReviewedSharedHallWorkflowTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.924
+      }
+    ],
+    "regression": [
+      {
+        "test": "NordImportFailureTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 2.724
+      },
+      {
+        "test": "NordNativeMappingTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 2.493
+      },
+      {
+        "test": "NordNativeImportTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.665
+      },
+      {
+        "test": "MainStageGuidedImportTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 7.15
+      },
+      {
+        "test": "AbletonReviewImportTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.192
+      },
+      {
+        "test": "AbletonPackWorkflowTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 2.113
+      },
+      {
+        "test": "StripRoutingTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.496
+      },
+      {
+        "test": "SessionSchemaVersionTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 5.324
+      },
+      {
+        "test": "SessionRecoveryTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.772
+      },
+      {
+        "test": "TransactionalImportTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.694
+      },
+      {
+        "test": "MainStagePreflightTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.701
+      }
+    ],
+    "initialFailure": "NordEffectMappingTests strict isolated delay gate included newly enabled shared hall residual; corrected test isolates that existing measurement by restoring dry routing and disabling the shared return, without changing its timing/energy threshold",
+    "initialLog": "/private/tmp/uwk-nord-hall-20261127.log",
+    "fullSuite": "Not rerun for this delta; preceding complete checkpoint is REVIEWED-SHARED-HALL-VALIDATION.json"
+  },
+  "artifacts": {
+    "mac": "/private/tmp/uwk-nord-hall-mac-20261127.log",
+    "simulator": "/private/tmp/uwk-nord-hall-sim-20261127.log",
+    "status": "both passed"
+  },
+  "nativeUI": {
+    "app": "/private/tmp/uwk-nord-hall-mac-20261127/Build/Products/Release/StageKeysMac.app",
+    "dataRoot": "/private/tmp/uwk-nord-hall-ui-20261127",
+    "scope": "Generated Nord program and generated authorized EXS replacement only",
+    "viewport": "780x760 observed sheet screenshot",
+    "observations": [
+      "Nord picker opens generated UWKNORD report",
+      "Replacement picker resolves one source to Fixture",
+      "Shared bus replacement disclosure exposes source bus, input checkbox, accessible native send slider and explicit approximation acknowledgement",
+      "Apply is disabled until source/input/acknowledgement selected",
+      "Native slider accepts 0.60",
+      "Apply displays Organ shared effects \u2192 Native Large Hall with Fixture send 0.60",
+      "Remove restores editable review draft; reapply succeeds",
+      "Create produces success alert and performance with one playable strip and three empty audio effect slots",
+      "Saved JSON confirms one playable input, one binding, native.largeHall.v1, acknowledgement true and send 0.6"
+    ],
+    "limitations": [
+      "Walkthrough does not qualify other platforms, VoiceOver speech, every import failure/cancel path or original Nord sonic parity",
+      "Shared control walkthrough used Nord; dedicated MainStage/Ableton pointer walkthroughs remain pending"
+    ]
+  },
+  "sourcePreservation": "NordEffectMappingTests checks original raw program and exported UWKNORD bytes exactly after assembly; scope/archive components unchanged",
+  "sha256": {
+    "Sources/NordNative.swift": "902d7a0f7ce64669330b59634a2513e4f5d0ae904ca5d133365df8cd34db42ed",
+    "Sources/Store.swift": "9dab2f7bb2419b3c3e8ceabd5f8bb8f83028027ca951cfe05c2f379311611403",
+    "Sources/SoundImportView.swift": "640450a62db68149d19ccd46e8305ec9440a2a120e9f5d27eec75a9c0c7620e1",
+    "Tests/NordEffectMappingTests.swift": "b71dd40a06bceed032aec50343a1b77ecfcc9f6f3fa9a18675a1d1254ddbe44f"
+  },
+  "goal": "active; multiple source buses, source semantics and complete requirement audit remain"
+}

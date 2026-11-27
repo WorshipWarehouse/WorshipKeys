@@ -9,6 +9,7 @@ import UIKit
 #endif
 
 final class PerformanceStore: ObservableObject {
+    enum ImportReviewSource {case mainStage,ableton,nord}
     #if DEBUG
     static var debugMIDIOutputStartupError:Error?
     #endif
@@ -2399,20 +2400,35 @@ final class PerformanceStore: ObservableObject {
             }
         }
     }
-    func reviewImportedSharedHall(ableton:Bool,sourceBusID:String,sends:[String:Float],acknowledged:Bool) {
+    private func sharedHallReviewPlan(_ source:ImportReviewSource)->PerformanceDeconstruction.Plan? {
+        switch source {
+        case .mainStage:return mainStageDeconstruction
+        case .ableton:return abletonDeconstruction
+        case .nord:return nordProgramPreview?.plan
+        }
+    }
+    private func publishSharedHallReview(_ plan:PerformanceDeconstruction.Plan,source:ImportReviewSource) {
+        switch source {
+        case .mainStage:mainStageDeconstruction=plan
+        case .ableton:abletonDeconstruction=plan
+        case .nord:
+            guard var preview=nordProgramPreview else{return}
+            preview.plan=plan;nordProgramPreview=preview
+        }
+    }
+    func reviewImportedSharedHall(source:ImportReviewSource,sourceBusID:String,sends:[String:Float],acknowledged:Bool) {
         guard !patchLock,!libraryImportBusy else{return}
         do {
-            guard let plan=ableton ? abletonDeconstruction:mainStageDeconstruction else{return}
+            guard let plan=sharedHallReviewPlan(source) else{return}
             let reviewed=try plan.reviewingSharedHall(sourceBusID:sourceBusID,sends:sends,acknowledgedApproximation:acknowledged)
-            if ableton {abletonDeconstruction=reviewed} else {mainStageDeconstruction=reviewed}
+            publishSharedHallReview(reviewed,source:source)
         } catch {message=error.localizedDescription}
     }
-    func removeImportedSharedHallReview(ableton:Bool) {
+    func removeImportedSharedHallReview(source:ImportReviewSource) {
         guard !patchLock,!libraryImportBusy else{return}
         do {
-            guard let plan=ableton ? abletonDeconstruction:mainStageDeconstruction else{return}
-            let restored=try plan.removingSharedHallReview()
-            if ableton {abletonDeconstruction=restored} else {mainStageDeconstruction=restored}
+            guard let plan=sharedHallReviewPlan(source) else{return}
+            publishSharedHallReview(try plan.removingSharedHallReview(),source:source)
         } catch {message=error.localizedDescription}
     }
     func assembleAbletonStrips(including selection:Set<String>?=nil) {
@@ -2461,6 +2477,7 @@ final class PerformanceStore: ObservableObject {
     }
     func setNordProgramReplacement(_ sourceID:String,_ entryID:String?) {
         guard !libraryImportBusy,let reviewed=nordProgramPreview else{return}
+        guard reviewed.plan.document.reviewedSharedHall==nil else{message="Remove the reviewed hall replacement before changing Nord instruments or effects.";return}
         var replacements=nordProgramReplacements;replacements[sourceID]=entryID
         do {
             let updated=try NordProgram.preview(reviewed.bytes,archiveID:reviewed.plan.document.sourceArchiveID,replacements:replacements,entries:librarySounds,effects:nordProgramEffects)
@@ -2469,6 +2486,7 @@ final class PerformanceStore: ObservableObject {
     }
     func selectNordProgramEffect(_ sourceID:String,_ componentID:String,_ enabled:Bool) {
         guard !libraryImportBusy,let reviewed=nordProgramPreview else{return}
+        guard reviewed.plan.document.reviewedSharedHall==nil else{message="Remove the reviewed hall replacement before changing Nord instruments or effects.";return}
         var selections=nordProgramEffects,selected=selections[sourceID] ?? []
         if enabled {selected.insert(componentID)} else {selected.remove(componentID)}
         selections[sourceID]=selected
@@ -2481,11 +2499,12 @@ final class PerformanceStore: ObservableObject {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=nordProgramPreview else{return}
         do {
             let current=try NordProgram.preview(reviewed.bytes,archiveID:reviewed.plan.document.sourceArchiveID,replacements:nordProgramReplacements,entries:librarySounds,effects:nordProgramEffects)
-            guard current.plan.document==reviewed.plan.document,current.plan.preparedLayers==reviewed.plan.preparedLayers else {
+            let baseline=try reviewed.plan.removingSharedHallReview()
+            guard current.plan.document==baseline.document,current.plan.preparedLayers==baseline.preparedLayers else {
                 nordProgramPreview=current
                 throw NordBundle.Failure(reason:"The sound library changed. Review the updated Nord sections before importing.")
             }
-            let candidate=try current.plan.assemble(including:selection)
+            let candidate=try reviewed.plan.assemble(including:selection)
             let archive=saveURL.deletingLastPathComponent().appendingPathComponent("Nord Program Sources",isDirectory:true).appendingPathComponent(current.plan.document.sourceArchiveID,isDirectory:true)
             try NordProgram.retain(current,to:archive)
             setlist.patches.append(candidate);choose(setlist.patches.count-1);save()

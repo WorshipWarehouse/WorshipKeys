@@ -116,7 +116,7 @@ enum NordProgram {
     static let schema="org.universalworshipkeys.opennord.program.v1"
     struct Preview {
         let bytes:Data, original:Data, identity:String
-        let plan:PerformanceDeconstruction.Plan
+        var plan:PerformanceDeconstruction.Plan
         let decoderRevision:String
     }
     private static func fail(_ message:String)throws->Never {throw NordBundle.Failure(reason:message)}

@@ -50,12 +50,31 @@ import Foundation
         let fourth=processors.first{$0.name=="fxMod1"}!.id
         store.selectNordProgramEffect(source.id,fourth,true)
         assert(store.nordProgramEffects[source.id]==ids && store.nordProgramPreview!.plan.document==accepted.document,"Refused excess selection must retain reviewed state")
+        let beforeHall=store.nordProgramPreview!.plan
+        let busID=beforeHall.document.reviewableSharedBuses[0].id
+        store.reviewImportedSharedHall(source:.nord,sourceBusID:busID,sends:[source.id:0.6],acknowledged:false)
+        assert(store.nordProgramPreview!.plan.document==beforeHall.document,"Unacknowledged review cannot change the plan")
+        store.reviewImportedSharedHall(source:.nord,sourceBusID:busID,sends:[source.id:0.6],acknowledged:true)
+        let reviewedHall=store.nordProgramPreview!.plan
+        assert(reviewedHall.document.reviewedSharedHall?.sourceBusID==busID && reviewedHall.preparedLayers[source.id]!.audioRouting.sharedHallSend==0.6)
+        assert(reviewedHall.document.sources==beforeHall.document.sources,"Retain Nord shared organ effects in their original scope")
+        store.setNordProgramReplacement(source.id,nil)
+        store.selectNordProgramEffect(source.id,ids.first!,false)
+        assert(store.nordProgramPreview!.plan.document==reviewedHall.document && store.nordProgramPreview!.plan.preparedLayers==reviewedHall.preparedLayers,"Instrument/FX edits cannot silently discard reviewed shared routing")
+        store.removeImportedSharedHallReview(source:.nord)
+        assert(store.nordProgramPreview!.plan.document==beforeHall.document && store.nordProgramPreview!.plan.preparedLayers==beforeHall.preparedLayers)
+        store.reviewImportedSharedHall(source:.nord,sourceBusID:busID,sends:[source.id:0.6],acknowledged:true)
         store.assembleNordProgram()
         assert(store.patch.layers[0].effects.map(\.kind)==[5,3,13])
+        assert(store.patch.deconstruction?.reviewedSharedHall==reviewedHall.document.reviewedSharedHall && store.patch.layers[0].audioRouting.sharedHallSend==0.6,"Fresh source/library revalidation must admit the explicit binding")
+        let retained=root.appendingPathComponent("Nord Program Sources/"+reviewedHall.document.sourceArchiveID)
+        assert((try? Data(contentsOf:retained.appendingPathComponent("program.ns4p")))==raw)
+        assert((try? Data(contentsOf:retained.appendingPathComponent("program.uwknord")))==bytes)
         store.save()
         let saved=try JSONDecoder().decode(Setlist.self,from:Data(contentsOf:root.appendingPathComponent("setlist.json")))
         assert(saved.patches.last!.layers==store.patch.layers && saved.patches.last!.deconstruction==store.patch.deconstruction)
         try store.audio.prepareOffline();store.master=0.1;store.reverb=0;store.start()
+        assert(store.audio.externalRack!.debugSharedHallNodeCount==3 && store.audio.externalRack!.debugSharedHallDestination(channel:0) != nil)
         store.noteOn(60,velocity:0.8)
         var energy=0.0
         for _ in 0..<60 {let buffer=try store.audio.offlineBlock();for channel in 0..<2 {for frame in 0..<Int(buffer.frameLength) {let x=Double(buffer.floatChannelData![channel][frame]);assert(x.isFinite);energy+=x*x}}}
@@ -65,6 +84,8 @@ import Foundation
         var fullWetSource=delay;fullWetSource["mix"]=morph("10.0");fullWetSource["feedback"]=morph("0.0");fullWetSource["pingPong"]=false
         let fullWet=NordProgram.correlate("delay",fullWetSource)!.effect
         var isolated=store.patch.layers[0];isolated.effects=[fullWet,AudioEffect(),AudioEffect()];isolated.channelSettings.eqEnabled=false
+        // Keep the existing delay timing measurement isolated from the newly tested hall tail.
+        isolated.channelSettings.audioRouting=StripAudioRouting();store.sharedHallReturn=0
         store.panic();store.commitLayer(0,isolated)
         for _ in 0..<8 {_ = try store.audio.offlineBlock()}
         store.noteOn(60,velocity:0.8)

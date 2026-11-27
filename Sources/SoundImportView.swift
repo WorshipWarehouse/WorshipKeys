@@ -77,7 +77,7 @@ struct SoundImportView:View {
                     }
                     if !plan.document.sources.contains(where:{$0.role == .instrument}) {Text("No instrument sources recovered. Original track metadata is retained; no playable patch can be created.").font(.caption)}
                     ForEach(Array(plan.document.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption).foregroundStyle(.secondary)}
-                    ReviewedSharedHallControls(plan:plan,ableton:true)
+                    ReviewedSharedHallControls(plan:plan,reviewSource:.ableton)
                     Text("Choose 1–15 instruments. Omitted source metadata is retained; tonic slots are separate.").font(.caption)
                     Button("Create Patch with Reviewed Ableton Strips") {store.assembleAbletonStrips(including:abletonSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(abletonSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
@@ -112,6 +112,7 @@ struct SoundImportView:View {
                         }
                     }
                     Text("Choose up to three native audio effects per section; EQ uses its dedicated controls. Unselected processors remain archived. These are explicit approximations, not verified Nord sound matches.").font(.caption)
+                    ReviewedSharedHallControls(plan:preview.plan,reviewSource:.nord)
                     Button("Create Patch with Reviewed Nord Sections") {store.assembleNordProgram(including:nordStripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(nordStripSelection?.count ?? preview.plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
@@ -197,7 +198,7 @@ struct SoundImportView:View {
                                 ForEach(Array(source.findings.enumerated()),id:\.offset) {_,finding in Text(finding).font(.caption).foregroundStyle(.secondary)}
                             }
                         }
-                        ReviewedSharedHallControls(plan:plan,ableton:false)
+                        ReviewedSharedHallControls(plan:plan,reviewSource:.mainStage)
                         Text("Choose at most 15 instruments. Omitted sources remain in the saved report; tonic slots are not used.").font(.caption)
                         Button("Create Patch with Reviewed Strips") {store.assembleMainStageStrips(including:stripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(stripSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                     }
@@ -492,7 +493,7 @@ struct SourceComponentReport:View {
 private struct ReviewedSharedHallControls:View {
     @EnvironmentObject private var store:PerformanceStore
     let plan:PerformanceDeconstruction.Plan
-    let ableton:Bool
+    let reviewSource:PerformanceStore.ImportReviewSource
     @State private var busID=""
     @State private var sends:[String:Float]=[:]
     @State private var acknowledged=false
@@ -507,7 +508,7 @@ private struct ReviewedSharedHallControls:View {
                                 Text((plan.document.sources.first{$0.id==send.sourceID}?.name ?? send.sourceID)+" · native send "+String(format:"%.2f",send.level)).font(.caption)
                             }
                             Text("Manual approximation. Original bus effects and parameters remain in the source report. Omitted instruments do not send audio.").font(.caption)
-                            Button("Remove Reviewed Hall Replacement") {store.removeImportedSharedHallReview(ableton:ableton)}.buttonStyle(StageButtonStyle())
+                            Button("Remove Reviewed Hall Replacement") {store.removeImportedSharedHallReview(source:reviewSource)}.buttonStyle(StageButtonStyle())
                         } else {
                             Text("Replace one retained bus with the shared native Large Hall. Choose inputs and native send levels manually; original effects, routing and send units are not translated. This destination is shared across the performance.").font(.caption)
                             Picker("Source bus",selection:$busID) {
@@ -524,7 +525,7 @@ private struct ReviewedSharedHallControls:View {
                                 }
                             }
                             Toggle("I accept a native hall approximation; the original bus effects are not recreated.",isOn:$acknowledged)
-                            Button("Apply Reviewed Hall Replacement") {store.reviewImportedSharedHall(ableton:ableton,sourceBusID:busID,sends:sends,acknowledged:acknowledged)}.buttonStyle(StageButtonStyle()).disabled(busID.isEmpty || !acknowledged || !sends.values.contains{$0>0})
+                            Button("Apply Reviewed Hall Replacement") {store.reviewImportedSharedHall(source:reviewSource,sourceBusID:busID,sends:sends,acknowledged:acknowledged)}.buttonStyle(StageButtonStyle()).disabled(busID.isEmpty || !acknowledged || !sends.values.contains{$0>0})
                         }
                     }.padding(.vertical,8)
                 }.disabled(store.patchLock || store.libraryImportBusy)

@@ -68,5 +68,5 @@ source-bus mapping work and qualify the native pre-import disclosure flow.
 
 A reviewed single-source-bus replacement now has MainStage/Ableton import controls
 and typed provenance; see [REVIEWED-SHARED-HALL.md](REVIEWED-SHARED-HALL.md). It is
-a manual native hall approximation. Nord review integration, multiple original
-buses and automatic source send semantics remain open.
+a manual native hall approximation. Nord review now shares the control and has Store/native UI validation. Multiple
+original buses and automatic source send semantics remain open.

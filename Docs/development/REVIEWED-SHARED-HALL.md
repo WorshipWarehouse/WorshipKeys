@@ -1,6 +1,6 @@
 # Reviewed source-bus replacement
 
-The import review for MainStage and Ableton can assign **one retained source bus**
+The import review for Nord, MainStage and Ableton can assign **one retained source bus**
 to the existing shared native Large Hall. This is a manual approximation, not an
 automatic source-routing translation or a verified recreation of the original
 processor. Users choose playable inputs, set native normalized send levels, and
@@ -44,7 +44,12 @@ performance-wide destination and retains the existing shared return control.
 
 ## Remaining scope
 
-Nord program review is not yet wired to this binding control. No claim is made for
+Nord program review uses the same binding control. Changing a Nord replacement or
+selected effect while a binding is active requires removing the binding first.
+Assembly revalidates the unbound plan against the current source/library, applies
+the accepted routing, and retains exact original/exported program bytes.
+
+No claim is made for
 multiple arbitrary source buses, original processor sonic equivalence, automatic
 send-unit conversion, group summing, sidechains, feedback, or nested routing. Those
 remain visible source limitations. Native UI interaction and the full default suite
@@ -52,3 +57,12 @@ must be recorded separately from successful compilation and narrow tests. This
 slice does not complete the broader import/deconstruction goal.
 
 Validation on 27 November 2026: the complete default suite records 163 passes, 12 private-fixture skips and zero final failures across 175 entries. One Core MIDI initialization failure and its exact-executable isolated retry are retained. Both unsigned platform artifact gates pass. See REVIEWED-SHARED-HALL-VALIDATION.json for hashes, logs and limitations.
+
+Nord integration validation: four focused and eleven affected regression checks
+pass on the updated core; both unsigned platform artifacts pass. The native
+780×760 Mac walkthrough verified source selection, authorized replacement,
+acknowledgement gating, an accessible 0.60 send, Apply/Remove/reapply, successful
+assembly, one playable strip and no duplicated insert. Saved JSON independently
+confirms the binding and route. See NORD-SHARED-HALL-VALIDATION.json. The previous
+complete-suite result above describes its earlier checkpoint; it was not rerun
+in full for this delta.
