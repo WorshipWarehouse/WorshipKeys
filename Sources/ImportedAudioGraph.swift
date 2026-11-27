@@ -55,3 +55,55 @@ final class ImportedAudioGraph {
     }
     func reset(){for node in nodes {if let effect=node as? AVAudioUnitEffect {effect.auAudioUnit.reset()}}}
 }
+
+/// Control-thread-owned shared bus graph. Processors are instantiated once per
+/// stage; independent strip send mixers live with their source voice instead.
+final class SharedAudioGraph {
+    struct Stage {let chain:ImportedAudioGraph;let level:AVAudioMixerNode;let main:AVAudioMixerNode}
+    let output=AVAudioMixerNode()
+    let topology:String
+    private(set) var nodes:[AVAudioNode]=[]
+    private(set) var stages:[UUID:Stage]=[:]
+    private var links:[String:AVAudioMixerNode]=[:]
+    init(engine:AVAudioEngine,plan:SharedProcessingGraphPlan,format:AVAudioFormat,tempo:Float) {
+        topology=plan.topology
+        func attach(_ node:AVAudioNode){engine.attach(node);nodes.append(node)}
+        attach(output)
+        for source in plan.stages {
+            let chain=ImportedAudioGraph(engine:engine,rack:source.rack,format:format,tempo:tempo)
+            nodes += chain.nodes
+            let level=AVAudioMixerNode(),main=AVAudioMixerNode();attach(level);attach(main)
+            engine.connect(chain.output,to:level,format:format)
+            engine.connect(main,to:output,format:format)
+            stages[source.id]=Stage(chain:chain,level:level,main:main)
+        }
+        for source in plan.stages {
+            let stage=stages[source.id]!
+            var points=[AVAudioConnectionPoint(node:stage.main,bus:0)]
+            for link in plan.connections where link.fromStageID==source.id {
+                let send=AVAudioMixerNode();attach(send)
+                engine.connect(send,to:stages[link.toStageID]!.chain.input,format:format)
+                points.append(AVAudioConnectionPoint(node:send,bus:0));links[Self.key(link)]=send
+            }
+            engine.connect(stage.level,to:points,fromBus:0,format:format)
+        }
+        configure(plan,tempo:tempo)
+    }
+    private static func key(_ link:SharedProcessingGraphPlan.Connection)->String {link.fromStageID.uuidString+link.toStageID.uuidString}
+    func configure(_ plan:SharedProcessingGraphPlan,tempo:Float) {
+        for source in plan.stages {
+            guard let stage=stages[source.id] else{continue}
+            stage.chain.configure(source.rack,tempo:tempo)
+        }
+        restoreLevels(plan)
+    }
+    func restoreLevels(_ plan:SharedProcessingGraphPlan) {
+        for source in plan.stages {
+            guard let stage=stages[source.id] else{continue}
+            stage.level.outputVolume=source.returnLevel;stage.main.outputVolume=source.mainOutput==false ? 0:1
+        }
+        for link in plan.connections {links[Self.key(link)]?.outputVolume=link.level}
+        output.outputVolume=1
+    }
+    func reset(){for stage in stages.values {stage.chain.reset()}}
+}

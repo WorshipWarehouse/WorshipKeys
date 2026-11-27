@@ -1,0 +1,117 @@
+{
+  "date": "2026-11-27",
+  "scope": "Explicitly authored multi-bus native graph; source proposals remain archived/inactive",
+  "schema": 12,
+  "sources": {
+    "Sources/AudioController.swift": "24d8e5aefc751de5e0c79d57eac9055578640b67d7c8e341fa478f872a3269d2",
+    "Sources/Editors.swift": "3f34b3764365792263472fbe7b0266887a75706fe10473967a04ee0296e0ce0c",
+    "Sources/ExternalInstruments.swift": "bd46ed85770376a367ea9d1ff7a5d6104e1eed12c54afd193a17fd926efc2882",
+    "Sources/ImportedAudioGraph.swift": "fa8c1e648237e478b84e9dd1ddc1f5d7948f86b38d074717c87d6efc907ee274",
+    "Sources/Models.swift": "158af75e3b0fec3d0428f2c8af2dc9dd78625faf2e0e71b352e386a6314cf63d",
+    "Sources/SetlistShare.swift": "85f4efb17db82cc3477f05039297ab5c6136be6c2d514c0221f32771c6a7f93b",
+    "Sources/Store.swift": "6f33ae1a53787f8f768813f49131c7e6f7e287518682300c416a7252805133e3",
+    "Tests/SavedSharedProcessingTests.swift": "9d91cf5ac5d18567ff1dd8fed7e2a18a98ac5e996dbcce901da68183f2650154",
+    "Tests/SessionSchemaVersionTests.swift": "b3c6348145518656d5b83ce74bf5dbfae62dcfa4e0ed1afcde06243809a5c8ed",
+    "Tests/SharedProcessingHostTests.swift": "006f9f6256ef74da65754babf9116fe44aac9be4e382ae0d71c6e91fba03ba9b",
+    "Tests/test-library.sh": "669c594a0e5310cb53f9a00916dddda5c79132c4836e21370dec1281321a8a71",
+    "Tests/SharedBusGraphTests.swift": "111272b398adeb05d4f4ad56fc0bd77ed3d3722fb9dbb3f8ce33407c482e5c97",
+    "Tests/SharedBusBranchingTests.swift": "7c7a01c7b4a88386ed0f7d2ed0c54f13993f23a5d2064ac6fb55f2b2e95a0fdc"
+  },
+  "nativeFocused": {
+    "path": "/private/tmp/uwk-multi-bus-render-20261127",
+    "passed": 4,
+    "skipped": 0,
+    "failed": 0
+  },
+  "adjacentFocused": {
+    "path": "/private/tmp/uwk-multi-bus-regressions-20261127",
+    "passed": 8,
+    "skipped": 0,
+    "failed": 0
+  },
+  "branchingAndCapacity": {
+    "path": "/private/tmp/uwk-multi-bus-branching-20261127",
+    "passed": 1,
+    "skipped": 0,
+    "failed": 0,
+    "checks": [
+      "Converging bus plus direct-input sum",
+      "Serialized stage/link order independence",
+      "Independent return attenuation",
+      "Actual eight-stage serial native rendering",
+      "Actual forty-eight processor native rendering",
+      "Schema-11 singleton identity/parameter/send preservation"
+    ]
+  },
+  "completeGate": {
+    "passed": 168,
+    "skipped": 12,
+    "failed": 0,
+    "total": 180,
+    "path": "/private/tmp/uwk-multi-bus-full-20261127/complete-results.json",
+    "resultsSHA256": "a8794a54947be908265cd6b7256c4d281fe405d9f0ae4b4fe8264cdcd75ca04b",
+    "inputs": "/private/tmp/uwk-multi-bus-full-20261127/complete-inputs.json",
+    "method": "Complete original 179-entry plan run against one fresh core, reusing its 12 focused passes; one new branching/capacity test then added to the default plan and combined after verifying the exact 180-entry plan and unchanged source/test inputs. No native core or existing test body changed between these phases."
+  },
+  "initialCompilerFailures": {
+    "logs": [
+      "/private/tmp/uwk-multi-bus-initial-20261127.log",
+      "/private/tmp/uwk-multi-bus-core-20261127.log"
+    ],
+    "causes": [
+      "Multiline topology operator parsed as postfix",
+      "Mixer dictionary values needed explicit AVAudioNode conversion"
+    ],
+    "status": "corrected before native tests; early reuse attempt also failed to link because no successful core existed yet"
+  },
+  "macOS": {
+    "status": "passed",
+    "log": "/private/tmp/uwk-multi-bus-mac-20261127.log"
+  },
+  "simulator": {
+    "status": "passed",
+    "log": "/private/tmp/uwk-multi-bus-simulator-20261127.log"
+  },
+  "interactiveUI": {
+    "status": "passed bounded native AX workflow and 800x550 visual review",
+    "build": "0.54.0 (58), universal macOS Release; running ARM64 on macOS 27.2.1",
+    "path": "/private/tmp/uwk-multi-bus-mac-20261127/Build/Products/Release/StageKeysMac.app",
+    "isolatedData": "/private/tmp/uwk-multi-bus-ui-20261127",
+    "savedJSONSHA256": "75750d98bbc4d87d85382d19d793911db71e3e3ca268ead857a8dca4376bc37d",
+    "observed": [
+      "Separate named stages and directed connection appear in Patch Settings",
+      "Draft name/main/send edits leave saved JSON unchanged",
+      "Discard restores original name/main/send",
+      "Confirm saves name, return 0.75, send 0.8 and Gain(-3) before Stage Reverb",
+      "Other stage and link remain unchanged by bus confirmation",
+      "Immediate connection level 0.6 persists",
+      "Feedback path disables Connect Buses; valid new destination enables it",
+      "Adding a third zero-send bus and linking downstream succeeds",
+      "Removing third bus also removes its link",
+      "Closing editor drops an unconfirmed rename",
+      "Reopening shows saved values and processor order",
+      "Patch lock disables bus edits/removal/addition and connection level/removal/commit"
+    ],
+    "toolLimits": [
+      "Coordinate click and scroll helpers returned noWindowsAvailable for the untitled sheet; native AX activation and scroll-bar setValue worked",
+      "Picker snapshots briefly retained stale menu items; refreshing/reopening resolved them"
+    ],
+    "screenshots": "Inline CUA screenshots in this chat; synthetic data only",
+    "notEstablished": [
+      "Full VoiceOver audit",
+      "All keyboard focus paths",
+      "Every viewport/dynamic type setting",
+      "Physical iPad/touch usability",
+      "Audio hardware performance"
+    ],
+    "cleanup": "Closed isolated review process 24318 after verifying executable path; user data directories untouched"
+  },
+  "remaining": [
+    "Source-specific review selection/bindings and import activation",
+    "Whole-app master scope",
+    "Reusable strip-preset shared dependencies",
+    "Final end-to-end source compatibility audit",
+    "Physical latency/soak/platform qualification",
+    "Source sonic equivalence"
+  ]
+}

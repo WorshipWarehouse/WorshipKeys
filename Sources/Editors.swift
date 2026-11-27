@@ -493,7 +493,7 @@ struct PatchEditor: View {
                     row("Visual state when Patch is selected","Have this Patch recall a specific visual state when it is selected") {
                         Picker("Visual state",selection:$store.setlist.patches[store.selected].visualMode){Text("Don't change").tag(0);Text("Show Effects").tag(1);Text("Show Notes").tag(2)}.pickerStyle(.segmented).labelsHidden().frame(width:335)
                     }
-                    SharedProcessingPatchControls(initial:store.patch.sharedProcessing).id(store.patch.id)
+                    SharedProcessingGraphControls().id(store.patch.id)
                     if let imported=store.patch.deconstruction {
                         DisclosureGroup("Imported Sources · "+imported.name) {
                             Text("Original import report. Replacements and edits use the current strips; archived source settings remain available for future translation.").font(.caption)
@@ -750,13 +750,80 @@ extension MIDIFXKind {
     var title: String { switch self { case .bypass: return "No Effect"; case .arpeggiator: return "Arpeggiator"; case .easyChord: return "Easy Chord"; case .octaveUp: return "Octave Up"; case .sequencer: return "Sequencer" } }
 }
 
+struct SharedProcessingGraphControls:View {
+    @EnvironmentObject var store:PerformanceStore
+    @State private var from:UUID?
+    @State private var to:UUID?
+    @State private var newLevel:Float=1
+    private var plan:SharedProcessingGraphPlan {store.patch.effectiveSharedProcessing ?? SharedProcessingGraphPlan(stages:[])}
+    private var proposed:SharedProcessingGraphPlan? {
+        guard let from,let to else{return nil}
+        var next=plan;next.connections.append(.init(fromStageID:from,toStageID:to,level:newLevel));return next
+    }
+    private func commit(_ stage:SharedProcessingStage?,replacing id:UUID)->Bool {
+        var next=plan
+        if let stage {
+            if let i=next.stages.firstIndex(where:{$0.id==id}) {next.stages[i]=stage}
+        } else {
+            next.stages.removeAll{$0.id==id}
+            next.connections.removeAll{$0.fromStageID==id || $0.toStageID==id}
+        }
+        return store.setSharedProcessingGraph(next.stages.isEmpty ? nil:next)
+    }
+    private func linkLevel(_ index:Int)->Binding<Float> {
+        Binding(get:{plan.connections.indices.contains(index) ? plan.connections[index].level:0},set:{value in
+            var next=plan;guard next.connections.indices.contains(index) else{return};next.connections[index].level=value
+            _ = store.setSharedProcessingGraph(next)
+        })
+    }
+    private func name(_ id:UUID)->String {plan.stages.first{$0.id==id}?.name ?? "Unavailable bus"}
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Shared Buses").font(.headline)
+            Text("Each bus owns one processor chain. Strip sends enter that bus directly; bus connections carry audio after its return level. Tonic stays independent. Imported source buses are not translated automatically.").font(.caption).foregroundStyle(.secondary)
+            ForEach(plan.stages) {stage in
+                DisclosureGroup(stage.name) {
+                    SharedProcessingPatchControls(initial:stage,onCommit:{commit($0,replacing:stage.id)}).id(stage.id)
+                }
+            }
+            Button("Add Shared Bus") {
+                var next=plan
+                next.stages.append(SharedProcessingStage(name:"Shared Bus \(next.stages.count+1)",rack:ImportedRack(effects:[AudioEffect.factoryDefault(kind:9)]),inputs:[]))
+                _ = store.setSharedProcessingGraph(next)
+            }.disabled(plan.stages.count>=8 || store.patchLock)
+            if !plan.stages.isEmpty {Text("Removing a bus also removes its incoming and outgoing connections.").font(.caption).foregroundStyle(.secondary)}
+            if plan.stages.count>1 {
+                Text("Bus Connections").font(.subheadline.bold())
+                ForEach(Array(plan.connections.enumerated()),id:\.offset) {index,link in
+                    VStack(alignment:.leading) {
+                        Text(name(link.fromStageID)+" → "+name(link.toStageID))
+                        HStack {
+                            Slider(value:linkLevel(index),in:0...1).accessibilityLabel("Bus Connection · \(name(link.fromStageID)) to \(name(link.toStageID))")
+                            Text("\(Int(link.level*100))%").monospacedDigit().frame(width:45)
+                            Button("Remove Connection") {var next=plan;next.connections.remove(at:index);_ = store.setSharedProcessingGraph(next)}
+                        }.disabled(store.patchLock)
+                    }
+                }
+                Text("Connection level edits apply immediately. Feedback loops and duplicate connections are refused.").font(.caption).foregroundStyle(.secondary)
+                Picker("From Bus",selection:$from) {Text("Choose source").tag(Optional<UUID>.none);ForEach(plan.stages){Text($0.name).tag(Optional($0.id))}}
+                Picker("To Bus",selection:$to) {Text("Choose destination").tag(Optional<UUID>.none);ForEach(plan.stages){Text($0.name).tag(Optional($0.id))}}
+                Slider(value:$newLevel,in:0...1).accessibilityLabel("New Bus Connection Level")
+                Button("Connect Buses") {if let proposed,store.setSharedProcessingGraph(proposed) {from=nil;to=nil}}.disabled(proposed?.valid(layers:store.patch.layers) != true || store.patchLock)
+            }
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))
+    }
+}
+
 /// Edits an authored shared chain. Draft controls do not alter playback until
 /// Confirm succeeds; dismissing Patch Settings discards the unconfirmed draft.
 struct SharedProcessingPatchControls:View {
     @EnvironmentObject var store:PerformanceStore
     @State private var draft:SharedProcessingStage
     @State private var editing=false
-    init(initial:SharedProcessingStage?) {
+    let initial:SharedProcessingStage?
+    let onCommit:(SharedProcessingStage?)->Bool
+    init(initial:SharedProcessingStage?,onCommit:@escaping(SharedProcessingStage?)->Bool) {
+        self.initial=initial;self.onCommit=onCommit
         _draft=State(initialValue:initial ?? Self.empty())
     }
     private static func empty()->SharedProcessingStage {
@@ -780,11 +847,12 @@ struct SharedProcessingPatchControls:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Shared Processing").font(.headline)
+            Text(initial?.name ?? "Shared Bus").font(.headline)
             if editing {
                 Text("Changes apply on Confirm. Closing Patch Settings discards this draft.").font(.caption).foregroundStyle(.secondary)
                 TextField("Chain name",text:$draft.name)
                 HStack {Text("Return Level");Slider(value:$draft.returnLevel,in:0...1).accessibilityLabel("Shared Chain Return");Text("\(Int(draft.returnLevel*100))%").monospacedDigit()}
+                Toggle("Send Bus to Main Output",isOn:Binding(get:{draft.mainOutput != false},set:{draft.mainOutput=$0}))
                 Text("Post-fader Sends").font(.subheadline.bold())
                 ForEach(Array(store.patch.layers.enumerated()),id:\.element.id) {index,layer in
                     HStack {
@@ -817,19 +885,19 @@ struct SharedProcessingPatchControls:View {
                 if draft.rack.audioRacks?.isEmpty == false {Text("This chain also contains nested audio routing. It is retained while editing these top-level processors.").font(.caption)}
                 Button("Add Processor"){draft.rack.effects.append(AudioEffect.factoryDefault(kind:9))}.disabled(draft.rack.effects.count>=12)
                 HStack {
-                    Button("Discard Chain Changes"){draft=store.patch.sharedProcessing ?? Self.empty();editing=false}
+                    Button("Discard Chain Changes"){draft=initial ?? Self.empty();editing=false}
                     Spacer()
-                    Button("Confirm Shared Chain") {if store.setSharedProcessing(draft) {editing=false}}.disabled(!draft.valid(layers:store.patch.layers) || store.patchLock)
+                    Button("Confirm Shared Chain") {if onCommit(draft) {editing=false}}.disabled(!draft.valid(layers:store.patch.layers) || store.patchLock)
                 }
-            } else if let stage=store.patch.sharedProcessing {
+            } else if let stage=initial {
                 Text(stage.name+" · \(stage.rack.effectCount) processors · \(stage.inputs.filter{$0.level>0}.count) sends")
                 HStack {
                     Button("Edit Shared Chain"){draft=stage;editing=true}
                     Spacer()
-                    Button("Remove Shared Chain"){if store.setSharedProcessing(nil) {draft=Self.empty()}}
+                    Button("Remove Shared Bus"){if onCommit(nil) {draft=Self.empty()}}
                 }.disabled(store.patchLock)
             } else {
-                Text("One shared chain processes audio from selected sound strips. Imported source effects remain in their compatibility report until explicitly translated.").font(.caption).foregroundStyle(.secondary)
+                Text("This shared bus processes audio from selected sound strips. Imported source effects remain in their compatibility report until explicitly translated.").font(.caption).foregroundStyle(.secondary)
                 Button("Create Shared Chain"){draft=Self.empty();editing=true}.disabled(store.patchLock)
             }
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))

@@ -88,3 +88,17 @@ window access was unavailable for the interactive editor walkthrough in this
 session, so build/Store evidence does not establish its visual usability.
 Multiple stage identities, stage-to-stage/master routes, source-review bindings
 and strip-preset shared dependencies remain required work.
+
+Multi-bus checkpoint: schema 12 and SharedAudioGraph now preserve separate native
+stages, independent main returns and feed-forward stage links. Generated native
+tests verify both an upstream→downstream path and a direct input to the downstream
+stage, plus persistent identity and rollback. See SHARED-BUS-GRAPH.md. This resolves
+the internal one-stage limitation, not the remaining source-import translation
+and whole-app master/preset dependencies. Archived vendor topology is not activated
+automatically.
+
+The multi-bus Mac build now has a bounded interactive evidence record: generated
+data, native AX editing, visible screenshots, Confirm/Discard/dismissal, connection
+admission, bus deletion and patch-lock controls, with matching saved JSON. This
+supersedes the preceding session's window-access limitation for the new build; it
+does not establish every accessibility, keyboard or device workflow.

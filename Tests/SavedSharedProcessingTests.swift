@@ -63,7 +63,7 @@ import Foundation
         do {try setlist.validate();assertionFailure("New shared routing accepted in old schema")}catch{}
         setlist.patches[0].sharedProcessing=nil;try setlist.validate()
         let legacy=try JSONDecoder().decode(Setlist.self,from:JSONEncoder().encode(setlist)).upgraded()
-        assert(legacy.version==11 && legacy.patches[0].sharedProcessing==nil)
+        assert(legacy.version==12 && legacy.patches[0].sharedProcessing==nil)
         var replacement=stage;replacement.rack.effects.append(gain)
         rack.debugGraphFault={if case .graphConnected=$0 {return Rejected.planned};return nil}
         assert(!store.setSharedProcessing(replacement));rack.debugGraphFault=nil

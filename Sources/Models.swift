@@ -516,21 +516,59 @@ struct SharedProcessingStage:Codable,Equatable,Identifiable {
     var name:String
     var rack:ImportedRack
     var returnLevel:Float=1
+    var mainOutput:Bool?
     var inputs:[Input]
+    static func processorCount(_ rack:ImportedRack)->Int {rack.effects.count+(rack.audioRacks ?? []).reduce(0){$0+$1.branches.reduce(0){$0+processorCount($1.rack)}}}
     static func supports(_ rack:ImportedRack)->Bool {
         func audioOnly(_ rack:ImportedRack)->Bool {
             rack.branches==nil && rack.macros.isEmpty && rack.mainStageUnityControllers==nil && rack.mainStageAmplitudeVelocityCurve==nil &&
                 (rack.audioRacks ?? []).allSatisfy{$0.branches.allSatisfy{audioOnly($0.rack)}}
         }
-        func units(_ rack:ImportedRack)->Int {rack.effects.count+(rack.audioRacks ?? []).reduce(0){$0+$1.branches.reduce(0){$0+units($1.rack)}}}
-        return rack.validate() && (1...12).contains(rack.effectCount) && units(rack)<=12 && audioOnly(rack)
+        return rack.validate() && (1...12).contains(rack.effectCount) && processorCount(rack)<=12 && audioOnly(rack)
     }
-    func valid(layers:[Layer])->Bool {
+    var structurallyValid:Bool {
         !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && name.count<=200 && Self.supports(rack) &&
             returnLevel.isFinite && (0...1).contains(returnLevel) && inputs.count<=15 &&
             Set(inputs.map(\.layerID)).count==inputs.count && inputs.allSatisfy {input in
-                input.level.isFinite && (0...1).contains(input.level) && layers.contains{$0.id==input.layerID}
+                input.level.isFinite && (0...1).contains(input.level)
             }
+    }
+    func valid(layers:[Layer])->Bool {structurallyValid && inputs.allSatisfy{input in layers.contains{$0.id==input.layerID}}}
+}
+/// A bounded feed-forward shared audio graph. Links use post-return stage audio;
+/// a stage can feed the main output, later stages, both, or neither.
+struct SharedProcessingGraphPlan:Codable,Equatable {
+    struct Connection:Codable,Equatable {
+        var fromStageID:UUID
+        var toStageID:UUID
+        var level:Float
+    }
+    var stages:[SharedProcessingStage]
+    var connections:[Connection]=[]
+    var structurallyValid:Bool {
+        guard (1...8).contains(stages.count),connections.count<=56,
+              Set(stages.map(\.id)).count==stages.count,
+              stages.allSatisfy({$0.structurallyValid}),
+              stages.reduce(0,{$0+SharedProcessingStage.processorCount($1.rack)})<=48 else{return false}
+        let ids=Set(stages.map(\.id))
+        var keys=Set<String>(),indegree=Dictionary(uniqueKeysWithValues:ids.map{($0,0)}),outputs:[UUID:[UUID]]=[:]
+        for link in connections {
+            guard ids.contains(link.fromStageID),ids.contains(link.toStageID),link.fromStageID != link.toStageID,
+                  link.level.isFinite,(0...1).contains(link.level),keys.insert(link.fromStageID.uuidString+link.toStageID.uuidString).inserted else{return false}
+            indegree[link.toStageID,default:0]+=1;outputs[link.fromStageID,default:[]].append(link.toStageID)
+        }
+        var queue=ids.filter{indegree[$0]==0}.map{$0},visited=0
+        while let id=queue.popLast() {
+            visited+=1
+            for next in outputs[id] ?? [] {indegree[next]!-=1;if indegree[next]==0 {queue.append(next)}}
+        }
+        return visited==stages.count
+    }
+    func valid(layers:[Layer])->Bool {structurallyValid && stages.allSatisfy{$0.valid(layers:layers)}}
+    var topology:String {
+        let nodes=stages.sorted{$0.id.uuidString<$1.id.uuidString}.map{$0.id.uuidString+":"+$0.rack.audioTopology}.joined(separator:"|")
+        let edges=connections.map{$0.fromStageID.uuidString+">"+$0.toStageID.uuidString}.sorted().joined(separator:"|")
+        return nodes+"/"+edges
     }
 }
 struct Patch: Codable, Identifiable {
@@ -560,7 +598,9 @@ struct Patch: Codable, Identifiable {
     var conversionNotes:[String]?
     var deconstruction:PerformanceDeconstruction?
     var sharedProcessing:SharedProcessingStage?
-    enum CodingKeys: String, CodingKey { case id,name,tempo,transpose,playIn,hearIn,keyDirection,octaveShift,tempoLocked,layers,snapshots,visualMode,silencePrevious,volumeDB,programChangeEnabled,programChangeNumber,tonicState,conversionNotes,deconstruction,sharedProcessing }
+    var sharedProcessingGraph:SharedProcessingGraphPlan?
+    var effectiveSharedProcessing:SharedProcessingGraphPlan? {sharedProcessingGraph ?? sharedProcessing.map{SharedProcessingGraphPlan(stages:[$0])}}
+    enum CodingKeys: String, CodingKey { case id,name,tempo,transpose,playIn,hearIn,keyDirection,octaveShift,tempoLocked,layers,snapshots,visualMode,silencePrevious,volumeDB,programChangeEnabled,programChangeNumber,tonicState,conversionNotes,deconstruction,sharedProcessing,sharedProcessingGraph }
     init(name: String, layers: [Layer], snapshots: [Snapshot]) { self.name = name; self.layers = layers; self.snapshots = snapshots }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -582,6 +622,7 @@ struct Patch: Codable, Identifiable {
         conversionNotes = try c.decodeIfPresent([String].self,forKey:.conversionNotes)
         deconstruction = try c.decodeIfPresent(PerformanceDeconstruction.self,forKey:.deconstruction)
         sharedProcessing = try c.decodeIfPresent(SharedProcessingStage.self,forKey:.sharedProcessing)
+        sharedProcessingGraph = try c.decodeIfPresent(SharedProcessingGraphPlan.self,forKey:.sharedProcessingGraph)
     }
     var keyDirectionResolved: KeyDirection { keyDirection ?? .nearest }
     /// Octave offset that explains the stored transposition when none was saved.
@@ -601,6 +642,13 @@ struct Patch: Codable, Identifiable {
                 if let old=deconstruction!.sources[i].destinationLayerID,let mapped=destinations[old] {deconstruction!.sources[i].destinationLayerID=mapped}
             }
         }
+        if sharedProcessingGraph != nil {
+            for stage in sharedProcessingGraph!.stages.indices {
+                for input in sharedProcessingGraph!.stages[stage].inputs.indices {
+                    if let mapped=destinations[sharedProcessingGraph!.stages[stage].inputs[input].layerID] {sharedProcessingGraph!.stages[stage].inputs[input].layerID=mapped}
+                }
+            }
+        }
         if sharedProcessing != nil {
             for i in sharedProcessing!.inputs.indices {
                 if let mapped=destinations[sharedProcessing!.inputs[i].layerID] {sharedProcessing!.inputs[i].layerID=mapped}
@@ -613,6 +661,14 @@ struct Patch: Codable, Identifiable {
         p.layers = layers.map { var l = $0; l.id = UUID(); destinations[$0.id]=l.id; return l }
         p.remapLayerReferences(destinations)
         if p.sharedProcessing != nil {p.sharedProcessing!.id=UUID()}
+        if p.sharedProcessingGraph != nil {
+            let ids=Dictionary(uniqueKeysWithValues:p.sharedProcessingGraph!.stages.map{($0.id,UUID())})
+            for i in p.sharedProcessingGraph!.stages.indices {p.sharedProcessingGraph!.stages[i].id=ids[p.sharedProcessingGraph!.stages[i].id]!}
+            for i in p.sharedProcessingGraph!.connections.indices {
+                p.sharedProcessingGraph!.connections[i].fromStageID=ids[p.sharedProcessingGraph!.connections[i].fromStageID]!
+                p.sharedProcessingGraph!.connections[i].toStageID=ids[p.sharedProcessingGraph!.connections[i].toStageID]!
+            }
+        }
         p.snapshots = snapshots.map { var s = $0; s.id = UUID(); return s }
         return p
     }
@@ -646,7 +702,7 @@ enum ProgramChangeMapping {
 /// downgrade cannot be mistaken for corruption.
 enum SetlistSchema {
     static let oldestSupported = 1
-    static let current = 11
+    static let current = 12
     static var supported: ClosedRange<Int> { oldestSupported...current }
 }
 
@@ -678,7 +734,8 @@ struct Setlist: Codable {
         guard Set(patches.map(\.id)).count == patches.count else { throw SetlistError.invalid }
         for p in patches {
             guard p.deconstruction?.valid ?? true else {throw SetlistError.invalid}
-            guard p.sharedProcessing.map({version>=11 && $0.valid(layers:p.layers)}) ?? true else {throw SetlistError.invalid}
+            guard p.sharedProcessing.map({version>=11 && ($0.mainOutput==nil || version>=12) && $0.valid(layers:p.layers)}) ?? true else {throw SetlistError.invalid}
+            guard p.sharedProcessingGraph.map({version>=12 && p.sharedProcessing==nil && $0.valid(layers:p.layers)}) ?? true else {throw SetlistError.invalid}
             guard p.conversionNotes.map({$0.count<=128 && $0.allSatisfy{$0.count<=2000}}) ?? true else {throw SetlistError.invalid}
             guard p.tonicState?.valid ?? true else{throw SetlistError.invalid}
             guard p.volumeDB.isFinite,(-24...12).contains(p.volumeDB),p.programChangeNumber == nil || (0...127).contains(p.programChangeNumber!), !p.name.isEmpty, p.name.count <= 200, p.tempo.isFinite, (20...300).contains(p.tempo), (-24...24).contains(p.transpose), (0...11).contains(p.playIn), (0...11).contains(p.hearIn), p.octaveShift.map({ (PatchTransposition.minimumOctave...PatchTransposition.maximumOctave).contains($0) }) ?? true, (1...15).contains(p.layers.count), p.snapshots.count <= 16, (0...2).contains(p.visualMode), Set(p.layers.map(\.id)).count == p.layers.count, Set(p.snapshots.map(\.id)).count == p.snapshots.count else { throw SetlistError.invalid }

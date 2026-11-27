@@ -29,7 +29,7 @@ import Foundation
         assert(rack.debugSharedProcessingNodeCount==0 && rack.unit(channel:0)===oldUnit && store.audio.running && rack.lastGraphFailure?.rollbackSucceeded==true)
         let retained=try pulse(0);assert(abs(retained/dry-1)<0.05,"Rejected graph must retain real dry playback")
         try rack.configureSharedProcessing(first)
-        assert(rack.debugSharedProcessingEffectCount==1 && rack.debugSharedProcessingNodeCount==5)
+        assert(rack.debugSharedProcessingEffectCount==1 && rack.debugSharedProcessingNodeCount==7)
         assert(rack.debugSharedProcessingDestination(channel:0)==rack.debugSharedProcessingDestination(channel:1))
         assert(rack.debugSharedProcessingDestination(channel:15)==nil && !rack.sharedProcessingSend(channel:15,level:1),"Tonic is not an implicit shared-stage input")
         for channel in 0..<2 {
@@ -68,7 +68,7 @@ import Foundation
         var delay=AudioEffect.factoryDefault(kind:3);delay.parameters![0]=0.4;delay.parameters![3]=0.3
         let multi=ImportedRack(effects:[gain,delay,verb,rotor])
         try rack.configureSharedProcessing(multi,level:0.7)
-        assert(rack.debugSharedProcessingEffectCount==4 && rack.debugSharedProcessingNodeCount==8 && rack.debugSharedProcessingReturn==0.7)
+        assert(rack.debugSharedProcessingEffectCount==4 && rack.debugSharedProcessingNodeCount==10 && rack.debugSharedProcessingReturn==0.7)
         assert(rack.debugSharedProcessingDestination(channel:0)==rack.debugSharedProcessingDestination(channel:1))
         let processed=try pulse(1);assert(processed>0.001)
         // A new voice joins the same stage, not a fresh copy of its processors.

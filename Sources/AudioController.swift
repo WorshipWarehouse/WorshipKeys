@@ -563,28 +563,36 @@ final class AudioController {
             eqEnabled: c.eqEnabled, bands: c.equalizer.map { ($0.frequency, $0.gain, $0.q) },
             compressorEnabled: c.compressorEnabled, threshold: c.threshold, attack: c.compressorAttack, release: c.compressorRelease, makeup: c.makeup,ratio:c.ratio,inputGain:c.compressorInputGain ?? 0,mix:c.compressorMix ?? 1)
     }
-    private var sharedStage:SharedProcessingStage?
-    private var sharedStageSends:[Int:Float]=[:]
+    private var sharedPlan:SharedProcessingGraphPlan?
+    private var sharedStageSends:[Int:[UUID:Float]]=[:]
     func prepareSharedProcessing(_ stage:SharedProcessingStage?,layers:[Layer])throws {
-        guard stage.map({$0.valid(layers:layers)}) ?? true else{throw ExternalInstrumentError.unsupportedEffect}
+        try prepareSharedProcessingGraph(stage.map{SharedProcessingGraphPlan(stages:[$0])},layers:layers)
     }
-    /// Patch-level routing. Stage data is independent of voice topology and all
-    /// sends are reapplied after asynchronous instrument replacement completes.
+    func prepareSharedProcessingGraph(_ plan:SharedProcessingGraphPlan?,layers:[Layer])throws {
+        guard plan.map({$0.valid(layers:layers)}) ?? true else{throw ExternalInstrumentError.unsupportedEffect}
+    }
     func configureSharedProcessing(_ stage:SharedProcessingStage?,layers:[Layer])throws {
-        try prepareSharedProcessing(stage,layers:layers)
+        try configureSharedProcessingGraph(stage.map{SharedProcessingGraphPlan(stages:[$0])},layers:layers)
+    }
+    /// Whole-patch feed-forward buses. Desired strip sends are reapplied after
+    /// asynchronous instrument replacement; tonic cannot enter this matrix.
+    func configureSharedProcessingGraph(_ plan:SharedProcessingGraphPlan?,layers:[Layer])throws {
+        try prepareSharedProcessingGraph(plan,layers:layers)
         guard let rack=externalRack else {throw ExternalInstrumentError.invalidComponent}
-        let sends=Dictionary(uniqueKeysWithValues:layers.enumerated().compactMap {index,layer -> (Int,Float)? in
-            guard index<15,let input=stage?.inputs.first(where:{$0.layerID==layer.id}) else{return nil}
-            return (index,input.level)
-        })
+        var sends:[Int:[UUID:Float]]=[:]
+        for (index,layer) in layers.enumerated() where index<15 {
+            for stage in plan?.stages ?? [] {sends[index,default:[:]][stage.id]=stage.inputs.first{$0.layerID==layer.id}?.level ?? 0}
+        }
         try rack.withGraphChanges(capturingControls:true) {
-            try rack.configureSharedProcessing(stage?.rack,level:stage?.returnLevel ?? 1,tempo:tempo)
+            try rack.configureSharedProcessingGraph(plan,tempo:tempo)
             for index in 0..<15 where rack.unit(channel:index) != nil {
                 let enabled=layers.indices.contains(index) && layers[index].external != nil && layers[index].midiDestinationID==nil
-                guard rack.sharedProcessingSend(channel:index,level:enabled ? sends[index] ?? 0:0) else{throw ExternalInstrumentError.unsupportedEffect}
+                for stage in plan?.stages ?? [] {
+                    guard rack.sharedProcessingSend(channel:index,stageID:stage.id,level:enabled ? sends[index]?[stage.id] ?? 0:0) else{throw ExternalInstrumentError.unsupportedEffect}
+                }
             }
         }
-        sharedStage=stage;sharedStageSends=sends
+        sharedPlan=plan;sharedStageSends=sends
     }
     private var hostGraphBatchDepth = 0
     private var pendingPatchFailure: Error?
@@ -594,7 +602,7 @@ final class AudioController {
         hostGraphBatchDepth += 1
         defer { hostGraphBatchDepth -= 1; if outer { pendingPatchFailure = nil } }
         let initialRequests = configurationRequests
-        let previousStage=sharedStage,previousStageSends=sharedStageSends
+        let previousStage=sharedPlan,previousStageSends=sharedStageSends
         do {
             if let rack = externalRack {
                 try rack.withGraphChanges {
@@ -606,7 +614,7 @@ final class AudioController {
                 if outer, let failure = pendingPatchFailure { throw failure }
             }
         } catch {
-            sharedStage=previousStage;sharedStageSends=previousStageSends
+            sharedPlan=previousStage;sharedStageSends=previousStageSends
             // Whole-patch callers may already have changed selection, MIDI or
             // control caches inside the batch. A rack rollback alone cannot
             // publish that batch as Running; explicit retry rebuilds the saved
@@ -638,7 +646,7 @@ final class AudioController {
         externalSounds.removeAll(); externalStates.removeAll()
         samplerAttacks.removeAll(); samplerHostCurves.removeAll(); samplerEnvelopes.removeAll()
         effects.removeAll(); importedRacks.removeAll()
-        sharedStage=nil;sharedStageSends.removeAll()
+        sharedPlan=nil;sharedStageSends.removeAll()
     }
     /// Offline document edits must not instantiate instruments or capture old
     /// live AU state over the newly authored settings. Rebuild at next Start.
@@ -804,8 +812,10 @@ final class AudioController {
         guard configureEffects(index, layer.effects, force: forceEffects) else { return false }
         guard configureImported(index,layer.importedRack ?? layer.external?.nativeSampler?.rack) else{return false}
         if index<15,externalRack?.unit(channel:index) != nil {
-            let level=layer.external != nil && layer.midiDestinationID==nil ? sharedStageSends[index] ?? 0:0
-            guard externalRack?.sharedProcessingSend(channel:index,level:level)==true else{return false}
+            for stage in sharedPlan?.stages ?? [] {
+                let level=layer.external != nil && layer.midiDestinationID==nil ? sharedStageSends[index]?[stage.id] ?? 0:0
+                guard externalRack?.sharedProcessingSend(channel:index,stageID:stage.id,level:level)==true else{return false}
+            }
         }
         return true
     }
@@ -918,8 +928,8 @@ final class AudioController {
         if changed {
             for (index,chain) in effects { configureEffects(index,chain,force:true) }
             for (index,rack) in importedRacks {configureImported(index,rack)}
-            if let sharedStage {
-                do {try externalRack?.configureSharedProcessing(sharedStage.rack,level:sharedStage.returnLevel,tempo:self.tempo)}
+            if let sharedPlan {
+                do {try externalRack?.configureSharedProcessingGraph(sharedPlan,tempo:self.tempo)}
                 catch {rejectPatchChange(error)}
             }
         }

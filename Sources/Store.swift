@@ -1292,7 +1292,7 @@ final class PerformanceStore: ObservableObject {
         audio.withInstrumentCatalog { applyPreparedPatch(forceAudioUnitReload:forceAudioUnitReload) }
     }
     private func applyPreparedPatch(forceAudioUnitReload:Bool=false) {
-        do { try audio.preparePatchResources(patch.layers);try audio.prepareSharedProcessing(patch.sharedProcessing,layers:patch.layers) }
+        do { try audio.preparePatchResources(patch.layers);try audio.prepareSharedProcessingGraph(patch.effectiveSharedProcessing,layers:patch.layers) }
         catch { audio.rejectPatchChange(error); message = error.localizedDescription; return }
         synchronizeSolo()
         cancelTransition()
@@ -1341,7 +1341,7 @@ final class PerformanceStore: ObservableObject {
         audio.setPatchVolume(patch.volumeDB)
         do {
             try audio.withGraphChanges {
-                try audio.configureSharedProcessing(patch.sharedProcessing,layers:patch.layers)
+                try audio.configureSharedProcessingGraph(patch.effectiveSharedProcessing,layers:patch.layers)
                 for (i, l) in patch.layers.enumerated() {
                     configureMIDI(i, l)
                     let accepted = audio.configure(i, l, forceReload:forceAudioUnitReload && l.external?.kind == .audioUnit, shouldInstall: { [weak self] in
@@ -1500,6 +1500,20 @@ final class PerformanceStore: ObservableObject {
                 try audio.withGraphChanges {try audio.configureSharedProcessing(stage,layers:patch.layers)}
             } else {audio.prepareOfflineEditing()}
             setlist.patches[selected].sharedProcessing=stage
+            setlist.patches[selected].sharedProcessingGraph=nil
+            save();return true
+        } catch {message=error.localizedDescription;return false}
+    }
+    @discardableResult func setSharedProcessingGraph(_ plan:SharedProcessingGraphPlan?)->Bool {
+        guard !patchLock else{return false}
+        do {
+            try audio.prepareSharedProcessingGraph(plan,layers:patch.layers)
+            cancelAudition()
+            if started || audio.running {
+                try audio.withGraphChanges {try audio.configureSharedProcessingGraph(plan,layers:patch.layers)}
+            } else {audio.prepareOfflineEditing()}
+            setlist.patches[selected].sharedProcessingGraph=plan
+            setlist.patches[selected].sharedProcessing=nil
             save();return true
         } catch {message=error.localizedDescription;return false}
     }
@@ -3494,7 +3508,7 @@ final class PerformanceStore: ObservableObject {
     /// recall still installs its saved sound. No graph or live intent is changed.
     private func preparePatchActivation(_ candidate: Patch) throws {
         try audio.preparePatchResources(candidate.layers)
-        try audio.prepareSharedProcessing(candidate.sharedProcessing,layers:candidate.layers)
+        try audio.prepareSharedProcessingGraph(candidate.effectiveSharedProcessing,layers:candidate.layers)
         if let sound = candidate.tonicState?.sound {
             var layer = Layer.empty(); layer.external = sound
             try audio.prepareSoundChange(15, layer, revalidateResources: true)
