@@ -1,0 +1,92 @@
+{
+  "version": "0.55.0",
+  "build": 62,
+  "scope": "Sample-based tonic fixes; no new synth; no upstream GPL code incorporated",
+  "tests": [
+    {
+      "test": "TonicCrossfadeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.918
+    },
+    {
+      "test": "TonicPadTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.226
+    },
+    {
+      "test": "TonicSourceNameTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.739
+    },
+    {
+      "test": "StoreTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.726
+    },
+    {
+      "test": "ParallelAudioTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.744
+    },
+    {
+      "test": "PatchReadinessTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.584
+    },
+    {
+      "test": "SnapshotLifecycleTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 4.148
+    },
+    {
+      "test": "LiveSoundChangeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.267
+    },
+    {
+      "test": "TonicEnvelopeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.983
+    },
+    {
+      "test": "SessionRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.786
+    }
+  ],
+  "macArtifactGate": "passed",
+  "nativeWalkthrough": [
+    "Direct pad menu changed Ambient Foundation to String Horizon and back",
+    "Brightness slider changed 65% to 30% and back",
+    "Shimmer slider changed 0% to 25% and back",
+    "Crossover changed 4s to 2s and back",
+    "Returned to performance with tonic off"
+  ],
+  "physicalListeningRetest": "pending",
+  "latency": "pending: reference capture setup/calibration unknown",
+  "soak": "pending",
+  "logs": [
+    {
+      "path": "/private/tmp/uwk-tonic-sample62-core-20261127.log",
+      "sha256": "5afce2c11fcc77e8ab31dc3a5eb0151cf3be834fdf9535977b2096875eabf3bb"
+    },
+    {
+      "path": "/private/tmp/uwk-tonic-sample62-additional-20261127.log",
+      "sha256": "5efb68c667e8354c5c80db548d155470ac34a9e6fe78d0c5c46cca65cff09f8d"
+    },
+    {
+      "path": "/private/tmp/uwk-tonic-sample62-mac-20261127.log",
+      "sha256": "3312f1949c73fcbd60315021d83568c77acb2f49db4a11cc77bf094a0b6dc80b"
+    }
+  ]
+}

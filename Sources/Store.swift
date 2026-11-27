@@ -194,11 +194,15 @@ final class PerformanceStore: ObservableObject {
         if state.enabled && tonicSound != nil {if let previous=tonic,previous != state.root {stopTonicNotes(previous)};if tonic != state.root {tonic=state.root;playTonicNotes(state.root)}}
         else if let previous=tonic {stopTonicNotes(previous);tonic=nil}
     }
+    @Published var tonicCrossover:Float=4
+    private var tonicSampleLayers:[Int]=[]
     private var tonicSourceNames:[String]=[]
     private func refreshTonicSourceNames() {
-        tonicSourceNames=[]
+        tonicSourceNames=[];tonicSampleLayers=[]
         guard let sound=tonicSound,let library=audio.externalRack?.libraryURL,
-              let map=try? StageKeysSampler.map(sound,library:library),StageKeysSampler.tonicVelocitySelector(map)==true else{return}
+              let map=try? StageKeysSampler.map(sound,library:library),StageKeysSampler.tonicVelocitySelector(map) != nil else{return}
+        tonicSampleLayers=Array(0..<map.layerCount)
+        guard StageKeysSampler.tonicVelocitySelector(map)==true else{return}
         tonicSourceNames=map.zones.sorted{$0.velocityLow<$1.velocityLow}.map{ImportedSoundNames.file($0.sample) ?? "Velocity \($0.velocityLow)"}
     }
     var tonicNames:[String] {tonicVelocitySelector ? (tonicSourceNames.count==12 ? tonicSourceNames:(1...12).map{"Velocity \($0)"}):[tonicSound?.name ?? "Choose Sound"]}
@@ -287,6 +291,10 @@ final class PerformanceStore: ObservableObject {
     private func configureTonic() {
         var layer=Layer(name:"Tonic Pad",instrument:-1,gain:tonicGain)
         layer.external=tonicSound
+        if !tonicSampleLayers.isEmpty {
+            let banks=(0..<2).map{ImportedBranch(name:"Tonic bank \($0+1)",sampleLayers:tonicSampleLayers,rack:ImportedRack(effects:[]))}
+            layer.importedRack=ImportedRack(branches:banks,effects:[])
+        }
         var tone=AudioEffect();tone.kind=1;tone.parameters=[200*pow(100,max(0,min(1,tonicBrightness))),0.707,1]
         var shimmer=AudioEffect();shimmer.kind=10
         var values=AudioEffectCatalog.defaults(for:10);values[0]=1;values[7]=1;values[8]=max(0,min(1,tonicShimmer))*0.5;shimmer.parameters=values;shimmer.enabled=tonicShimmer>0
@@ -294,12 +302,13 @@ final class PerformanceStore: ObservableObject {
         audio.configure(15,layer);audio.gain(15,tonicGain)
     }
     private func stopTonicNotes(_ root:Int) {
+        audio.externalRack?.stopTonic(root:root,seconds:Double(tonicCrossover))
         audio.noteOff(key:9000+root,channel:15)
         for interval in [0,7,12] {audio.noteOff(key:9100+root+interval,channel:15)}
     }
     private func playTonicNotes(_ root:Int) {
         configureTonic()
-        if tonicSound != nil {audio.noteOn(key:9000+root,pitch:36+root,instrument:-1,layer:15,velocity:tonicVelocitySelector ? Float(tonicTimbre+1)/127:0.65)}
+        if tonicSound != nil {audio.externalRack?.crossfadeTonic(root:root,velocity:tonicVelocitySelector ? Float(tonicTimbre+1)/127:0.65,seconds:Double(tonicCrossover))}
 
     }
     private func restartTonic() {
@@ -312,7 +321,6 @@ final class PerformanceStore: ObservableObject {
         guard (0..<12).contains(root),started else{return}
         tonicLastRoot=root
         guard tonic != nil,tonic != root else{return}
-        if let previous=tonic {stopTonicNotes(previous)}
         tonic=root;playTonicNotes(root)
     }
     /// Validate a library preset before selection without copying its assets.
@@ -321,6 +329,7 @@ final class PerformanceStore: ObservableObject {
     private func tonicEligibility(_ sound:ExternalSound)throws->Bool {
         guard sound.kind == .samplerPreset,let root=audio.externalRack?.libraryURL else {throw ExternalInstrumentError.unsupportedFormat}
         let map=try StageKeysSampler.map(sound,library:root)
+        if let name=sound.fileName {_ = try SamplerEnvelopeEdit.tonicPlayback(SamplerEnvelopeEdit.document(root.appendingPathComponent(name)))}
         guard let velocitySelector=StageKeysSampler.tonicVelocitySelector(map) else {
             throw MainStagePatch.Failure.invalid("This pad has an unsupported key/velocity selector. Choose a looped instrument covering MIDI 36–47 at normal velocity, or the supported twelve-timbre sampler.")
         }
@@ -934,6 +943,7 @@ final class PerformanceStore: ObservableObject {
             dynamicMIDIRanges = settings.dynamicMIDIRanges ?? false
             showSoundMeters = settings.showSoundMeters ?? false
             tonicVelocitySelector=settings.tonicVelocitySelector ?? false;tonicTimbre=settings.tonicTimbre ?? 0;tonicLastRoot=settings.tonicLastRoot ?? 0;tonicSound=settings.tonicSound
+            tonicCrossover=settings.tonicCrossover ?? 4
             tonicGain = settings.tonicGain; tonicBrightness = settings.tonicBrightness; tonicShimmer = settings.tonicShimmer
         }
         recentSetlistIDs = SetlistRecents.read(base.appendingPathComponent("setlist-recents.json")).ids
@@ -1927,7 +1937,6 @@ final class PerformanceStore: ObservableObject {
         guard started,(0..<12).contains(root) else{return}
         guard tonicSound != nil else {message="Choose or import a pad sound before turning on Tonic Pad.";return}
         if tonic==root {stopTonicNotes(root);tonicLastRoot=root;tonic=nil;return}
-        if let previous=tonic {stopTonicNotes(previous)}
         tonicLastRoot=root;tonic=root;playTonicNotes(root)
     }
     func tapTempo() {
@@ -3453,7 +3462,7 @@ final class PerformanceStore: ObservableObject {
             try RecoverableSessionFile.write(data, to: saveURL) { _ = try JSONDecoder().decode(Setlist.self, from: $0).upgraded() }
             currentSetlistID = try localSetlistLibrary().save(setlist,id:currentSetlistID).id
             refreshSetlists()
-            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, sharedHallReturn:sharedHallReturn, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters)
+            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, sharedHallReturn:sharedHallReturn, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,tonicCrossover:tonicCrossover,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters)
             guard settings.validate() else { throw SetlistError.invalid }
             try RecoverableSessionFile.write(encoder.encode(settings), to: saveURL.deletingLastPathComponent().appendingPathComponent("settings.json")) {
                 guard try JSONDecoder().decode(SessionSettings.self, from: $0).validate() else { throw SetlistError.invalid }

@@ -275,7 +275,8 @@ final class ExternalInstrumentRack {
             else {state=voice.unit.auAudioUnit.fullStateForDocument ?? [:]}
             try editGraph {
                 var nodes:[AVAudioNode]=[],parallel:[ImportedBranchVoice]=[]
-                do {for plan in branches ?? [] {parallel.append(try makeBranch(plan,state:state,format:voice.sourceGain.inputFormat(forBus:0),tempo:tempo,nodes:&nodes))}}
+                do {let prepared=channel==15 && branches != nil ? try SamplerEnvelopeEdit.tonicPlayback(state):state
+                    for plan in branches ?? [] {parallel.append(try makeBranch(plan,state:prepared,format:voice.sourceGain.inputFormat(forBus:0),tempo:tempo,nodes:&nodes))}}
                 catch {for node in nodes.reversed(){engine.disconnectNodeOutput(node);engine.detach(node)};throw error}
                 voice.parallel.forEach{$0.panic(preserveEffectTails:true)}
                 for (controller,value) in controllerValues[channel] ?? [:] {parallel.forEach{$0.control(UInt8(controller),UInt8(value))}}
@@ -304,6 +305,7 @@ final class ExternalInstrumentRack {
             }
         }
         for (i,branch) in voice.parallel.enumerated(){branch.configure(branches![i],tempo:tempo)}
+        if channel==15 {restoreTonicLevels()}
     }
     func prepareOfflineSamples()throws {
         for voice in voices.values {if let sampler=voice.unit as? AVAudioUnitSampler {try SamplerRendering.configure(sampler,offline:true)};for branch in voice.parallel {try branch.prepareOffline()}}
@@ -314,6 +316,59 @@ final class ExternalInstrumentRack {
         }
         for voice in voices.values {voice.parallel.forEach{$0.releaseSource(source)}}
     }
+    // Two fixed tonic banks share the channel's effects. Root changes only
+    // change bank gains/notes on the control thread; no graph edits or file I/O.
+    private var tonicLevels:[Float]=[0,0]
+    private var tonicBank:Int? = nil
+    private var tonicRoot:Int? = nil
+    private var tonicFade:(start:Double,duration:Double,from:[Float],to:[Float])?
+    private var tonicPending:(root:Int,velocity:Float,seconds:Double)?
+    private var tonicTimer:Timer?
+    deinit {tonicTimer?.invalidate()}
+    func crossfadeTonic(root:Int,velocity:Float,seconds:Double) {
+        guard let banks=voices[15]?.parallel,banks.count==2,(0..<12).contains(root),seconds.isFinite else{return}
+        if tonicFade != nil {tonicPending=(root,velocity,seconds);return}
+        guard tonicRoot != root else{return}
+        let bank=tonicBank==0 ? 1:0
+        banks[bank].panic();banks[bank].output.outputVolume=0
+        banks[bank].noteOn(9000+root,36+root,velocity,nil)
+        tonicBank=bank;tonicRoot=root
+        var target:[Float]=[0,0];target[bank]=1
+        beginTonicFade(target,seconds:seconds)
+    }
+    private func beginTonicFade(_ target:[Float],seconds:Double) {
+        tonicFade=(ProcessInfo.processInfo.systemUptime,max(0.05,min(20,seconds)),tonicLevels,target)
+        if tonicTimer==nil {
+            let timer=Timer(timeInterval:1.0/120,repeats:true){[weak self] _ in self?.advanceTonicFade(to:ProcessInfo.processInfo.systemUptime)}
+            RunLoop.main.add(timer,forMode:.common);tonicTimer=timer
+        }
+    }
+    func stopTonic(root:Int,seconds:Double) {
+        tonicPending=nil;tonicRoot=nil;tonicBank=nil;beginTonicFade([0,0],seconds:seconds)
+    }
+    func advanceTonicFade(to time:Double) {
+        guard let fade=tonicFade else{return}
+        let t=Float(max(0,min(1,(time-fade.start)/fade.duration)))
+        // Smoothstep blends powers before conversion to equal-power bank gains.
+        let f=t*t*(3-2*t)
+        tonicLevels=zip(fade.from,fade.to).map{sqrt(max(0,$0*$0*(1-f)+$1*$1*f))}
+        restoreTonicLevels()
+        if t>=1 {
+            tonicFade=nil;tonicTimer?.invalidate();tonicTimer=nil
+            for (i,bank) in (voices[15]?.parallel ?? []).enumerated() where tonicLevels[i]==0 {bank.panic()}
+            if let pending=tonicPending {tonicPending=nil;crossfadeTonic(root:pending.root,velocity:pending.velocity,seconds:pending.seconds)}
+        }
+    }
+    func advanceTonicOffline(seconds:Double){if var fade=tonicFade {fade.start-=seconds;tonicFade=fade;advanceTonicFade(to:ProcessInfo.processInfo.systemUptime)}}
+    private func restoreTonicLevels(){
+        guard let banks=voices[15]?.parallel,banks.count==2 else{return}
+        for i in 0..<2 {banks[i].output.outputVolume=tonicLevels[i]}
+    }
+    private func resetTonicFade(){tonicTimer?.invalidate();tonicTimer=nil;tonicFade=nil;tonicPending=nil;tonicBank=nil;tonicRoot=nil;tonicLevels=[0,0];restoreTonicLevels()}
+    #if DEBUG
+    var debugTonicLevels:[Float]{tonicLevels}
+    var debugTonicRoot:Int?{tonicRoot}
+    #endif
     #if DEBUG
     func advanceBranches(to time:Double){for voice in voices.values {voice.parallel.forEach{$0.advance(time)}}}
     func debugBranchStates(_ channel:Int)->[[String:Any]] {voices[channel]?.parallel.compactMap{$0.sampler?.auAudioUnit.fullStateForDocument} ?? []}
@@ -1856,6 +1911,7 @@ final class ExternalInstrumentRack {
     }
     func panic(_ channel: Int? = nil,preserveEffectTails:Bool=false) {
         precondition(Thread.isMainThread)
+        if channel == nil || channel==15 {resetTonicFade()}
         if channel == nil && !preserveEffectTails {clearSharedHall();clearSharedProcessing()}
         if !preserveEffectTails {
             for index in channel.map({ [$0] }) ?? Array(tailPanicGenerations.indices) where tailPanicGenerations.indices.contains(index) {

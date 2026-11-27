@@ -579,6 +579,25 @@ enum SamplerEnvelopeEdit {
         }
         return result
     }
+    /// A transient tonic playback envelope. The bank fader supplies attack and
+    /// release, so a second long sample envelope must not create a level hole.
+    /// Source presets and sample bytes remain untouched.
+    static func tonicPlayback(_ original:[String:Any])throws->[String:Any] {
+        let selected=try targets(original)
+        guard selected.allSatisfy({$0.values.sustain>0}) else{throw ExternalInstrumentError.unsupportedFormat}
+        var state=original,instrument=state["Instrument"] as! [String:Any],banks=instrument["Layers"] as! [[String:Any]]
+        for target in selected {
+            var envelopes=banks[target.bank]["Envelopes"] as! [[String:Any]],stages=envelopes[target.envelope]["Stages"] as! [[String:Any]],connections=banks[target.bank]["Connections"] as! [[String:Any]]
+            for i in stages.indices {
+                if (stages[i]["stage"] as? NSNumber)?.intValue==1 {stages[i]["time"]=0.02}
+                if (stages[i]["stage"] as? NSNumber)?.intValue==5 {stages[i]["time"]=0.05}
+            }
+            let factor=0x23e00000+target.bankID*256+target.envelopeID
+            connections.removeAll{$0["destination"] as? Int==factor && $0["source"] as? Int==301}
+            envelopes[target.envelope]["Stages"]=stages;banks[target.bank]["Envelopes"]=envelopes;banks[target.bank]["Connections"]=connections
+        }
+        instrument["Layers"]=banks;state["Instrument"]=instrument;return state
+    }
     static func base(_ state:[String:Any])throws->EXSNative.Envelope {
         let selected=try targets(state)
         guard let bytes=state["StageKeys.NativeSampler"] as? Data,bytes.count<=1_000_000 else{throw ExternalInstrumentError.unsupportedFormat}

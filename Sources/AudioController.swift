@@ -484,7 +484,7 @@ final class AudioController {
         if let failure = debugFailureAfterEngineStart?() { throw failure }
         #endif
     }
-    func stop() { stopAudioCheck();sk_panic(synth); engine.stop() }
+    func stop() { stopAudioCheck();externalRack?.panic(15);sk_panic(synth); engine.stop() }
     private var deliveryPolicy = MIDIDeliveryPolicy()
     /// Reports a channel whose hosted AU can no longer take sample-timed events
     /// after a rejected install or a retirement, so the scheduler drops its mark.
@@ -980,6 +980,7 @@ final class AudioController {
         try engine.start()
     }
     func offlineBlock() throws -> AVAudioPCMBuffer {
+        externalRack?.advanceTonicOffline(seconds:512/engine.manualRenderingFormat.sampleRate)
         let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 512)!
         let status = try engine.renderOffline(512, to: buffer)
         guard status == .success else { throw NSError(domain: "StageKeysOffline", code: Int(status.rawValue)) }

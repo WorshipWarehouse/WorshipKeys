@@ -48,11 +48,19 @@ struct TonicSettingsEditor:View {
     @State private var priorVelocitySelector=false
     @State private var priorTimbre=0
     @State private var instrument:URL?
-    private var eligibleSounds:[LibrarySound] {
-        store.librarySounds.filter { entry in
-            guard let sound=entry.sound ?? entry.layer?.external else{return false}
-            return store.tonicSoundEligibility(sound)==nil
+    @State private var eligibleSounds:[LibrarySound]=[]
+    @State private var ineligibleSounds:[(String,String)]=[]
+    @State private var scanning=false
+    private func refreshChoices() async {
+        scanning=true
+        var eligible:[LibrarySound]=[],other:[(String,String)]=[]
+        for (i,entry) in store.librarySounds.enumerated() {
+            let sound=entry.sound ?? entry.layer?.external
+            if let sound,store.tonicSoundEligibility(sound)==nil {eligible.append(entry)}
+            else {other.append((entry.name,"Not a supported looped tonic instrument"))}
+            if i%16==0 {await Task.yield()}
         }
+        eligibleSounds=eligible;ineligibleSounds=other;scanning=false
     }
     var body:some View {
         EditorFrame(title:"Tonic Pad Settings",width:700,height:520) {
@@ -72,21 +80,31 @@ struct TonicSettingsEditor:View {
                    let reason=store.tonicSoundEligibility(sound) {
                     Text(reason).font(.caption).foregroundStyle(.secondary)
                 }
-                HStack {
-                    Picker("Pad Sound",selection:$store.tonicTimbre){ForEach(Array(store.tonicNames.enumerated()),id:\.offset){index,name in Text("\(index+1). \(name)").tag(index)}}
-                    Button("Import Pad Instrument"){instrument=nil;choosing=true}.buttonStyle(StageButtonStyle())
-                }
+                Picker("Pad Instrument",selection:Binding(get:{store.tonicSound?.fileName ?? ""},set:{file in
+                    if let entry=eligibleSounds.first(where:{($0.sound ?? $0.layer?.external)?.fileName==file}),let sound=entry.sound ?? entry.layer?.external {store.setTonicInstrument(sound)}
+                })) {
+                    Text(store.tonicSound?.name ?? "Choose Sound").tag(store.tonicSound?.fileName ?? "")
+                    ForEach(eligibleSounds.filter{($0.sound ?? $0.layer?.external)?.fileName != store.tonicSound?.fileName}) {entry in Text(entry.name).tag((entry.sound ?? entry.layer?.external)?.fileName ?? "")}
+                }.disabled(store.tonicSoundLoading || scanning)
+                if scanning {ProgressView("Checking looped pad instruments…")}
+                if store.tonicVelocitySelector {Picker("Pad Timbre",selection:$store.tonicTimbre){ForEach(Array(store.tonicNames.enumerated()),id:\.offset){index,name in Text(name).tag(index)}}}
+                Button("Import Pad Instrument"){instrument=nil;choosing=true}.buttonStyle(StageButtonStyle())
                 Text(store.tonicSound == nil ? "Choose Sound or import a looped sampler instrument. StageKeys includes no pad sounds.":"User-library sampler · existing sample assets are used in place").font(.caption).foregroundStyle(.secondary)
                 if store.tonicSound != nil {Button("Clear Pad Sound"){store.clearTonicSound()}.buttonStyle(StageButtonStyle())}
-                HStack(spacing:18) {
-                    EffectKnob(descriptor:.init(index:0,name:"Brightness",minimum:0,maximum:1,defaultValue:0.7,unit:"%"),value:$store.tonicBrightness)
-                    EffectKnob(descriptor:.init(index:1,name:"Shimmer",minimum:0,maximum:1,defaultValue:0,unit:"%"),value:$store.tonicShimmer)
-                    EffectKnob(descriptor:.init(index:2,name:"Volume",minimum:-60,maximum:0,defaultValue:-10,unit:"dB"),value:Binding(get:{store.tonicGain>0 ? max(-60,20*log10(store.tonicGain)):-60},set:{store.tonicGain=$0 <= -60 ? 0:pow(10,$0/20)}))
+                VStack(alignment:.leading,spacing:12) {
+                    Text("Brightness — \(Int(store.tonicBrightness*100)) %")
+                    Slider(value:$store.tonicBrightness,in:0...1).accessibilityLabel("Tonic brightness")
+                    Text("Shimmer — \(Int(store.tonicShimmer*100)) %")
+                    Slider(value:$store.tonicShimmer,in:0...1).accessibilityLabel("Tonic shimmer")
+                    Text(String(format:"Crossover Time — %.2f s",store.tonicCrossover))
+                    Slider(value:$store.tonicCrossover,in:0.05...20).accessibilityLabel("Tonic crossover time")
+                    Text("Volume")
+                    Slider(value:$store.tonicGain,in:0...1).accessibilityLabel("Tonic volume")
                 }
                 Toggle("Patch Lock — recall these settings when this patch is selected",isOn:Binding(get:{store.tonicLocked},set:{_ in store.toggleTonicPatchLock()}))
-                Text("Brightness filters the pad. Shimmer adds pitch-shifted reverb without restarting its held note. Power remembers the last key. Changes are heard immediately.").font(.caption).foregroundStyle(.secondary)
+                Text("Brightness filters the pad. Shimmer adds pitch-shifted reverb without restarting its held note. Crossover Time blends your samples between two pad banks with an equal-power fade. Rapid root changes keep the latest request until the current fade completes. Power remembers the last key.").font(.caption).foregroundStyle(.secondary)
             }.padding(28)}
-        }.onDisappear{store.save()}
+        }.task{await refreshChoices()}.onDisappear{store.save()}
         .sheet(isPresented:$selectingSound) {
             NavigationStack {
                 List {
@@ -106,16 +124,8 @@ struct TonicSettingsEditor:View {
                         }
                     }
                     Section("Other library sounds") {
-                        ForEach(store.librarySounds.filter { entry in
-                            guard let sound=entry.sound ?? entry.layer?.external else{return true}
-                            return store.tonicSoundEligibility(sound) != nil
-                        }) { entry in
-                            let sound=entry.sound ?? entry.layer?.external
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(entry.name)
-                                Text(sound.flatMap{store.tonicSoundEligibility($0)} ?? "This saved sound has no standalone sampler instrument.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
+                        ForEach(ineligibleSounds.indices,id:\.self) {i in
+                            VStack(alignment:.leading,spacing:4) {Text(ineligibleSounds[i].0);Text(ineligibleSounds[i].1).font(.caption).foregroundStyle(.secondary)}
                         }
                     }
                 }
