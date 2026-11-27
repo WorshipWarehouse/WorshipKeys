@@ -199,6 +199,7 @@ final class PerformanceStore: ObservableObject {
     @Published var tonicGain: Float = 0.32 { didSet { audio.gain(15, tonicGain) } }
     @Published var master: Float = 0.7 { didSet { audio.master(master) } }
     @Published var reverb: Float = 22 { didSet { audio.space(reverb) } }
+    @Published var sharedHallReturn:Float = 1 {didSet{audio.sharedHallLevel(sharedHallReturn)}}
     @Published var transition: Float = 1.5
     @Published var activeSnapshot: UUID?
     /// One-step undo for the last destructive snapshot edit. It is bound to the
@@ -892,7 +893,7 @@ final class PerformanceStore: ObservableObject {
             notesMode=settings.notesMode ?? false;modWheel=settings.modWheel ?? 1
             preferredAudioOutputUID = settings.audioOutputUID
             currentSetlistID = settings.activeSetlistID
-            master = settings.master; reverb = settings.reverb; transition = settings.transition
+            master = settings.master; reverb = settings.reverb; sharedHallReturn = settings.sharedHallReturn ?? 1; transition = settings.transition
             midiChannel = settings.midiChannel
             primarySourceID = settings.primarySourceID ?? -1; secondarySourceID = settings.secondarySourceID ?? -2
             secondaryChannel = settings.secondaryChannel ?? -1
@@ -1021,7 +1022,7 @@ final class PerformanceStore: ObservableObject {
             handleAudioStartFailure(error, generation: generation)
             return
         }
-        audio.master(master);audio.space(reverb)
+        audio.master(master);audio.space(reverb);audio.sharedHallLevel(sharedHallReturn)
         started = true
         audioStartup = .running
         let tonicBeforeRecall = tonic
@@ -1264,6 +1265,7 @@ final class PerformanceStore: ObservableObject {
         pitchBendSource=nil; pitchBend = 0; audio.pitchBend(0)
         audio.cancelCountIn()
         for l in patch.layers { if let d = l.midiDestinationID { for cc: UInt8 in [64,123,120] { sendMIDI(d, 0xb0 | UInt8(l.midiOutputChannel), cc, 0) } } }
+        if preserveTonic && !preserveEffectTails {audio.clearSharedHall()}
         outputNotes.removeAll(); held.removeAll(); sustain = false; metronome = false; if preserveTonic {audio.sustain(false,layers:patch.layers);for channel in 0..<15 {audio.panic(channel:channel,preserveEffectTails:preserveEffectTails)}} else {tonic = nil;audio.panic()} }
     func choose(_ index: Int) {
         audio.withInstrumentCatalog { choosePrepared(index) }
@@ -3327,7 +3329,7 @@ final class PerformanceStore: ObservableObject {
             try RecoverableSessionFile.write(data, to: saveURL) { _ = try JSONDecoder().decode(Setlist.self, from: $0).upgraded() }
             currentSetlistID = try localSetlistLibrary().save(setlist,id:currentSetlistID).id
             refreshSetlists()
-            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters)
+            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, sharedHallReturn:sharedHallReturn, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters)
             guard settings.validate() else { throw SetlistError.invalid }
             try RecoverableSessionFile.write(encoder.encode(settings), to: saveURL.deletingLastPathComponent().appendingPathComponent("settings.json")) {
                 guard try JSONDecoder().decode(SessionSettings.self, from: $0).validate() else { throw SetlistError.invalid }

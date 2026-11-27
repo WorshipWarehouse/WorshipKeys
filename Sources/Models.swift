@@ -401,6 +401,10 @@ struct Layer: Codable, Identifiable, Equatable {
     var octaveEffect = false
     var effects = [AudioEffect(), AudioEffect(), AudioEffect()]
     var channelSettings = ChannelSettings()
+    var audioRouting:StripAudioRouting {
+        guard external != nil,midiDestinationID == nil else{return StripAudioRouting()}
+        return channelSettings.audioRouting ?? StripAudioRouting()
+    }
     var samplerEnvelope:EXSNative.Envelope? {
         guard midiDestinationID == nil, external?.kind == .samplerPreset, external?.nativeSampler != nil else{return nil}
         return channelSettings.samplerEnvelopeOverride
@@ -600,7 +604,7 @@ enum ProgramChangeMapping {
 /// downgrade cannot be mistaken for corruption.
 enum SetlistSchema {
     static let oldestSupported = 1
-    static let current = 7
+    static let current = 8
     static var supported: ClosedRange<Int> { oldestSupported...current }
 }
 

@@ -116,6 +116,11 @@ struct SettingsEditor: View {
                             Button("Refresh Audio Unit Recovery") { store.refreshBlockedAudioUnits() }
                         }
                         Section("Shared Hall Reverb") { Slider(value:$store.reverb,in:0...65);Text("Wet Mix: \(Int(store.reverb)) %") }
+                        Section("Shared Send Hall") {
+                            Slider(value:$store.sharedHallReturn,in:0...1).accessibilityLabel("Shared Hall Return")
+                            Text("Return Level: \(Int(store.sharedHallReturn*100)) %")
+                            Text("One fully wet Large Hall receives each sound's Shared Hall Send, after its fader and pan. It does not replace imported source buses automatically.").font(.caption).foregroundStyle(.secondary)
+                        }
                         Section("Local Diagnostics") {
                             Button("Copy Support Diagnostics") { store.copySupportDiagnostics() }
                             Text("Copies app version, audio rate/buffer, reported latency, detected output-pair count, MIDI/sound counts, limiter state and the last audio-change failure. No automatic upload. Device names, paths, samples, setlists and plug-in state are excluded.").font(.caption).foregroundStyle(.secondary)

@@ -29,7 +29,7 @@ import Foundation
         assert(decoded.samplerEnvelopeOverride==nil)
         var legacy=store.setlist;legacy.version=6
         let upgraded=try decoder.decode(Setlist.self,from:encoder.encode(legacy)).upgraded()
-        assert(upgraded.version==7 && upgraded.patches.last!.layers[0].samplerEnvelope==nil)
+        assert(upgraded.version==SetlistSchema.current && upgraded.patches.last!.layers[0].samplerEnvelope==nil)
         var invalid=edited;invalid.channelSettings.samplerEnvelopeOverride!.attack = .infinity
         assert(!invalid.channelSettings.validate())
         func onset(_ channel:Int)throws->Double {

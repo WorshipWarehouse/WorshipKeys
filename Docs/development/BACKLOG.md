@@ -41,3 +41,18 @@ any references to expanding Decent Sampler/SFZ or other new format work.
   workflow, normalize supported routing without claiming unsupported behavior.
 - Pending final gates: complete requirement audit, full local suite and final Mac
   artifact. External OpenNord end-to-end check needs its separate checkout/deps.
+
+
+## Local checkpoint — 26 November 2026
+
+The recovery-priority entries above describe22 November's earlier checkpoint.
+Ableton preset/set/pack workflows, concert selection, source-based sound names and
+per-strip sampler envelope editing now have committed local implementations and
+validation records. Manual dry/shared-hall send routing has a tested implementation
+and native editor; see SHARED-HALL-VALIDATION.json. No issue closure or merge is
+implied by these local records.
+
+Remaining active goal work: audit original source-bus/send bindings and processor
+selection in the review/IR/runtime path, followed by a complete original-requirement
+audit. Keep incompatible and proprietary processing explicit; the fixed manual
+Large Hall is not arbitrary source-bus compatibility.

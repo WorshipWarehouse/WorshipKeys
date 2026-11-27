@@ -765,6 +765,7 @@ final class AudioController {
         pans[index] = layer.pan
         externalRack?.volume(channel: index, gain: scaledGain(index,levels[index] ?? layer.gain), pan: layer.pan)
         let c = layer.channelSettings
+        externalRack?.routing(channel:index,layer.audioRouting)
         sk_envelope(synth, Int32(index), c.attack, c.decay, c.sustain, c.release)
         sk_voice_limit(synth, Int32(index), Int32(c.voiceCount))
         sk_sampler_gain(synth, Int32(index), c.samplerGain)
@@ -920,6 +921,8 @@ final class AudioController {
     func midiClockContinue(at time: Double) { sk_metronome_clock_event(metronomeEngine, 2, time) }
     func midiClockStop() { sk_metronome_clock_event(metronomeEngine, 3, 0) }
     func space(_ amount: Float) { reverb.wetDryMix = amount }
+    func sharedHallLevel(_ level:Float) {externalRack?.sharedHallLevel(level)}
+    func clearSharedHall() {externalRackStorage?.clearSharedHall()}
     // Runs an isolated production graph without sending sound to the device.
     func prepareOffline() throws {
         let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!

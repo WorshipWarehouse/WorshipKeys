@@ -45,7 +45,7 @@ import Darwin
         let root = envRoot.appendingPathComponent("session-schema", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
-        assert(SetlistSchema.supported.lowerBound == 1 && SetlistSchema.supported.upperBound == 7
+        assert(SetlistSchema.supported.lowerBound == 1 && SetlistSchema.supported.upperBound == 8
                && Setlist().version == SetlistSchema.current,
                "The schema boundary must name the versions this build reads")
 

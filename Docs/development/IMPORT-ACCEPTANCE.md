@@ -48,7 +48,15 @@ invalid-edit coverage. Both unsigned Mac and Simulator artifacts pass. Native Ma
 800x560 walkthrough confirms accessible envelope controls and Confirm/Discard.
 See SAMPLER-ENVELOPE-VALIDATION.json for exact hashes and outcomes.
 
-The whole objective remains active: every-strip routing/send controls are an
-explicit requirement. ChannelSettings.routingGroup currently has no consumers,
-and shared/master source processing is archived rather than executable. A routing
-implementation audit is required; do not call archived routing a playable send.
+Manual main-output/shared-hall routing is now implemented for playable external
+strips; see SHARED-HALL-ROUTING.md and SHARED-HALL-VALIDATION.json. The final current
+checkpoint records161 passed,12 private skips and0 final failures across173 default
+entries. Both corrected unsigned platform artifacts pass, and native Mac800x560
+controls, Confirm/Discard, independent second-strip state and return persistence
+were verified. Original initialization failures and corrected checks are retained.
+
+The whole objective remains active. Original source-bus/send identities and
+amounts are still archived rather than bound to executable destination buses.
+The manual shared hall does not by itself complete source routing translation.
+Next audit adapter routing evidence and add explicit reviewed mappings where
+supported, without merging unrelated source buses or guessing processor parity.

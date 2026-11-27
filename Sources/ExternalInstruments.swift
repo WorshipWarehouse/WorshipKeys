@@ -162,6 +162,8 @@ final class ExternalInstrumentRack {
         /// Unity-gain tap point downstream of the fader/pan mixer. Taps on the
         /// fader mixer observe its input, before `outputVolume` is applied.
         var meterMixer: AVAudioMixerNode
+        var dryRoute:AVAudioMixerNode
+        var hallSend:AVAudioMixerNode
         var filter: AVAudioUnitEQ
         var eq: AVAudioUnitEQ
         var compressor: AVAudioUnitEffect
@@ -349,6 +351,33 @@ final class ExternalInstrumentRack {
         if kind==3,let time=parameters["time"] {values[1]=time*2}
         if kind==7 {for band in 0..<8 {if let value=parameters["frequency\(band)"]{values[band*3]=value};if let value=parameters["gain\(band)"]{values[band*3+1]=value};if let value=parameters["q\(band)"]{values[band*3+2]=value}}}
         try configureEffect(channel:channel,slot:slot,kind:kind,enabled:enabled,parameters:values,tempo:parameters["Tempo"] ?? 120)
+    }
+    private let sharedHallInput=AVAudioMixerNode()
+    private let sharedHall=AVAudioUnitReverb()
+    private let sharedHallReturn=AVAudioMixerNode()
+    private var sharedHallReturnLevel:Float=1
+    private var sharedHallNodes:[AVAudioNode] {[sharedHallInput,sharedHall,sharedHallReturn]}
+    /// Called inside an existing graph transaction, including first installation.
+    private func prepareSharedHall(_ format:AVAudioFormat) {
+        guard sharedHall.engine == nil else{return}
+        for node in sharedHallNodes {engine.attach(node)}
+        sharedHall.loadFactoryPreset(.largeHall);sharedHall.wetDryMix=100
+        engine.connect(sharedHallInput,to:sharedHall,format:format)
+        engine.connect(sharedHall,to:sharedHallReturn,format:format)
+        engine.connect(sharedHallReturn,to:engine.mainMixerNode,format:format)
+        sharedHallInput.outputVolume=1;sharedHallReturn.outputVolume=sharedHallReturnLevel
+    }
+    func clearSharedHall() {precondition(Thread.isMainThread);sharedHall.auAudioUnit.reset()}
+    func sharedHallLevel(_ level:Float) {
+        precondition(Thread.isMainThread)
+        guard level.isFinite,(0...1).contains(level) else{return}
+        sharedHallReturnLevel=level;sharedHallReturn.outputVolume=level
+    }
+    func routing(channel:Int,_ route:StripAudioRouting) {
+        precondition(Thread.isMainThread)
+        guard route.valid else{return}
+        voices[channel]?.dryRoute.outputVolume=route.mainOutput ? 1:0
+        voices[channel]?.hallSend.outputVolume=route.sharedHallSend
     }
     private var voices: [Int: Voice] = [:]
     private var generations: [Int: UUID] = [:]
@@ -849,12 +878,13 @@ final class ExternalInstrumentRack {
         }
     }
     private func mixerState() -> [(AVAudioMixerNode, Float, Float)] {
-        var nodes = [engine.mainMixerNode]
+        var nodes = [engine.mainMixerNode]+[sharedHallInput,sharedHallReturn].filter{$0.engine === engine}
         for voice in voices.values {
             nodes.append(voice.sourceGain)
             nodes.append(voice.stereoPan)
             nodes.append(voice.mixer)
             nodes.append(voice.meterMixer)
+            nodes.append(voice.dryRoute);nodes.append(voice.hallSend)
         }
         return nodes.map { ($0, $0.outputVolume, $0.pan) }
     }
@@ -1046,7 +1076,7 @@ final class ExternalInstrumentRack {
     /// Enumerate our nodes only: querying engine.attachedNodes can instantiate
     /// an input singleton and request microphone access in this playback app.
     private func graphNodes() -> [AVAudioNode] {
-        var nodes: [AVAudioNode] = []
+        var nodes: [AVAudioNode] = sharedHallNodes.filter{$0.engine === engine}
         for voice in voices.values { nodes += ownedNodes(voice) }
         nodes += retiredTails.flatMap(\.nodes)
         var seen = Set<ObjectIdentifier>()
@@ -1056,7 +1086,7 @@ final class ExternalInstrumentRack {
     /// both use this list, so pruning cannot miss an owner of a released node.
     private func ownedNodes(_ voice: Voice) -> [AVAudioNode] {
         var nodes: [AVAudioNode] = [voice.unit, voice.sourceGain, voice.compressor, voice.filter, voice.eq,
-                                    voice.builtin, voice.stereoPan, voice.mixer, voice.meterMixer]
+                                    voice.builtin, voice.stereoPan, voice.mixer, voice.meterMixer,voice.dryRoute,voice.hallSend]
         nodes += voice.imported
         nodes += voice.parallelNodes
         nodes += voice.audioGraph?.nodes ?? []
@@ -1458,6 +1488,7 @@ final class ExternalInstrumentRack {
             let mixer = AVAudioMixerNode()
             let stereoPan = AVAudioMixerNode()
             let meterMixer = AVAudioMixerNode()
+            let dryRoute=AVAudioMixerNode(),hallSend=AVAudioMixerNode();hallSend.outputVolume=0
             let filter = AVAudioUnitEQ(numberOfBands: 1)
             filter.bands[0].filterType = .resonantLowPass
             filter.bands[0].bypass = true
@@ -1467,18 +1498,24 @@ final class ExternalInstrumentRack {
                 band.bypass = i == 0 || i == 7
             }
             let compressor=BuiltinEffectUnit.make()
-            for node in [sourceGain as AVAudioNode, mixer, meterMixer, stereoPan, filter, eq, compressor] { engine.attach(node) }
+            for node in [sourceGain as AVAudioNode, mixer, meterMixer, dryRoute, hallSend, stereoPan, filter, eq, compressor] { engine.attach(node) }
             let processingFormat=AVAudioFormat(standardFormatWithSampleRate:engine.isInManualRenderingMode ? engine.manualRenderingFormat.sampleRate:48000,channels:2)!
+            prepareSharedHall(processingFormat)
             engine.connect(unit, to: sourceGain, format: processingFormat)
             engine.connect(sourceGain, to: compressor, format: processingFormat)
             engine.connect(compressor, to: filter, format: processingFormat)
             engine.connect(filter, to: eq, format: processingFormat)
             let builtin=BuiltinEffectUnit.make();engine.attach(builtin)
-            let voice = Voice(unit: unit, sourceGain:sourceGain, mixer: mixer, stereoPan:stereoPan, meterMixer: meterMixer,
+            let voice = Voice(unit: unit, sourceGain:sourceGain, mixer: mixer, stereoPan:stereoPan, meterMixer: meterMixer,dryRoute:dryRoute,hallSend:hallSend,
                               filter: filter, eq: eq, compressor: compressor,builtin:builtin)
             connectEffects(voice)
             engine.connect(mixer, to: meterMixer, format: nil)
-            engine.connect(meterMixer, to: engine.mainMixerNode, format: nil)
+            engine.connect(meterMixer,to:[AVAudioConnectionPoint(node:dryRoute,bus:0),AVAudioConnectionPoint(node:hallSend,bus:0)],fromBus:0,format:processingFormat)
+            engine.connect(dryRoute,to:engine.mainMixerNode,format:processingFormat)
+            engine.connect(hallSend,to:sharedHallInput,format:processingFormat)
+            // Mixer parameters set before attachment/connection may be replaced
+            // by AU initialization. Direct rack loads must also default dry.
+            dryRoute.outputVolume=1;hallSend.outputVolume=0
             voices[channel] = voice
             soundMeters.attach(meterMixer, channel: channel)
             try ready?()
@@ -1497,11 +1534,7 @@ final class ExternalInstrumentRack {
         soundMeters.detach(channel: channel)
         panic(channel,preserveEffectTails:true)
         guard let old=voices.removeValue(forKey:channel) else{return}
-        var nodes:[AVAudioNode]=[old.unit,old.sourceGain,old.compressor,old.filter,old.eq,
-                                 old.builtin,old.stereoPan,old.mixer,old.meterMixer]
-        nodes += old.imported.map{$0 as AVAudioNode}
-        nodes += old.parallelNodes
-        nodes += old.audioGraph?.nodes ?? []
+        let nodes=ownedNodes(old)
         enqueueRetiredTail(channel:channel,nodes:nodes,mixer:old.mixer)
         #if DEBUG
         if old.unit is AVAudioUnitSampler {
@@ -1629,6 +1662,11 @@ final class ExternalInstrumentRack {
         voices[channel]?.stereoPan.pan = max(-1, min(1, pan))
     }
     #if DEBUG
+    var debugSharedHallNodeCount:Int {sharedHallNodes.filter{$0.engine === engine}.count}
+    func debugSharedHallDestination(channel:Int)->ObjectIdentifier? {
+        guard let voice=voices[channel],engine.outputConnectionPoints(for:voice.hallSend,outputBus:0).first?.node === sharedHallInput else{return nil}
+        return ObjectIdentifier(sharedHall)
+    }
     func debugSignalOrder(channel:Int)->[String]? {
         guard let voice=voices[channel] else{return nil}
         let graph=voice.audioGraph
@@ -1655,6 +1693,10 @@ final class ExternalInstrumentRack {
             else if !(current is AVAudioMixerNode) {return nil}
             if current === engine.mainMixerNode {return result}
             let points=engine.outputConnectionPoints(for:current,outputBus:0)
+            if current === voice.meterMixer {
+                guard points.count==2,points.contains(where:{$0.node === voice.dryRoute}),points.contains(where:{$0.node === voice.hallSend}) else{return nil}
+                current=voice.dryRoute;continue
+            }
             guard points.count==1,let next=points[0].node else{return nil}
             current=next
         }
@@ -1707,6 +1749,7 @@ final class ExternalInstrumentRack {
     }
     func panic(_ channel: Int? = nil,preserveEffectTails:Bool=false) {
         precondition(Thread.isMainThread)
+        if channel == nil && !preserveEffectTails {clearSharedHall()}
         if !preserveEffectTails {
             for index in channel.map({ [$0] }) ?? Array(tailPanicGenerations.indices) where tailPanicGenerations.indices.contains(index) {
                 tailPanicGenerations[index] &+= 1

@@ -429,3 +429,24 @@ struct InstrumentGainMatchControls:View {
         .onDisappear{restoreComparison();task?.cancel();task=nil;measurementToken=UUID()}
     }
 }
+
+struct StripRoutingControls:View {
+    @EnvironmentObject private var store:PerformanceStore
+    @Binding var settings:ChannelSettings
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("Routing & Sends").font(StageTheme.font(16,weight:.semibold))
+            Toggle("Main Output",isOn:Binding(get:{settings.audioRouting?.mainOutput ?? true},set:{value in
+                var route=settings.audioRouting ?? StripAudioRouting();route.mainOutput=value;settings.audioRouting=route
+            }))
+            HStack {
+                Text("Shared Hall Send")
+                Slider(value:Binding(get:{settings.audioRouting?.sharedHallSend ?? 0},set:{value in
+                    var route=settings.audioRouting ?? StripAudioRouting();route.sharedHallSend=value;settings.audioRouting=route
+                }),in:0...1).accessibilityLabel("Shared Hall Send")
+                Text("\(Int((settings.audioRouting?.sharedHallSend ?? 0)*100)) %").monospacedDigit().frame(width:50,alignment:.trailing)
+            }
+            Text("Post-fader send to one shared Large Hall. Return level: \(Int(store.sharedHallReturn*100))%. Adjust the return in Audio Settings. Imported source routing may need manual setup; review its compatibility report.").font(.caption).foregroundStyle(.secondary)
+        }.padding(16).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))
+    }
+}
