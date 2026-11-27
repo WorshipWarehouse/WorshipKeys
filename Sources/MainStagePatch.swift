@@ -1066,6 +1066,39 @@ struct PerformanceDeconstruction: Codable, Equatable {
             components?.first(where:{$0.kind == .instrument})?.classification.title ?? (status == .translated ? "Translated; behavior unverified":status.rawValue)
         }
     }
+    /// Explicit native replacement, separate from the unchanged source components.
+    struct SharedHallBinding:Codable,Equatable {
+        struct Send:Codable,Equatable {
+            var sourceID:String
+            var level:Float
+            var previousRoute:StripAudioRouting?
+            var appliedRoute:StripAudioRouting {
+                var route=previousRoute ?? StripAudioRouting();route.sharedHallSend=level;return route
+            }
+        }
+        var sourceBusID:String
+        var destination="native.largeHall.v1"
+        var acknowledgedApproximation:Bool
+        var previousReportVersion:Int
+        var sends:[Send]
+    }
+    var reviewedSharedHall:SharedHallBinding? = nil
+    var reviewableSharedBuses:[Source] {
+        sources.filter {source in
+            guard source.role == .sharedBus,source.components?.isEmpty==false else{return false}
+            let types=source.components!.compactMap{$0.parameters["trackType"]}
+            return types.allSatisfy{$0=="ReturnTrack" || $0=="GroupTrack"}
+        }
+    }
+    private var validSharedHallBinding:Bool {
+        guard let binding=reviewedSharedHall else{return true}
+        return version==3 && binding.destination=="native.largeHall.v1" && binding.acknowledgedApproximation &&
+            (2...3).contains(binding.previousReportVersion) && reviewableSharedBuses.contains{$0.id==binding.sourceBusID} &&
+            (1...15).contains(binding.sends.count) && Set(binding.sends.map(\.sourceID)).count==binding.sends.count &&
+            binding.sends.contains{$0.level>0} && binding.sends.allSatisfy {send in
+                sources.contains{$0.id==send.sourceID && $0.role == .instrument} && send.level.isFinite && (0...1).contains(send.level) && (send.previousRoute?.valid ?? true)
+            }
+    }
     var version=2
     var name:String
     var format:String
@@ -1077,7 +1110,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
     var valid:Bool {
         func digest(_ value:String)->Bool {value.count==64 && value.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}}
         func notes(_ values:[String])->Bool {values.count<=1024 && values.allSatisfy{$0.count<=4000}}
-        return (1...2).contains(version) && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
+        return (1...3).contains(version) && validSharedHallBinding && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
             sources.count<=128 && sources.reduce(0,{$0+($1.components?.count ?? 0)})<=1024 && definitions.count<=128 && sourceFiles.count<=1024 && notes(findings) &&
             Set(sources.map(\.id)).count==sources.count && Set(definitions.map(\.id)).count==definitions.count &&
             Set(sources.flatMap{$0.components ?? []}.map(\.id)).count==sources.reduce(0,{$0+($1.components?.count ?? 0)}) &&
@@ -1098,7 +1131,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
                 } ?? true) &&
                 (source.sourceRecord?.valid ?? true) &&
                 (version != 1 || (source.components==nil && source.stripState==nil && source.sourceRecord==nil)) &&
-                (version != 2 || source.components?.isEmpty==false) &&
+                (version < 2 || source.components?.isEmpty==false) &&
                 (source.components.map{components in components.count<=128 && Set(components.map(\.id)).count==components.count && components.allSatisfy(\.valid)} ?? true) &&
                 validStripState(source.stripState)
             } && definitions.allSatisfy { definition in
@@ -1117,6 +1150,45 @@ struct PerformanceDeconstruction: Codable, Equatable {
     struct Plan {
         var document:PerformanceDeconstruction
         var preparedLayers:[String:Layer]
+        func reviewingSharedHall(sourceBusID:String,sends:[String:Float],acknowledgedApproximation:Bool)throws->Plan {
+            guard document.valid,document.version>=2,document.reviewedSharedHall==nil,
+                  acknowledgedApproximation,document.reviewableSharedBuses.contains(where:{$0.id==sourceBusID}),
+                  (1...15).contains(sends.count),sends.values.contains(where:{$0>0}),
+                  sends.values.allSatisfy({$0.isFinite && (0...1).contains($0)}) else {
+                throw MainStagePatch.Failure.invalid("Choose one retained source bus and 1–15 playable inputs, and acknowledge the native hall approximation. Remove an existing binding before replacing it.")
+            }
+            // A singleton native destination must never silently combine unrelated
+            // source buses or pre-existing manual sends from other inputs.
+            guard !preparedLayers.contains(where:{!sends.keys.contains($0.key) && $0.value.audioRouting.sharedHallSend>0}) else {
+                throw MainStagePatch.Failure.invalid("Other prepared sounds already use the native hall. Review their routes before assigning a source bus to this shared destination.")
+            }
+            var result=self,bindings:[SharedHallBinding.Send]=[]
+            for id in sends.keys.sorted() {
+                guard document.sources.contains(where:{$0.id==id && $0.role == .instrument && $0.status == .translated}),
+                      var layer=result.preparedLayers[id],layer.external != nil,layer.midiDestinationID==nil else {
+                    throw MainStagePatch.Failure.invalid("Resolve each selected instrument before binding its send. Unresolved sources cannot trigger a fallback sound.")
+                }
+                let send=SharedHallBinding.Send(sourceID:id,level:sends[id]!,previousRoute:layer.channelSettings.audioRouting)
+                layer.channelSettings.audioRouting=send.appliedRoute;result.preparedLayers[id]=layer;bindings.append(send)
+            }
+            result.document.reviewedSharedHall=SharedHallBinding(sourceBusID:sourceBusID,acknowledgedApproximation:true,previousReportVersion:document.version,sends:bindings)
+            result.document.version=3
+            guard result.document.valid else{throw MainStagePatch.Failure.invalid("Invalid reviewed shared hall binding.")}
+            return result
+        }
+        func removingSharedHallReview()throws->Plan {
+            guard let binding=document.reviewedSharedHall else{return self}
+            guard document.valid else{throw MainStagePatch.Failure.invalid("Invalid reviewed source report.")}
+            var result=self
+            for send in binding.sends {
+                guard var layer=result.preparedLayers[send.sourceID],layer.channelSettings.audioRouting==send.appliedRoute else {
+                    throw MainStagePatch.Failure.invalid("A prepared strip's routing changed after review. Keep those edits and review the source again; they were not overwritten.")
+                }
+                layer.channelSettings.audioRouting=send.previousRoute;result.preparedLayers[send.sourceID]=layer
+            }
+            result.document.reviewedSharedHall=nil;result.document.version=binding.previousReportVersion
+            return result
+        }
         /// An explicit selection can omit sources, but the original metadata is
         /// retained. More than fifteen sources is refused without silent truncation.
         func assemble(including selection:Set<String>?=nil)throws->Patch {
