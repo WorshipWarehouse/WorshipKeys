@@ -565,6 +565,29 @@ struct SharedProcessingGraphPlan:Codable,Equatable {
         return visited==stages.count
     }
     func valid(layers:[Layer])->Bool {structurallyValid && stages.allSatisfy{$0.valid(layers:layers)}}
+    /// Preserve only this sound's downstream processing when saving a standalone
+    /// preset; other instruments never become hidden dependencies.
+    func dependency(for layerID:UUID)->SharedProcessingGraphPlan? {
+        var ids=Set(stages.filter{$0.inputs.contains{$0.layerID==layerID}}.map(\.id))
+        guard !ids.isEmpty else{return nil}
+        for _ in stages {for edge in connections where ids.contains(edge.fromStageID) {ids.insert(edge.toStageID)}}
+        return SharedProcessingGraphPlan(stages:stages.filter{ids.contains($0.id)}.map{stage in var copy=stage;copy.inputs.removeAll{$0.layerID != layerID};return copy},connections:connections.filter{ids.contains($0.fromStageID) && ids.contains($0.toStageID)})
+    }
+    static func loadingPreset(_ dependency:SharedProcessingGraphPlan?,for layerID:UUID,into current:SharedProcessingGraphPlan?)->SharedProcessingGraphPlan? {
+        var result=current ?? SharedProcessingGraphPlan(stages:[])
+        var contributors=Dictionary(uniqueKeysWithValues:result.stages.map{($0.id,Set($0.inputs.map(\.layerID)))})
+        for _ in result.stages {for edge in result.connections {contributors[edge.toStageID,default:[]].formUnion(contributors[edge.fromStageID] ?? [])}}
+        let exclusive=Set(result.stages.filter{contributors[$0.id]==Set([layerID])}.map(\.id))
+        result.stages.removeAll{exclusive.contains($0.id)}
+        for i in result.stages.indices {result.stages[i].inputs.removeAll{$0.layerID==layerID}}
+        result.connections.removeAll{exclusive.contains($0.fromStageID) || exclusive.contains($0.toStageID)}
+        if let dependency {
+            let ids=Dictionary(uniqueKeysWithValues:dependency.stages.map{($0.id,UUID())})
+            result.stages += dependency.stages.map{stage in var copy=stage;copy.id=ids[stage.id]!;copy.inputs=stage.inputs.map{.init(layerID:layerID,level:$0.level)};return copy}
+            result.connections += dependency.connections.map{.init(fromStageID:ids[$0.fromStageID]!,toStageID:ids[$0.toStageID]!,level:$0.level)}
+        }
+        return result.stages.isEmpty ? nil:result
+    }
     var topology:String {
         let nodes=stages.sorted{$0.id.uuidString<$1.id.uuidString}.map{$0.id.uuidString+":"+$0.rack.audioTopology}.joined(separator:"|")
         let edges=connections.map{$0.fromStageID.uuidString+">"+$0.toStageID.uuidString}.sorted().joined(separator:"|")

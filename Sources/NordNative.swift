@@ -192,6 +192,7 @@ enum NordProgram {
                       (pan==nil || pan=="0.0"),section["octaveShift"]==nil || (-2...2).contains(section["octaveShift"] as? Int ?? 999) else {
                     try fail("\(title): replacement requires a valid library sound and supported split/level/pan/transpose settings. No source sound was invented.")
                 }
+                guard entry.sharedProcessing==nil else{try fail("This saved sound includes shared buses. Load it as a standalone strip, or choose its underlying instrument for this replacement; its processing was not discarded.")}
                 prepared.name=ImportedSoundNames.text(sound.name) ?? soundName;source.name=prepared.name
                 prepared.external=sound;prepared.pluginState=entry.layer?.pluginState
                 prepared.channelSettings=entry.layer?.channelSettings ?? ChannelSettings()

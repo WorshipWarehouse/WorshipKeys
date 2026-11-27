@@ -73,3 +73,14 @@ Schema 5 adds a versioned performance-deconstruction report: original instrument
 A schema 4 reader cannot edit schema 5 sessions. Keep the existing recovery copies for an intentional downgrade.
 
 Schema 6 adds component classifications, scope/destination mappings and normalized original strip settings to performance-deconstruction reports (report version 2). The reader retains version-1 reports without inventing missing classifications. Schemas 1–5 remain readable; older schema-5 applications refuse schema 6 before interpreting its richer metadata.
+
+## Schema 13 — 27 November 2026
+
+The current supported boundary is schema 1 through schema 13. Schema 10 records
+typed source topology, schema 11 a saved native shared chain, schema 12 separate
+shared stages and feed-forward links, and schema 13 explicit source-effect review
+bindings (report version 5). New audible semantics cannot claim an older schema.
+Older sessions migrate without inventing these optional fields. Future-version
+refusal, byte-preserving backups and recovery/ autosave protection remain in force.
+Standalone library sounds may carry a value-copy snapshot of their connected
+shared buses; loading clones the bus IDs and rebinds only the selected strip.

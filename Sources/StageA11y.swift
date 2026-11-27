@@ -90,10 +90,12 @@ enum StageA11y {
     /// The release palette. These are the only colour definitions: `StageTheme`
     /// builds SwiftUI colours from them instead of carrying its own copies.
     enum Palette {
-        static let base=StageRGB(0.065, 0.071, 0.11)
-        static let panel=StageRGB(0.14, 0.15, 0.21)
-        static let raised=StageRGB(0.23, 0.26, 0.36)
-        static let selected=StageRGB(0.64, 0.76, 0.94)
+        // Neutral Signal ramp adapted from Churchfront Kit cc9f739 (Apache-2.0).
+        // See Licenses/Churchfront-Apache-2.0.txt and Churchfront-NOTICE.txt.
+        static let base=StageRGB(18.0/255, 18.0/255, 18.0/255)
+        static let panel=StageRGB(28.0/255, 28.0/255, 28.0/255)
+        static let raised=StageRGB(46.0/255, 46.0/255, 46.0/255)
+        static let selected=StageRGB(202.0/255, 231.0/255, 249.0/255)
         static let white=StageRGB(1, 1, 1)
         static let black=StageRGB(0, 0, 0)
         /// Unpressed button fill: `raised` at 65 % over `base`.

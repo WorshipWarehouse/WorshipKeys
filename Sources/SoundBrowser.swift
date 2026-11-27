@@ -426,7 +426,7 @@ struct SoundBrowser: View {
         guard let selection,selection.playable,selection.destination == nil else{return}
         var layer=selection.entry?.layer ?? Layer(name:selection.name,instrument:-1,gain:0.6)
         layer.external=layer.external ?? selection.entry?.sound ?? selection.external
-        auditionToken=store.auditionLibrarySound(index,layer)
+        auditionToken=store.auditionLibrarySound(index,layer,sharedProcessing:selection.entry?.sharedProcessing)
     }
     private func previewRange() {
         guard let selection,selection.playable else{store.previewLibraryRange(index,nil);return}

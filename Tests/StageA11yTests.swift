@@ -18,10 +18,10 @@ import Foundation
   assert(StageA11y.Palette.base.isInGamut && StageA11y.Palette.selected.isInGamut)
   // The release palette is fixed here so a silent colour change has to update the
   // measured record in Docs/ACCESSIBILITY.md instead of slipping through.
-  assert(StageA11y.Palette.base==StageRGB(0.065,0.071,0.11))
-  assert(StageA11y.Palette.panel==StageRGB(0.14,0.15,0.21))
-  assert(StageA11y.Palette.raised==StageRGB(0.23,0.26,0.36))
-  assert(StageA11y.Palette.selected==StageRGB(0.64,0.76,0.94))
+  assert(StageA11y.Palette.base==StageRGB(18.0/255,18.0/255,18.0/255))
+  assert(StageA11y.Palette.panel==StageRGB(28.0/255,28.0/255,28.0/255))
+  assert(StageA11y.Palette.raised==StageRGB(46.0/255,46.0/255,46.0/255))
+  assert(StageA11y.Palette.selected==StageRGB(202.0/255,231.0/255,249.0/255))
   // Every audited pair must clear its own minimum, and the audit cannot shrink.
   let pairs=StageA11y.auditedPairs
   assert(pairs.count==9, "the audited text pairs are a release record; add to the record, do not delete from it")
@@ -112,8 +112,8 @@ import Foundation
   let accents=StageA11y.Palette.accents, panel=StageA11y.Palette.panel
   assert(accents.count==5)
   assert(accents[0]==StageRGB(0.97,0.66,0.28) && accents[1]==StageRGB(0.2,0.77,0.47) && accents[2]==StageRGB(0.24,0.39,0.94))
-  assert(abs(accents[2].contrast(against: panel)-3.03) < 0.01, "blue is the recorded 3.03:1 text failure")
-  assert(abs(accents[3].contrast(against: panel)-3.41) < 0.01, "purple is the recorded 3.41:1 text failure")
+  assert(abs(accents[2].contrast(against: StageRGB(0.14,0.15,0.21))-3.03) < 0.01, "blue is the recorded 3.03:1 text failure")
+  assert(abs(accents[3].contrast(against: StageRGB(0.14,0.15,0.21))-3.41) < 0.01, "purple is the recorded 3.41:1 text failure")
   let accentPairs=StageA11y.auditedAccentText
   assert(accentPairs.count==accents.count)
   for pair in accentPairs {assert(pair.meetsMinimum, "\(pair.name) measures \(pair.ratio):1")}

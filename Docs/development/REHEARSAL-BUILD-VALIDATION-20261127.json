@@ -1,0 +1,1181 @@
+{
+  "version": "0.55.0",
+  "build": 60,
+  "date": "2026-11-27",
+  "counts": {
+    "passed": 172,
+    "skipped": 12
+  },
+  "results": [
+    {
+      "test": "MIDIStartupRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 4.626,
+      "focusedEvidence": "/private/tmp/uwk-rehearsal-final60-core-20261127/results.json"
+    },
+    {
+      "test": "TonicSourceNameTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.724,
+      "focusedEvidence": "/private/tmp/uwk-rehearsal-final60-core-20261127/results.json"
+    },
+    {
+      "test": "SharedPresetDependencyTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.672,
+      "focusedEvidence": "/private/tmp/uwk-rehearsal-final60-core-20261127/results.json"
+    },
+    {
+      "test": "ReviewedNordSharedGraphTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.99
+    },
+    {
+      "test": "SharedBusBranchingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.721
+    },
+    {
+      "test": "SharedBusGraphTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.535
+    },
+    {
+      "test": "SavedSharedProcessingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.72
+    },
+    {
+      "test": "SharedProcessingHostTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.593
+    },
+    {
+      "test": "ReorderedMIDIControlsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.952
+    },
+    {
+      "test": "ReviewedSharedHallWorkflowTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.172
+    },
+    {
+      "test": "AbletonRoutingAdmissionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.175
+    },
+    {
+      "test": "StripRoutingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.754
+    },
+    {
+      "test": "SamplerEnvelopeWorkflowTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.897
+    },
+    {
+      "test": "SamplerEnvelopeEditTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.828
+    },
+    {
+      "test": "ImportedSoundNameGeneralityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.706
+    },
+    {
+      "test": "ImportedSoundNameTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 3.029
+    },
+    {
+      "test": "AbletonPackWorkflowTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.69
+    },
+    {
+      "test": "AbletonPackAudioTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.267
+    },
+    {
+      "test": "AbletonPackTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 6.559
+    },
+    {
+      "test": "AbletonLiveSetTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.113
+    },
+    {
+      "test": "MainStageConcertTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.088
+    },
+    {
+      "test": "NativeBankRestorationTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.928
+    },
+    {
+      "test": "AbletonSamplerControlTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.26
+    },
+    {
+      "test": "AbletonReviewImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 5.146
+    },
+    {
+      "test": "AbletonDeconstructionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.132
+    },
+    {
+      "test": "NordEffectMappingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.215
+    },
+    {
+      "test": "NordProgramTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.317
+    },
+    {
+      "test": "PerformanceDeconstructionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.955
+    },
+    {
+      "test": "StripSoloTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 6.205
+    },
+    {
+      "test": "SoundMeterTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.142
+    },
+    {
+      "test": "ImportedSignalOrderTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.99
+    },
+    {
+      "test": "MetronomeControlTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.995
+    },
+    {
+      "test": "SessionMigrationTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.954
+    },
+    {
+      "test": "HeldNoteSoundEditTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.183
+    },
+    {
+      "test": "PatchRemovalTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.494
+    },
+    {
+      "test": "LiveSessionRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.297
+    },
+    {
+      "test": "TonicRecallAdmissionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.969
+    },
+    {
+      "test": "SetlistResourceAdmissionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 8.098
+    },
+    {
+      "test": "SetlistActivationTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.929
+    },
+    {
+      "test": "SetlistTemplateTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.8
+    },
+    {
+      "test": "SetlistShareTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.851
+    },
+    {
+      "test": "DynamicMIDIRangeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.608
+    },
+    {
+      "test": "AudioDeviceInventoryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.363
+    },
+    {
+      "test": "KeyboardPerformanceSettingsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 3.064
+    },
+    {
+      "test": "PendingAudioUnitLoadTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 6.056
+    },
+    {
+      "test": "AudioOperationCancelTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 3.513
+    },
+    {
+      "test": "ManualAudioStopTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.875
+    },
+    {
+      "test": "SnapshotLifecycleTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 4.392
+    },
+    {
+      "test": "InstrumentCatalogScopeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.716
+    },
+    {
+      "test": "MissingAudioUnitTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.03
+    },
+    {
+      "test": "PluginRecoverySettingsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 7.813
+    },
+    {
+      "test": "ResourceAvailabilityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.116
+    },
+    {
+      "test": "PatchReadinessTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.202
+    },
+    {
+      "test": "SnapshotProcessingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.791
+    },
+    {
+      "test": "AudioUnitCommitTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.24
+    },
+    {
+      "test": "NativeGraphRollbackTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.601
+    },
+    {
+      "test": "MainStageTapeDelayTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.53
+    },
+    {
+      "test": "PersonalSoundPackTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.638
+    },
+    {
+      "test": "MainStageGuidedImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.026
+    },
+    {
+      "test": "MetadataRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.644
+    },
+    {
+      "test": "CatalogRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.628
+    },
+    {
+      "test": "MainStageFaderTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.905
+    },
+    {
+      "test": "NoFactorySoundsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.842
+    },
+    {
+      "test": "SamplerStartupTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.722
+    },
+    {
+      "test": "SetlistPathAliasTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.483
+    },
+    {
+      "test": "StoreTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 6.215,
+      "focusedEvidence": "/private/tmp/uwk-rehearsal-final60-core-20261127/results.json"
+    },
+    {
+      "test": "SnapshotSlotTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.207
+    },
+    {
+      "test": "SessionRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.454
+    },
+    {
+      "test": "SupportDiagnosticsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.506
+    },
+    {
+      "test": "TransactionalImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.651
+    },
+    {
+      "test": "MainStagePreflightTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.636
+    },
+    {
+      "test": "PluginRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.482
+    },
+    {
+      "test": "EffectStressTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.981
+    },
+    {
+      "test": "OutputMeterTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.692
+    },
+    {
+      "test": "MainStageLayerAssemblyTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.59
+    },
+    {
+      "test": "ModulationWheelTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.462
+    },
+    {
+      "test": "AllSoundSlotsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 6.782
+    },
+    {
+      "test": "PatchDraftPlanTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.635
+    },
+    {
+      "test": "ManualMIDIDestinationRefreshTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.574
+    },
+    {
+      "test": "PluginParameterModelTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.575
+    },
+    {
+      "test": "PrimaVerbModelTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.492
+    },
+    {
+      "test": "EffectPresetTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.521
+    },
+    {
+      "test": "DenseHostedTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.628
+    },
+    {
+      "test": "ReverbTransitionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 3.527
+    },
+    {
+      "test": "ExternalGraphTailTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.224
+    },
+    {
+      "test": "LibraryBrowserTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.593
+    },
+    {
+      "test": "SoundRatingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.558
+    },
+    {
+      "test": "LibraryNoteRangeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.573
+    },
+    {
+      "test": "SoundLibraryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.561
+    },
+    {
+      "test": "ImportedSampleContinuityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.653
+    },
+    {
+      "test": "ImportedSoundRetentionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 5.384
+    },
+    {
+      "test": "MainStagePatchTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.699
+    },
+    {
+      "test": "StageKeysSamplerTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.478
+    },
+    {
+      "test": "SamplerAttackTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.548
+    },
+    {
+      "test": "AudioDiagnosticRecorderTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.495
+    },
+    {
+      "test": "InstrumentGainMatchTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 8.867
+    },
+    {
+      "test": "PatchGainTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.8
+    },
+    {
+      "test": "EXSEnvelopeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.653
+    },
+    {
+      "test": "EXSVoiceControlsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 5.349
+    },
+    {
+      "test": "EXSSplitRegionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.685
+    },
+    {
+      "test": "LibraryBackupTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.352
+    },
+    {
+      "test": "TonicPadTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.093,
+      "focusedEvidence": "/private/tmp/uwk-rehearsal-final60-core-20261127/results.json"
+    },
+    {
+      "test": "MainStageProcessingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.972
+    },
+    {
+      "test": "MainStageShapingReportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.553
+    },
+    {
+      "test": "MainStageControllerDefaultsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.768
+    },
+    {
+      "test": "MainStageAudioUnitImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.962
+    },
+    {
+      "test": "EXSReferenceIdentityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.544
+    },
+    {
+      "test": "EXSCrossfadeNeutralTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.54
+    },
+    {
+      "test": "SamplerHostVelocityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.103
+    },
+    {
+      "test": "NativeSamplerGroupTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.898
+    },
+    {
+      "test": "PianoFidelityTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: private piano fixture unset"
+      ],
+      "seconds": 0.507
+    },
+    {
+      "test": "SamplerBoundaryRegressionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.452
+    },
+    {
+      "test": "SamplerStreamingStressTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.896
+    },
+    {
+      "test": "AudioUnitCatalogTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.641
+    },
+    {
+      "test": "MIDISetupTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.53
+    },
+    {
+      "test": "BuiltinEffectUnitTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 2.033
+    },
+    {
+      "test": "NativeCreamCoatTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.594
+    },
+    {
+      "test": "ParallelAudioTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.584
+    },
+    {
+      "test": "PianoHeldNoteTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.531
+    },
+    {
+      "test": "ModelTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.767
+    },
+    {
+      "test": "GrooveTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.455
+    },
+    {
+      "test": "MIDIFXTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.522
+    },
+    {
+      "test": "SnapshotMorphTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.482
+    },
+    {
+      "test": "EXSAmplitudeUpgradeTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: private sampler/source unset"
+      ],
+      "seconds": 0.49
+    },
+    {
+      "test": "EXSResponseUpgradeTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: private response fixture unset"
+      ],
+      "seconds": 0.518
+    },
+    {
+      "test": "EXSVoiceUpgradeTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: private v2 sampler/source fixture unset"
+      ],
+      "seconds": 0.562
+    },
+    {
+      "test": "EXSCaptureCompatibilityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.565
+    },
+    {
+      "test": "EXSImportTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP EXS test: provide scratch directory, installed EXS, and explicit sample root"
+      ],
+      "seconds": 0.494
+    },
+    {
+      "test": "ModernEXSImportTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: provide private EXS fixture and selected sample root"
+      ],
+      "seconds": 0.569
+    },
+    {
+      "test": "ModernEXSPlaybackTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: provide private EXS fixture and selected sample root"
+      ],
+      "seconds": 0.51
+    },
+    {
+      "test": "MainStageAutoConversionTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: private bundled MainStage fixture unset"
+      ],
+      "seconds": 0.573
+    },
+    {
+      "test": "MainStagePackTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: private MainStage pack unset"
+      ],
+      "seconds": 0.593
+    },
+    {
+      "test": "ReferencedMainStageImportTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: provide private source patch and selected sample root"
+      ],
+      "seconds": 0.484
+    },
+    {
+      "test": "ImportedAttackAuditTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP: optional installed-sound audit fixture unset"
+      ],
+      "seconds": 0.567
+    },
+    {
+      "test": "EQBandwidthTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.43
+    },
+    {
+      "test": "PlugAndPlayTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 3.551
+    },
+    {
+      "test": "ProgramChangeOptInTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.452
+    },
+    {
+      "test": "MIDIFXTimerTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.591
+    },
+    {
+      "test": "MIDIAudioTimelineTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.451
+    },
+    {
+      "test": "MIDIDeliveryPolicyTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.44
+    },
+    {
+      "test": "AudioStartupTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.478
+    },
+    {
+      "test": "AudioStartupRecoveryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 8.788
+    },
+    {
+      "test": "ChannelSignalOrderTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.452
+    },
+    {
+      "test": "PatchTranspositionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.479
+    },
+    {
+      "test": "TempoContinuityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.484
+    },
+    {
+      "test": "TranspositionPersistenceTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.706
+    },
+    {
+      "test": "MainStageEffectSelectionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.57
+    },
+    {
+      "test": "MainStageEffectSelectionImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.8
+    },
+    {
+      "test": "MetronomeSettingsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.621
+    },
+    {
+      "test": "PluginInterfaceRequestTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.808
+    },
+    {
+      "test": "LiveSoundChangeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.177
+    },
+    {
+      "test": "NativeLoadFailureTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.164
+    },
+    {
+      "test": "GraphCompletionFailureTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.819
+    },
+    {
+      "test": "AudioGraphTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.974
+    },
+    {
+      "test": "SetlistLibraryTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.603
+    },
+    {
+      "test": "MIDIInputTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.335
+    },
+    {
+      "test": "ExternalMIDITests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.569
+    },
+    {
+      "test": "LibraryRepairTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.046
+    },
+    {
+      "test": "StageA11yTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.49,
+      "focusedEvidence": "/private/tmp/uwk-rehearsal-final60-core-20261127/results.json"
+    },
+    {
+      "test": "PluginEditorModelTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.577
+    },
+    {
+      "test": "NordPianoInspectionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.616
+    },
+    {
+      "test": "NordPianoDecodeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.618
+    },
+    {
+      "test": "NordNativeImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.098
+    },
+    {
+      "test": "NordImportFailureTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.073
+    },
+    {
+      "test": "NordBundleTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.939
+    },
+    {
+      "test": "NordNativeMappingTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.668
+    },
+    {
+      "test": "AudioEffectCatalogTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.461
+    },
+    {
+      "test": "EXSDependencyTests",
+      "status": "skipped",
+      "passed": null,
+      "reasons": [
+        "SKIP EXS dependency test: provide an installed EXS and its authorized sample root"
+      ],
+      "seconds": 0.45
+    },
+    {
+      "test": "SoundFavoriteTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.649
+    },
+    {
+      "test": "SetlistRecoveryStateTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.305
+    },
+    {
+      "test": "SessionSchemaVersionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.671
+    },
+    {
+      "test": "LibraryBulkImportTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.818
+    },
+    {
+      "test": "LibraryOrderPersistenceTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.517
+    },
+    {
+      "test": "MIDIPitchBendTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.707
+    },
+    {
+      "test": "DelayIndependentLevelsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.185
+    },
+    {
+      "test": "DelayTempoTransitionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.18
+    },
+    {
+      "test": "AudioEffectsTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.744
+    },
+    {
+      "test": "ChannelDSPTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.191
+    },
+    {
+      "test": "ChannelPanicTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.186
+    },
+    {
+      "test": "RackTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.392
+    },
+    {
+      "test": "SynthTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.806
+    },
+    {
+      "test": "MetronomeTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.216
+    },
+    {
+      "test": "NativeSoundOrderTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.179
+    },
+    {
+      "test": "CompressorResponseTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.489
+    }
+  ],
+  "evidence": [
+    {
+      "path": "/private/tmp/uwk-rehearsal-final60-complete-20261127.log",
+      "sha256": "6fc876c1c03ba2db021152d2aeeb837525e4ad3ff8a030ed7c61fe6a1e3bcdae"
+    },
+    {
+      "path": "/private/tmp/uwk-rehearsal-final60-mac-20261127.log",
+      "sha256": "50fe188ed7b4c35e6dba7509f0625d36e2f0ba24f67d3ff9e8cf92196c36b767"
+    },
+    {
+      "path": "/private/tmp/uwk-rehearsal-final60-simulator-20261127.log",
+      "sha256": "0b4491cecb03db9d300632c2f3f8405f5669d0584a3085c44395dd41def7b0f5"
+    },
+    {
+      "path": "/private/tmp/uwk-rehearsal-reverb-20261127.log",
+      "sha256": "1f8f2ca16b13dfe3e1b030c6c31f2ffb6272da792f160b34c6e3edacd85104af"
+    }
+  ],
+  "limitations": [
+    "Twelve private fixture tests skipped; not counted as passes.",
+    "Physical keyboard/sustain, calibrated round-trip latency and prolonged live-rig soak pending.",
+    "Unsigned local rehearsal artifact; public distribution qualification pending.",
+    "Earlier build59 batch had KeyboardPerformanceSettingsTests and StoreTests failures; each passed isolated. Final build60 complete plan passed without retry."
+  ]
+}

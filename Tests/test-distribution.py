@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 tool = Path(__file__).resolve().parents[1] / 'Tools/check-distribution.py'
-notices = ('StageKeys-MIT.txt','Airwindows-MIT.txt', 'EXS-Parser-MIT.md', 'Drawbar-BSD-3-Clause.txt','DaisySP-MIT.txt','Signalsmith-DSP-MIT.txt', 'StageKeys-Dense-Reverb-MIT.txt', 'OFL.txt')
+notices = ('StageKeys-MIT.txt','Airwindows-MIT.txt', 'EXS-Parser-MIT.md', 'Drawbar-BSD-3-Clause.txt','DaisySP-MIT.txt','Signalsmith-DSP-MIT.txt', 'StageKeys-Dense-Reverb-MIT.txt', 'Churchfront-Apache-2.0.txt','Churchfront-NOTICE.txt','Psalm-Stage-BSD-3-Clause.txt','OFL.txt')
 
 repo = tool.parent.parent
 assert (repo / 'LICENSE').read_bytes() == (repo / 'Licenses/StageKeys-MIT.txt').read_bytes(), 'Bundled MIT text drifted from root license'

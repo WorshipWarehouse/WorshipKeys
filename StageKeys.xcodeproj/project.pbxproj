@@ -158,6 +158,12 @@
 		E896DBFDA10D53C590280E7F /* StageKeys-Dense-Reverb-MIT.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8533AD9834ADBBCA548AE766 /* StageKeys-Dense-Reverb-MIT.txt */; };
 		221E3016254520D752B9E8BD /* PluginParameterModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A8CF0235954C0E1765726C /* PluginParameterModel.swift */; };
 		6659CF1383E7686988E5E1C1 /* PluginParameterModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A8CF0235954C0E1765726C /* PluginParameterModel.swift */; };
+		CF2026112700000000000101 /* Churchfront-Apache-2.0.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000001 /* Churchfront-Apache-2.0.txt */; };
+		CF2026112700000000000201 /* Churchfront-Apache-2.0.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000001 /* Churchfront-Apache-2.0.txt */; };
+		CF2026112700000000000102 /* Churchfront-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000002 /* Churchfront-NOTICE.txt */; };
+		CF2026112700000000000202 /* Churchfront-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000002 /* Churchfront-NOTICE.txt */; };
+		CF2026112700000000000103 /* Psalm-Stage-BSD-3-Clause.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000003 /* Psalm-Stage-BSD-3-Clause.txt */; };
+		CF2026112700000000000203 /* Psalm-Stage-BSD-3-Clause.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000003 /* Psalm-Stage-BSD-3-Clause.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -241,6 +247,9 @@
 		FE199D254288342CC8E4434F /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		8533AD9834ADBBCA548AE766 /* StageKeys-Dense-Reverb-MIT.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "StageKeys-Dense-Reverb-MIT.txt"; sourceTree = "<group>"; };
 		50A8CF0235954C0E1765726C /* PluginParameterModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginParameterModel.swift; sourceTree = "<group>"; };
+		CF2026112700000000000001 /* Churchfront-Apache-2.0.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Churchfront-Apache-2.0.txt"; sourceTree = "<group>"; };
+		CF2026112700000000000002 /* Churchfront-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Churchfront-NOTICE.txt"; sourceTree = "<group>"; };
+		CF2026112700000000000003 /* Psalm-Stage-BSD-3-Clause.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Psalm-Stage-BSD-3-Clause.txt"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -286,6 +295,9 @@
 				CFB410416D53204E71F7C3D7 /* Drawbar-BSD-3-Clause.txt */,
 				CFB410416D53204E71F7C3D8 /* DaisySP-MIT.txt */,
 				CFB410416D53204E71F7C3D9 /* Signalsmith-DSP-MIT.txt */,
+				CF2026112700000000000003 /* Psalm-Stage-BSD-3-Clause.txt */,
+				CF2026112700000000000002 /* Churchfront-NOTICE.txt */,
+				CF2026112700000000000001 /* Churchfront-Apache-2.0.txt */,
 			);
 			path = Licenses;
 			sourceTree = "<group>";
@@ -486,6 +498,9 @@
 				FACD85820BEFDE0E65386E3B /* Drawbar-BSD-3-Clause.txt in Resources */,
 				FACD85820BEFDE0E65386E38 /* DaisySP-MIT.txt in Resources */,
 				FACD85820BEFDE0E65386E39 /* Signalsmith-DSP-MIT.txt in Resources */,
+				CF2026112700000000000103 /* Psalm-Stage-BSD-3-Clause.txt in Resources */,
+				CF2026112700000000000102 /* Churchfront-NOTICE.txt in Resources */,
+				CF2026112700000000000101 /* Churchfront-Apache-2.0.txt in Resources */,
 				43BEEAD5F32858CBE1D15390 /* IBMPlexSans-Bold.ttf in Resources */,
 				9390F437E14C43D331CE990B /* IBMPlexSans-Regular.ttf in Resources */,
 				29A0434794956478ED9DF52F /* IBMPlexSans-SemiBold.ttf in Resources */,
@@ -506,6 +521,9 @@
 				62E6379C6EF8630C450EFBCC /* Drawbar-BSD-3-Clause.txt in Resources */,
 				62E6379C6EF8630C450EFBC8 /* DaisySP-MIT.txt in Resources */,
 				62E6379C6EF8630C450EFBC9 /* Signalsmith-DSP-MIT.txt in Resources */,
+				CF2026112700000000000203 /* Psalm-Stage-BSD-3-Clause.txt in Resources */,
+				CF2026112700000000000202 /* Churchfront-NOTICE.txt in Resources */,
+				CF2026112700000000000201 /* Churchfront-Apache-2.0.txt in Resources */,
 				B1D2C0303B3EBD357A3237FD /* IBMPlexSans-Bold.ttf in Resources */,
 				5FC121D86AE7721D0C6436FF /* IBMPlexSans-Regular.ttf in Resources */,
 				5880ACCB6A3F70B1F11D9C6F /* IBMPlexSans-SemiBold.ttf in Resources */,
@@ -728,7 +746,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 58;
+				CURRENT_PROJECT_VERSION = 60;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -754,7 +772,7 @@
 					"IBMPlexSans-SemiBold.ttf",
 					"IBMPlexSans-Bold.ttf",
 				);
-				MARKETING_VERSION = 0.54.0;
+				MARKETING_VERSION = 0.55.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -843,7 +861,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 58;
+				CURRENT_PROJECT_VERSION = 60;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -863,7 +881,7 @@
 					"IBMPlexSans-SemiBold.ttf",
 					"IBMPlexSans-Bold.ttf",
 				);
-				MARKETING_VERSION = 0.54.0;
+				MARKETING_VERSION = 0.55.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

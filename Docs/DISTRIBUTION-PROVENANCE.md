@@ -26,3 +26,19 @@ The development Mac currently has no valid signing identities. Public signing/no
 Personal portable libraries (`.stagekeyspack`) are private content, not application resources. The gate refuses that extension in source, untracked addable files and built bundles, case-insensitively, including content nested beneath a package directory. Format documentation in normal source/Markdown files remains allowed. This is a distribution backstop for #87, not an implemented export/archive reader or authorization to share a vendor library.
 
 The no-sounds product rule also excludes synthesized factory presets and demo seeding. Product Swift cannot expose `builtin-` catalog entries, the removed factory voice-name set, or a direct C musical note-on route. Built bundles are streamed for factory catalog markers without loading whole binaries into memory. Generated fixtures live only in test data; app targets never compile Tests/FixtureSupport.swift. The clean-profile runtime regression enforces empty/silent startup as well as sample-asset exclusion; see FIRST-RUN.md.
+
+## User-selected open-source references — 27 November 2026
+
+- Churchfront/churchfront-kit `cc9f739c088acce59628eba72f8b024e62bf995c`: only
+  neutral SignalColor.Hex surface/accent values are adapted in StageA11y.Palette.
+  Apache 2.0 and upstream NOTICE are retained and bundled. No Churchfront branding,
+  NDI code/runtime or Figtree font was added.
+- adedayo/psalm-stage `79b73533213d24a9106de2261931d5de88cbe0e2`: harmonic
+  archetype formulas/phase seeding are adapted in the optional standalone
+  Tools/CreateAmbientPadLibrary.swift generator. Its BSD 3-Clause notice is retained
+  and accompanies generated output. The app contains no generated pad audio;
+  optional user-library instruments are produced outside the checkout and bundle.
+
+The local rehearsal app and copied user profile are separate outputs. Private
+profile/sample content is never part of the app bundle or Git commit. Public
+signing/notarization and physical live-rig qualification remain separate gates.

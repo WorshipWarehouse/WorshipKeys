@@ -201,3 +201,28 @@ claimed as verified:
 ## macOS audit correction
 
 The initial PR omitted StageA11y.swift from both committed Xcode targets, although the standalone library runner compiled it. It is now registered in both targets and the Python source audit is included in hosted processing CI. The 11 pt floor and 28 pt pointer threshold are project audit policies, not proof of universal readability or accessibility compliance. Ratios above cover selected source-color pairs, not every rendered state.
+
+## Neutral performance palette — 27 November 2026
+
+The current Churchfront-inspired dark ramp uses #121212 base, #1C1C1C panels,
+#2E2E2E raised controls and #CAE7F9 selection. Values are adapted from SignalColor
+at Churchfront Kit revision cc9f739 (Apache 2.0); scoped notices are bundled.
+IBM Plex typography and the StageKeys icon remain in use. The older tables above
+are historical witnesses, including the original blue/purple failures. Current
+measured values from StageA11y.auditedPairs are:
+
+| Pair | Current ratio | Required |
+| --- | --- | --- |
+| Primary label on the app background | 15.19:1 | 4.5:1 |
+| Primary label on a panel | 13.95:1 | 4.5:1 |
+| Primary label on a raised surface | 11.30:1 | 4.5:1 |
+| Button label on the default button fill | 12.77:1 | 4.5:1 |
+| Selected button label on the selection fill | 14.55:1 | 4.5:1 |
+| Accent value text on a panel | 13.24:1 | 4.5:1 |
+| Secondary label on a panel | 6.85:1 | 4.5:1 |
+| Piano octave label on a white key | 5.26:1 | 4.5:1 |
+| Selected key and Tonic root fill against the background | 14.55:1 | 3.0:1 |
+
+All existing minimum contrast/hit-target/type floors remain enforced. The exact
+new palette is pinned in StageA11yTests; the historic failing accent measurements
+use their historic panel value rather than pretending that value is still current.

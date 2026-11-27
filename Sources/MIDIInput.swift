@@ -33,6 +33,11 @@ final class MIDIInput {
     private var port = MIDIPortRef()
     private var connected: [MIDIEndpointRef: Int32] = [:]
     private var poll: Timer?
+    private var wantsStart=false
+    #if DEBUG
+    var debugStartupFailure:(()->OSStatus?)?
+    var debugReady:Bool {client != 0 && port != 0}
+    #endif
     private var refreshWork: DispatchWorkItem?
     private var lastError: String?
     /// Endpoints that belong to this app (its virtual output) are never opened as
@@ -59,7 +64,18 @@ final class MIDIInput {
     }
     func start() {
         precondition(Thread.isMainThread)
+        wantsStart=true
+        if poll==nil {
+            let timer=Timer(timeInterval:1,repeats:true){[weak self] _ in
+                guard let self,self.wantsStart else{return}
+                if self.client==0 {self.start()} else {self.refresh()}
+            }
+            RunLoop.main.add(timer,forMode:.common);poll=timer
+        }
         guard client == 0 else { refresh(); return }
+        #if DEBUG
+        if let error=debugStartupFailure?() {report("Could not start MIDI (\(error)). Retrying automatically.");return}
+        #endif
         var result = MIDIClientCreateWithBlock("StageKeys Input" as CFString, &client) { [weak self] notification in
             switch notification.pointee.messageID {
             case .msgObjectAdded, .msgObjectRemoved, .msgSetupChanged, .msgPropertyChanged, .msgIOError:
@@ -67,7 +83,7 @@ final class MIDIInput {
             default: break
             }
         }
-        guard result == noErr else { report("Could not start MIDI (\(result))."); return }
+        guard result == noErr else {if client != 0 {MIDIClientDispose(client);client=0};report("Could not start MIDI (\(result)). Retrying automatically."); return }
         result = MIDIInputPortCreateWithProtocol(client, "StageKeys Keyboard Input" as CFString, ._1_0, &port) { [weak self] list, refCon in
             guard let self, let refCon else { return }
             let endpoint = MIDIEndpointRef(UInt(bitPattern: refCon))
@@ -81,9 +97,8 @@ final class MIDIInput {
             report("Could not open MIDI input (\(result))."); return
         }
         refresh()
-        // Some USB drivers miss a setup notification after sleep/reconnection.
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
-        RunLoop.main.add(timer, forMode: .common); poll = timer
+        // The same bounded poll also catches missed USB setup notifications.
+
     }
     /// Ignore this app's own virtual output endpoints (by unique ID, so a renamed
     /// port is still excluded) and drop any existing connection to them.
@@ -170,6 +185,7 @@ final class MIDIInput {
     }
     func stop() {
         precondition(Thread.isMainThread)
+        wantsStart=false
         refreshWork?.cancel(); poll?.invalidate(); poll=nil
         for (endpoint,id) in connected { MIDIPortDisconnectSource(port,endpoint); onDisconnect?(id) }
         connected.removeAll(); sources=[]

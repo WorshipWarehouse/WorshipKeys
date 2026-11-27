@@ -16,6 +16,7 @@ struct LibrarySound: Codable, Identifiable, Equatable {
     var sourceTagsApplied:Bool?
     var originalInstrument:StageKeysSampler.Original?
     var managedFileSHA256:String?
+    var sharedProcessing:SharedProcessingGraphPlan?
 }
 
 /// User-owned sounds stay outside the application bundle and survive upgrades.
@@ -200,14 +201,22 @@ struct SoundLibrary {
     /// library action. Ordinary sound imports and exports use the same locked
     /// append operation.
     @discardableResult
-    func exportSound(_ source: Layer, name: String? = nil) throws -> LibrarySound {
+    func exportSound(_ source: Layer, name: String? = nil, sharedProcessing:SharedProcessingGraphPlan? = nil) throws -> LibrarySound {
         let title = (name ?? source.name).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.count <= 200, source.name.count <= 200 else { throw SetlistError.invalid }
         guard source.loaded || source.instrument >= 0 else { throw SetlistError.invalid }
         var layer = source
         layer.id = UUID()
         layer.name = title
-        let entry = LibrarySound(id: UUID().uuidString, name: title, collection: "My Sounds", sound: layer.external, layer: layer)
+        var dependency=sharedProcessing
+        guard dependency.map({$0.valid(layers:[source])}) ?? true else{throw SetlistError.invalid}
+        if dependency != nil {
+            for i in dependency!.stages.indices {
+                for j in dependency!.stages[i].inputs.indices {dependency!.stages[i].inputs[j].layerID=layer.id}
+            }
+            guard dependency!.valid(layers:[layer]) else{throw SetlistError.invalid}
+        }
+        let entry = LibrarySound(id: UUID().uuidString, name: title, collection: "My Sounds", sound: layer.external, layer: layer,conversionNotes:dependency==nil ? nil:["Includes connected shared effects. Loading this standalone sound creates independent shared-bus copies."],sharedProcessing:dependency)
         try append(entry)
         return entry
     }
@@ -275,6 +284,7 @@ struct SoundLibrary {
     static func validate(_ entries: [LibrarySound]) throws {
         guard entries.count <= 4096, Set(entries.map(\.id)).count == entries.count else { throw SetlistError.invalid }
         for entry in entries {
+            guard entry.sharedProcessing.map({plan in entry.layer.map{plan.valid(layers:[$0])} ?? false}) ?? true else{throw SetlistError.invalid}
             guard !entry.id.isEmpty, entry.id.count <= 256, !entry.name.isEmpty, entry.name.count <= 200, entry.collection.count <= 200 else { throw SetlistError.invalid }
             if let digest=entry.managedFileSHA256 {
                 guard digest.count==64,digest.allSatisfy({$0.isHexDigit && !$0.isUppercase}) else {throw SetlistError.invalid}

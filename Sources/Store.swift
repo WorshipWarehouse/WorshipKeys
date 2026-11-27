@@ -176,7 +176,7 @@ final class PerformanceStore: ObservableObject {
     @Published var tonic: Int?
     @Published var tonicLastRoot=0
     @Published var tonicTimbre=0 {didSet{if oldValue != tonicTimbre {restartTonic()}}}
-    @Published var tonicSound:ExternalSound? {didSet{if oldValue != tonicSound {restartTonic()}}}
+    @Published var tonicSound:ExternalSound? {didSet{if oldValue != tonicSound {refreshTonicSourceNames();restartTonic()}}}
     @Published var tonicVelocitySelector=false
     @Published private(set) var tonicSoundLoading=false
     private var tonicLoadGeneration=UUID()
@@ -194,9 +194,19 @@ final class PerformanceStore: ObservableObject {
         if state.enabled && tonicSound != nil {if let previous=tonic,previous != state.root {stopTonicNotes(previous)};if tonic != state.root {tonic=state.root;playTonicNotes(state.root)}}
         else if let previous=tonic {stopTonicNotes(previous);tonic=nil}
     }
-    var tonicNames:[String] {tonicVelocitySelector ? ["Warm","Bright","Dark","Choir","Organ","Guitar","Strings","Pure","Evolving","Rev Piano","Simple","Classic"]:[tonicSound?.name ?? "Choose Sound"]}
-    var tonicLabel:String {tonicSound == nil ? "Choose Sound":"\(tonicTimbre+1). \(tonicNames[min(max(0,tonicTimbre),tonicNames.count-1)])"}
-
+    private var tonicSourceNames:[String]=[]
+    private func refreshTonicSourceNames() {
+        tonicSourceNames=[]
+        guard let sound=tonicSound,let library=audio.externalRack?.libraryURL,
+              let map=try? StageKeysSampler.map(sound,library:library),StageKeysSampler.tonicVelocitySelector(map)==true else{return}
+        tonicSourceNames=map.zones.sorted{$0.velocityLow<$1.velocityLow}.map{ImportedSoundNames.file($0.sample) ?? "Velocity \($0.velocityLow)"}
+    }
+    var tonicNames:[String] {tonicVelocitySelector ? (tonicSourceNames.count==12 ? tonicSourceNames:(1...12).map{"Velocity \($0)"}):[tonicSound?.name ?? "Choose Sound"]}
+    var tonicLabel:String {
+        guard tonicSound != nil else{return "Choose Sound"}
+        let index=min(max(0,tonicTimbre),tonicNames.count-1)
+        return "\(index+1). "+tonicNames[index]
+    }
     @Published var tonicGain: Float = 0.32 { didSet { audio.gain(15, tonicGain) } }
     @Published var master: Float = 0.7 { didSet { audio.master(master) } }
     @Published var reverb: Float = 22 { didSet { audio.space(reverb) } }
@@ -455,6 +465,7 @@ final class PerformanceStore: ObservableObject {
         var retainPluginState = false
         var draft: Layer
         var isolatedLibrary = false
+        var sharedGraphChanged=false
     }
     private var audition: Audition?
     func saveEffectPreset(_ effect:AudioEffect,name:String) {
@@ -553,12 +564,16 @@ final class PerformanceStore: ObservableObject {
         }
         synchronizeSolo()
         let original=patch.layers[session.index]
+        if session.sharedGraphChanged {
+            do {try audio.configureSharedProcessingGraph(patch.effectiveSharedProcessing,layers:patch.layers)}
+            catch {audio.rejectPatchChange(error);message=error.localizedDescription;return}
+        }
         configureMIDI(session.index,original); audio.configure(session.index,original)
         audio.gain(session.index,original.loaded && !original.muted ? original.gain : 0)
         if session.isolatedLibrary {for (i,layer) in patch.layers.enumerated() where i != session.index {audio.gain(i,layer.loaded && !layer.muted ? layer.gain:0)};audio.gain(15,tonicGain)}
         updateToneFilters(); applySustain()
     }
-    @discardableResult func auditionLibrarySound(_ index:Int,_ layer:Layer)->UUID? {
+    @discardableResult func auditionLibrarySound(_ index:Int,_ layer:Layer,sharedProcessing:SharedProcessingGraphPlan? = nil)->UUID? {
         guard started && audio.running else { message = "Start audio before auditioning a sound."; return nil }
         guard !patchLoading else { message = "Wait for the patch to finish loading before auditioning a sound."; return nil }
         guard patch.layers.indices.contains(index) else { return nil }
@@ -566,10 +581,19 @@ final class PerformanceStore: ObservableObject {
         guard (try? validation.validate()) != nil else { message = "The sound contains unsupported or invalid settings."; return nil }
         do { try audio.prepareSoundChange(index, layer, revalidateResources: true) }
         catch { message = error.localizedDescription; return nil }
+        guard sharedProcessing.map({$0.valid(layers:[layer])}) ?? true else{message="This sound has invalid shared processing dependencies.";return nil}
+        let previewGraph=SharedProcessingGraphPlan.loadingPreset(sharedProcessing,for:patch.layers[index].id,into:patch.effectiveSharedProcessing)
+        var preview=layer;preview.id=patch.layers[index].id
+        var candidate=patch;candidate.layers[index]=preview;candidate.sharedProcessing=nil;candidate.sharedProcessingGraph=previewGraph
+        var check=Setlist();check.patches=[candidate]
+        guard (try? check.validate()) != nil else{message="This audition exceeds the shared processing limits.";return nil}
         guard let token=beginAudition(index) else{return nil}
+        audition?.sharedGraphChanged=true
+        do {try audio.configureSharedProcessingGraph(previewGraph,layers:candidate.layers)}
+        catch {message=error.localizedDescription;endAudition(token);return nil}
         panic();audition?.isolatedLibrary=true
         for i in patch.layers.indices where i != index {audio.gain(i,0)}
-        audio.gain(15,0);audio.gain(index,0,seconds:0);audio.setSoloChannels([]);previewLayer(index,layer,token:token)
+        audio.gain(15,0);audio.gain(index,0,seconds:0);audio.setSoloChannels([]);previewLayer(index,preview,token:token)
         return token
     }
     func cancelAudition() { endAudition(audition?.token) }
@@ -1664,9 +1688,11 @@ final class PerformanceStore: ObservableObject {
         var openEditor = false
     }
     private var pendingLayerCommits: [Int: PendingLayerCommit] = [:]
-    func commitLayer(_ index: Int, _ layer: Layer, preserveHeldNotes: Bool = false) {
+    func commitLayer(_ index: Int, _ layer: Layer, preserveHeldNotes: Bool = false, sharedProcessing:SharedProcessingGraphPlan? = nil, replaceSharedProcessing:Bool=false) {
         guard patch.layers.indices.contains(index) else{return}
         var validation=Setlist();validation.patches=[Patch(name:"Sound Edit",layers:[layer],snapshots:[])]
+        let oldGraph=patch.effectiveSharedProcessing
+        if replaceSharedProcessing {var candidate=patch;candidate.layers[index]=layer;candidate.sharedProcessing=nil;candidate.sharedProcessingGraph=sharedProcessing;validation.patches=[candidate]}
         guard (try? validation.validate()) != nil else{message="The sound edit contains unsupported or invalid settings. The previous sound was retained.";return}
         do { try audio.prepareSoundChange(index, layer, checkInstallation: started || audio.running) }
         catch { message = error.localizedDescription; return }
@@ -1675,7 +1701,7 @@ final class PerformanceStore: ObservableObject {
         let previous = patch.layers[index]
         if !started && !audio.running {
             audio.prepareOfflineEditing()
-            finishLayerCommit(index, layer, previous: previous, preserveHeldNotes: preserveHeldNotes)
+            finishLayerAndGraph(index,layer,previous:previous,preserveHeldNotes:preserveHeldNotes,sharedProcessing:sharedProcessing,replaceSharedProcessing:replaceSharedProcessing)
             return
         }
         if layer.external?.kind == .audioUnit {
@@ -1684,19 +1710,36 @@ final class PerformanceStore: ObservableObject {
             audio.configure(index, layer, shouldInstall: { [weak self] in
                 guard let self else { return false }
                 return self.pendingLayerCommits[index]?.token == pending.token && self.patch.id == pending.patchID &&
-                    self.patch.layers.indices.contains(index) && self.patch.layers[index] == previous
+                    self.patch.layers.indices.contains(index) && self.patch.layers[index] == previous && (!replaceSharedProcessing || self.patch.effectiveSharedProcessing==oldGraph)
             }) { [weak self] success in
                 guard let self, let current = self.pendingLayerCommits[index], current.token == pending.token else { return }
                 self.pendingLayerCommits[index] = nil
                 guard success, self.patch.id == pending.patchID, self.patch.layers.indices.contains(index),
                       self.patch.layers[index] == previous else { return }
-                self.finishLayerCommit(index, layer, previous: previous, preserveHeldNotes: preserveHeldNotes)
+                guard !replaceSharedProcessing || self.patch.effectiveSharedProcessing==oldGraph else{return}
+                if replaceSharedProcessing {
+                    do {var layers=self.patch.layers;layers[index]=layer;try self.audio.withGraphChanges{try self.audio.configureSharedProcessingGraph(sharedProcessing,layers:layers)}}
+                    catch {self.audio.rejectPatchChange(error);self.message=error.localizedDescription;return}
+                }
+                self.finishLayerAndGraph(index,layer,previous:previous,preserveHeldNotes:preserveHeldNotes,sharedProcessing:sharedProcessing,replaceSharedProcessing:replaceSharedProcessing)
                 if current.openEditor { self.requestPluginInterface(index); self.pluginInterfaceReady = UUID() }
             }
             return
         }
-        guard audio.configure(index, layer) else { return }
-        finishLayerCommit(index, layer, previous: previous, preserveHeldNotes: preserveHeldNotes)
+        if replaceSharedProcessing {
+            do {
+                var layers=patch.layers;layers[index]=layer
+                try audio.withGraphChanges {
+                    try audio.configureSharedProcessingGraph(sharedProcessing,layers:layers)
+                    guard audio.configure(index,layer) else{throw ExternalInstrumentError.unsupportedFormat}
+                }
+            } catch {message=error.localizedDescription;return}
+        } else {guard audio.configure(index, layer) else { return }}
+        finishLayerAndGraph(index,layer,previous:previous,preserveHeldNotes:preserveHeldNotes,sharedProcessing:sharedProcessing,replaceSharedProcessing:replaceSharedProcessing)
+    }
+    private func finishLayerAndGraph(_ index:Int,_ layer:Layer,previous:Layer,preserveHeldNotes:Bool,sharedProcessing:SharedProcessingGraphPlan?,replaceSharedProcessing:Bool) {
+        if replaceSharedProcessing {setlist.patches[selected].sharedProcessingGraph=sharedProcessing;setlist.patches[selected].sharedProcessing=nil}
+        finishLayerCommit(index,layer,previous:previous,preserveHeldNotes:preserveHeldNotes)
     }
     private func finishLayerCommit(_ index: Int, _ layer: Layer, previous: Layer, preserveHeldNotes: Bool = false) {
         let sourceChanged = previous.instrument != layer.instrument || previous.external != layer.external || previous.midiDestinationID != layer.midiDestinationID
@@ -3338,15 +3381,20 @@ final class PerformanceStore: ObservableObject {
             var validation = Setlist(); validation.patches = [Patch(name: "Library Validation", layers: [layer], snapshots: [])]
             try validation.validate()
             let library = SoundLibrary(url: saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json"))
-            let saved = try library.exportSound(layer)
+            let saved = try library.exportSound(layer,sharedProcessing:patch.effectiveSharedProcessing?.dependency(for:source.id))
             librarySounds = try library.read()
             refreshLibraryContent()
             return librarySounds.contains { $0.id == saved.id }
         } catch { message = error.localizedDescription; return false }
     }
     func addLibrarySound(_ entry: LibrarySound, index: Int) {
+        do {try SoundLibrary.validate([entry])}catch{message="The saved sound or its shared effects are invalid; the current sound was retained.";return}
         guard patch.layers.indices.contains(index) else{return}
-        if var layer = entry.layer { if layer.external==nil {layer.external=entry.sound};layer.id = patch.layers[index].id; commitLayer(index, layer); return }
+        if var layer = entry.layer {
+            if layer.external==nil {layer.external=entry.sound};layer.id=patch.layers[index].id
+            let graph=SharedProcessingGraphPlan.loadingPreset(entry.sharedProcessing,for:layer.id,into:patch.effectiveSharedProcessing)
+            commitLayer(index,layer,sharedProcessing:graph,replaceSharedProcessing:true);return
+        }
         if let sound = entry.sound { addExternal(sound, index: index); return }
         #if os(macOS)
         if let path = entry.hostPath, NSWorkspace.shared.open(URL(fileURLWithPath: path)) {

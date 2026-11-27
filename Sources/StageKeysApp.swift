@@ -292,6 +292,7 @@ struct PerformanceView: View {
         VStack(spacing: 10) {
             VStack(spacing: 0) {
                 Button { sheet = .setlists } label: { HStack { Text(store.setlist.name); Spacer(); Image(systemName: "chevron.right") }.padding(14) }.buttonStyle(.plain).font(.subheadline.bold()).background(StageTheme.raised.opacity(0.4))
+                ScrollViewReader { reader in
                 ScrollView {
                     VStack(spacing: 1) {
                         if addingPatch {
@@ -300,13 +301,16 @@ struct PerformanceView: View {
                         } else {
                         ForEach(store.setlist.patches.indices, id: \.self) { i in
                             HStack {
-                                Button { store.choose(i) } label: { Text(store.setlist.patches[i].name).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14) }.buttonStyle(.plain).disabled(store.patchLock)
+                                Button { store.choose(i) } label: { Text(store.setlist.patches[i].name).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14) }.buttonStyle(.plain).disabled(store.patchLock).accessibilityAddTraits(i == store.selected ? .isSelected:[])
                                 if i == store.selected { patchMenu }
                             }.font(StageTheme.font(14, weight: i == store.selected ? .bold : .regular)).padding(.horizontal, 13)
-                                .background(i == store.selected ? StageTheme.raised.opacity(0.6) : Color.clear)
+                                .background(i == store.selected ? StageTheme.raised.opacity(0.6) : Color.clear).id(store.setlist.patches[i].id)
                         }
                     }
                     }
+                }
+                .onAppear {DispatchQueue.main.async {reader.scrollTo(store.patch.id,anchor:.center)}}
+                .onChange(of:store.patch.id){id in reader.scrollTo(id,anchor:.center)}
                 }
                 HStack {
                     Button("Prev") { store.choose(store.selected - 1) }.disabled(store.patchLock || store.selected == 0)
