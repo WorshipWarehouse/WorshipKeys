@@ -36,7 +36,40 @@ import Foundation
         let selected=try NordProgram.preview(bytes,archiveID:archive,effects:[source.id:ids])
         let state=selected.plan.preparedLayers[source.id]!
         assert(state.effects.map(\.kind)==[5,3,13] && state.channelSettings.equalizer[4].frequency==1500 && state.channelSettings.equalizer[1].gain==3)
-        assert(selected.plan.document.sources[1].components!.allSatisfy{$0.scope == .sharedBus && $0.destination == .sourceArchive && $0.effect==nil},"Shared organ effects are never offered as per-strip substitutes")
+        assert(selected.plan.document.sources[1].components!.allSatisfy{$0.scope == .sharedBus && $0.destination == .sourceArchive},"Shared organ effects remain inactive and never become per-strip substitutes")
+        let sharedChorus=selected.plan.document.sources[1].components!.first{$0.kind == .processor}!
+        assert(sharedChorus.name=="mod2" && sharedChorus.effect==c && sharedChorus.sourceEffectIndex==1)
+        let rotor:[String:Any]=["on":true,"drive":"2.9","stop":false,"fast":true,"stopPosition":"front","vibChorusType":"B3 C1"]
+        let nativeRotor=NordProgram.correlate("rotary",rotor)!.effect
+        assert(nativeRotor.kind==14 && nativeRotor.values[0]==2 && abs(nativeRotor.values[4]-0.29)<0.000001)
+        var slow=rotor;slow["fast"]=false;assert(NordProgram.correlate("rotary",slow)!.effect.values[0]==1)
+        var stopped=rotor;stopped["stop"]=true;assert(NordProgram.correlate("rotary",stopped)!.effect.values[0]==0)
+        var rotorOff=rotor;rotorOff["on"]=false;assert(!NordProgram.correlate("rotary",rotorOff)!.effect.enabled)
+        for bad in ["11.0","nan","-1.0"] {var value=rotor;value["drive"]=bad;assert(NordProgram.correlate("rotary",value)==nil)}
+        for missing in ["fast","stop","drive"] {var value=rotor;value.removeValue(forKey:missing);assert(NordProgram.correlate("rotary",value)==nil)}
+        var sharedEnvelope=envelope,sharedProgram=envelope["program"] as! [String:Any]
+        let organA:[String:Any]=["id":"A","kind":"organ","enabled":true,"enabledSceneII":true,"volume":morph("0.0 dB"),"kbZones":"1111","sustainPedal":true,"octaveShift":0]
+        var organB=organA;organB["id"]="B"
+        sharedProgram["layers"]=[section,organA,organB]
+        sharedProgram["organFx"]=["mod1":tremolo,"mod2":chorus,"ampSimEq":eq,"comp":["on":true,"amount":"5.0","response":"fast"],"delay":delay,"reverb":reverb,"rotary":rotor]
+        sharedEnvelope["program"]=sharedProgram
+        let sharedBytes=try JSONSerialization.data(withJSONObject:sharedEnvelope,options:[.sortedKeys])
+        let shared=try NordProgram.preview(sharedBytes,archiveID:archive)
+        let bus=shared.plan.document.sources.first{$0.name=="Organ shared effects"}!,rotaryBus=shared.plan.document.sources.first{$0.name=="Shared rotary"}!
+        let busProcessors=bus.components!.filter{$0.kind == .processor}
+        assert(busProcessors.map(\.name)==["mod1","mod2","ampSimEq","comp","delay","reverb"] && busProcessors.map{$0.sourceEffectIndex!}==Array(0..<6))
+        assert(busProcessors.map{$0.effect?.kind}==[2,5,7,nil,3,13] && busProcessors[3].classification == .unsupported)
+        assert(bus.components!.first!.kind == .routing && bus.components!.first!.effect==nil,"A chain grouping is not a single processor instance")
+        assert(busProcessors.allSatisfy{$0.scope == .sharedBus && $0.destination == .sourceArchive} && bus.upstreamSourceIDs!.count==2)
+        assert(busProcessors[1].parameters["Native Frequency"]=="1.5 Hz" && busProcessors[1].parameters["Native Depth"]=="0.4 fraction")
+        assert(rotaryBus.components![0].effect==nativeRotor && rotaryBus.components![0].parameters["Native Slow Rate"]=="44 rpm")
+        assert(shared.plan.preparedLayers.values.allSatisfy{$0.effects.allSatisfy{$0.kind==0}},"Native bus proposals never silently activate or duplicate onto source strips")
+        do {_ = try NordProgram.preview(sharedBytes,archiveID:archive,effects:[bus.id:Set(busProcessors.map(\.id))]);fatalError("Shared processors admitted as strip selections")}catch{}
+        let repeatShared=try NordProgram.preview(sharedBytes,archiveID:archive)
+        assert(repeatShared.plan.document==shared.plan.document,"Processor IDs and native parameter proposals remain stable")
+        let sharedPatch=try shared.plan.assemble(),sharedDecoded=try JSONDecoder().decode(Patch.self,from:JSONEncoder().encode(sharedPatch))
+        assert(sharedDecoded.deconstruction==sharedPatch.deconstruction)
+        print("PASS shared source FX: six independent organ processor records, stable IDs/order, scoped native proposals, unknown compressor retention, rotor saved-state controls, native defaults, no hidden activation and exact report round trip")
         do {_ = try NordProgram.preview(bytes,archiveID:archive,effects:[source.id:Set(processors.map(\.id))]);fatalError("Four audio slots admitted")}catch{}
         let store=PerformanceStore()
         let file=root.appendingPathComponent("Effects.uwknord");try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true);try bytes.write(to:file)
@@ -95,6 +128,15 @@ import Foundation
             if block<12 {early+=x*x};if block>=30 {late+=x*x}
         }}}
         assert(late>0.001 && early<late*0.000001,"Mapped 250 ms fully wet delay must suppress the early dry attack and render later audio")
+        // Check that the proposed saved rotary controls reach the actual native
+        // processor in isolation. This does not qualify shared source-graph execution.
+        store.panic()
+        var rotorProbe=store.patch.layers[0];rotorProbe.effects=[nativeRotor,AudioEffect(),AudioEffect()]
+        rotorProbe.channelSettings.audioRouting=StripAudioRouting();rotorProbe.channelSettings.eqEnabled=false
+        store.commitLayer(0,rotorProbe);store.noteOn(60,velocity:0.8)
+        var rotorEnergy=0.0
+        for _ in 0..<60 {let buffer=try store.audio.offlineBlock();for channel in 0..<2 {for frame in 0..<Int(buffer.frameLength) {let x=Double(buffer.floatChannelData![channel][frame]);assert(x.isFinite);rotorEnergy+=x*x}}}
+        assert(rotorEnergy>0.001 && store.patch.layers[0].effects[0]==nativeRotor,"Correlated rotary proposal must render through the native processor with its saved controls")
         store.panic();store.stopAudio()
         print("PASS Nord FX: explicit unit/control correlations, bypass, refusal without clipping, opt-in slots/EQ, shared-scope isolation, excess-selection rollback, persistence and real processed audio")
     }

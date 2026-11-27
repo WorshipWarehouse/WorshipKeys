@@ -107,3 +107,10 @@ rotary, retaining typed section/bus input IDs and explicit enabled To Rotary
 participants. Both pre-import and saved reports show resolved source inputs as
 archived topology. Report v4/session schema10 protect those relationships; native
 replacement routing remains separate. See NORD-SOURCE-TOPOLOGY.md.
+
+Nord shared organ processing now has separate, ordered effect-instance records
+with stable bus-scoped IDs and the existing native control correlations. Rotary
+saved-state controls have an explicit independent native proposal; missing controls
+and unsupported compressor semantics remain unresolved. All shared destinations
+stay archive-only and cannot become instrument-local selections. See
+NORD-SHARED-EFFECT-INSTANCES.md; native shared graph execution remains open.

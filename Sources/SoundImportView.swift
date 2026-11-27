@@ -104,7 +104,7 @@ struct SoundImportView:View {
                             } else {Text(source.name+" · shared processing retained").font(.headline)}
                             if let state=source.stripState {Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · \(state.muted ? "Inactive":"Active") in saved scene").font(.caption)}
                             ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption)}
-                            ForEach((source.components ?? []).filter{$0.kind == .processor && $0.effect != nil}) {component in
+                            ForEach((source.components ?? []).filter{source.role == .instrument && $0.kind == .processor && $0.effect != nil}) {component in
                                 Toggle("Use approximate "+(component.effect?.title ?? component.name),isOn:Binding(get:{store.nordProgramEffects[source.id]?.contains(component.id) ?? false},set:{store.selectNordProgramEffect(source.id,component.id,$0)}))
                                 Text(component.detail).font(.caption).foregroundStyle(.secondary)
                             }

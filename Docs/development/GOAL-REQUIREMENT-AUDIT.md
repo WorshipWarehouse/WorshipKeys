@@ -62,3 +62,10 @@ Rotary participants. The consumer now retains these as typed source-input IDs an
 shows their names as archived topology in import/saved reports. This improves the
 original relationship representation; executable shared source processing remains
 unresolved. See NORD-SOURCE-TOPOLOGY.md.
+
+Shared effect-instance checkpoint: the Nord organ chain is now a routing/grouping
+record plus six individually scoped processor records, with stable source order
+and bounded native control proposals. The rotary has an explicit partial control
+proposal and isolated native render check. Shared proposals remain inactive and
+are excluded from strip insert selectors. Separate shared-stage ownership and
+rollback/tail integration are still required before source-graph execution.

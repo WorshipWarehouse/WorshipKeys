@@ -230,14 +230,7 @@ enum NordProgram {
                                 prepared.effects[audioSlot]=mapping.effect;destination = .audioSlot(audioSlot);audioSlot+=1
                             }
                         }
-                        for descriptor in AudioEffectCatalog.descriptors(for:mapping.effect.kind) where descriptor.index<mapping.effect.values.count && !(mapping.effect.importedDelay != nil && descriptor.index==1) {
-                            parameters["Native "+descriptor.name]=String(format:"%.6g",Double(mapping.effect.values[descriptor.index]))+" "+(descriptor.unit=="%" ? "fraction":descriptor.unit)
-                        }
-                        if let timing=mapping.effect.importedDelay {
-                            parameters["Native Left Time"]=String(format:"%.6g s",timing.left)
-                            parameters["Native Right Time"]=String(format:"%.6g s",timing.right)
-                            parameters["Native Timing"]="Absolute; native beat subdivision is unused"
-                        }
+                        parameters=try correlatedParameters(sourceEffect,effect:mapping.effect)
                         let detail=(active ? "Explicitly selected native approximation. ":"Available native approximation; not selected for playback. ")+mapping.detail+" Original processor order is retained in this report; native dedicated EQ order/response may differ. Morph assignments remain archive-only."
                         try add(key,key,.processor,.approximated,detail,parameters,destination)
                         componentRecords[componentRecords.count-1].effect=mapping.effect
@@ -259,12 +252,14 @@ enum NordProgram {
             var chainID:String?
             if !chain.isEmpty {
                 let id=MainStagePatch.digest(Data((hash+"/shared-organ-effects").utf8));chainID=id
-                let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared organ processing",kind:.processor,scope:.sharedBus,classification:.unsupported,detail:"One shared organ chain is retained for the decoded organ sections. It is separate from the downstream rotary and is not duplicated onto instruments. Source topology follows the OpenNord model; native processing is not recreated.",parameters:try flattened(chain),destination:.sourceArchive)
-                sources.append(.init(upstreamSourceIDs:organInputs,id:id,name:"Organ shared effects",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+                let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared organ processing",kind:.routing,scope:.sharedBus,classification:.unsupported,detail:"One shared organ chain is retained for the decoded organ sections. It is separate from the downstream rotary and is not duplicated onto instruments. Source topology follows the OpenNord model; native processing is not recreated.",parameters:try flattened(chain),destination:.sourceArchive)
+                sources.append(.init(upstreamSourceIDs:organInputs,id:id,name:"Organ shared effects",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]+(try sharedEffectComponents(chain,busID:id))))
             }
             if let rotary=effects["rotary"] as? [String:Any],!rotary.isEmpty {
                 let id=MainStagePatch.digest(Data((hash+"/shared-rotary").utf8))
-                let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared rotary processing",kind:.processor,scope:.sharedBus,classification:.unsupported,detail:"The decoded organ chain and explicitly enabled piano/synth To Rotary assignments feed this separate retained rotary stage. This is source topology from the OpenNord model, not executable native routing or measured hardware equivalence.",parameters:try flattened(rotary),destination:.sourceArchive)
+                let mapping=correlate("rotary",rotary)
+                let detail="The decoded organ chain and explicitly enabled piano/synth To Rotary assignments feed this separate retained rotary stage. Source topology is not executable native routing or measured hardware equivalence. "+(mapping.map{"Available native shared-stage control proposal; not selected for playback. "+$0.detail} ?? "Original rotary controls are retained; no complete saved-state control correlation is available.")
+                let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared rotary processing",kind:.processor,scope:.sharedBus,classification:mapping==nil ? .unsupported:.approximated,detail:detail,parameters:try correlatedParameters(rotary,effect:mapping?.effect),effect:mapping?.effect,destination:.sourceArchive)
                 sources.append(.init(upstreamSourceIDs:(chainID.map{[$0]} ?? organInputs)+rotaryInputs,id:id,name:"Shared rotary",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
             }
         }
@@ -274,6 +269,28 @@ enum NordProgram {
             findings:["Decoder: WorshipWarehouse/opennord @ "+revision,"Retained decoded scene "+scene+". Other scenes, shared routing and source DSP remain unverified."]+warnings)
         guard document.valid else{try fail("Nord source report exceeds supported metadata bounds.")}
         return Preview(bytes:bytes,original:original,identity:envelopeHash,plan:.init(document:document,preparedLayers:layers),decoderRevision:revision)
+    }
+    private static func sharedEffectComponents(_ chain:[String:Any],busID:String)throws->[PerformanceDeconstruction.Component] {
+        let keys=["mod1","mod2","ampSimEq","comp","delay","reverb"]
+        return try keys.enumerated().compactMap {index,key in
+            guard let raw=chain[key] as? [String:Any] else{return nil}
+            let mapping=correlate(key=="mod1" ? "fxMod1":key=="mod2" ? "fxMod2":key,raw)
+            let detail=mapping.map{"Available native shared-bus control proposal; not selected for playback and never copied onto child strips. "+$0.detail} ?? "Original shared processor retained. No supported control correlation is available; no substitute is activated."
+            return PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((busID+"/processor/"+key).utf8)),name:key,kind:.processor,scope:.sharedBus,classification:mapping==nil ? .unsupported:.approximated,detail:detail,parameters:try correlatedParameters(raw,effect:mapping?.effect),effect:mapping?.effect,destination:.sourceArchive,sourceEffectIndex:index)
+        }
+    }
+    private static func correlatedParameters(_ raw:[String:Any],effect:AudioEffect?)throws->[String:String] {
+        var parameters=try flattened(raw)
+        guard let effect else{return parameters}
+        for descriptor in AudioEffectCatalog.descriptors(for:effect.kind) where descriptor.index<effect.values.count && !(effect.importedDelay != nil && descriptor.index==1) {
+            parameters["Native "+descriptor.name]=String(format:"%.6g",Double(effect.values[descriptor.index]))+" "+(descriptor.unit=="%" ? "fraction":descriptor.unit)
+        }
+        if let timing=effect.importedDelay {
+            parameters["Native Left Time"]=String(format:"%.6g s",timing.left)
+            parameters["Native Right Time"]=String(format:"%.6g s",timing.right)
+            parameters["Native Timing"]="Absolute; native beat subdivision is unused"
+        }
+        return parameters
     }
     private static func flattened(_ object:[String:Any])throws->[String:String] {
         var result:[String:String]=[:],omitted=0
@@ -387,6 +404,11 @@ extension NordProgram {
             effect = .factoryDefault(kind:13);effect.stageReverbMode=type=="ROOM" ? .room:.hall
             effect.parameters![7]=1-amount;effect.parameters![8]=amount
             detail="An independent native room/hall family is selected. Source Amount 0–10 maps linearly to wet 0–1 and dry 1–0. Size, decay, tone and modulation use native defaults; Nord reverb algorithm, tone switch and wet law are not reproduced."
+        case "rotary":
+            guard let stopped=source["stop"] as? Bool,let fast=source["fast"] as? Bool,let drive=knob("drive") else{return nil}
+            effect = .factoryDefault(kind:14)
+            effect.parameters![0]=stopped ? 0:fast ? 2:1;effect.parameters![4]=drive
+            detail="Saved Stop/Slow/Fast state maps to native brake/slow/fast. Source Drive 0–10 maps linearly to native drive 0–1; the knob law and saturation are unverified. Native slow/fast RPM, acceleration, microphone geometry and ambience retain native defaults, not inferred Nord values. Stop position and model-specific organ vibrato/chorus remain archive-only."
         default:return nil // Compressor Amount/Response does not supply threshold/ratio/time units.
         }
         effect.enabled=enabled
