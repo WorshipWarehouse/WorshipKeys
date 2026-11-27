@@ -1,0 +1,21 @@
+{
+  "scope": "Explicit Nord shared-effect review, not complete source equivalence",
+  "schema": 13,
+  "reportVersion": 5,
+  "fullGate": {
+    "results": "/private/tmp/uwk-reviewed-nord-graph-full-20261127/results.json",
+    "passed": 169,
+    "skipped": 12,
+    "failed": 0,
+    "method": "Fresh core with eleven focused results reused; remaining complete default plan executed with unchanged source/test hashes"
+  },
+  "nativeWorkflow": "/private/tmp/uwk-reviewed-nord-graph-flow-policy-20261127.log",
+  "macOS": "/private/tmp/uwk-reviewed-nord-graph-mac-20261127.log",
+  "simulator": "/private/tmp/uwk-reviewed-nord-graph-simulator-20261127.log",
+  "UI": "Built successfully; source-review interaction walkthrough still pending",
+  "knownLimitations": [
+    "Reusable shared preset dependencies remain incomplete",
+    "Additional source/master behavior and hardware acceptance remain incomplete"
+  ],
+  "resultsSHA256": "5a2a35c960c0c52a9714220b5144006c78d232150d2dadc3553c7c8ea13c9d63"
+}

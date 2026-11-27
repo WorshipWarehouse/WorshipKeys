@@ -2442,6 +2442,20 @@ final class PerformanceStore: ObservableObject {
             preview.plan=plan;nordProgramPreview=preview
         }
     }
+    func reviewImportedSharedGraph(source:ImportReviewSource,components:[String:Set<String>],inputs:[PerformanceDeconstruction.SharedGraphBinding.Input],acknowledged:Bool) {
+        guard !patchLock,!libraryImportBusy else{return}
+        do {
+            guard let plan=sharedHallReviewPlan(source) else{return}
+            publishSharedHallReview(try plan.reviewingSharedGraph(components:components,inputs:inputs,acknowledgedApproximation:acknowledged),source:source)
+        } catch {message=error.localizedDescription}
+    }
+    func removeImportedSharedGraphReview(source:ImportReviewSource) {
+        guard !patchLock,!libraryImportBusy else{return}
+        do {
+            guard let plan=sharedHallReviewPlan(source) else{return}
+            publishSharedHallReview(try plan.removingSharedGraphReview(),source:source)
+        } catch {message=error.localizedDescription}
+    }
     func reviewImportedSharedHall(source:ImportReviewSource,sourceBusID:String,sends:[String:Float],acknowledged:Bool) {
         guard !patchLock,!libraryImportBusy else{return}
         do {
@@ -2503,7 +2517,7 @@ final class PerformanceStore: ObservableObject {
     }
     func setNordProgramReplacement(_ sourceID:String,_ entryID:String?) {
         guard !libraryImportBusy,let reviewed=nordProgramPreview else{return}
-        guard reviewed.plan.document.reviewedSharedHall==nil else{message="Remove the reviewed hall replacement before changing Nord instruments or effects.";return}
+        guard reviewed.plan.document.reviewedSharedHall==nil && reviewed.plan.document.reviewedSharedGraph==nil else{message="Remove the reviewed shared-processing replacement before changing Nord instruments or effects.";return}
         var replacements=nordProgramReplacements;replacements[sourceID]=entryID
         do {
             let updated=try NordProgram.preview(reviewed.bytes,archiveID:reviewed.plan.document.sourceArchiveID,replacements:replacements,entries:librarySounds,effects:nordProgramEffects)
@@ -2512,7 +2526,7 @@ final class PerformanceStore: ObservableObject {
     }
     func selectNordProgramEffect(_ sourceID:String,_ componentID:String,_ enabled:Bool) {
         guard !libraryImportBusy,let reviewed=nordProgramPreview else{return}
-        guard reviewed.plan.document.reviewedSharedHall==nil else{message="Remove the reviewed hall replacement before changing Nord instruments or effects.";return}
+        guard reviewed.plan.document.reviewedSharedHall==nil && reviewed.plan.document.reviewedSharedGraph==nil else{message="Remove the reviewed shared-processing replacement before changing Nord instruments or effects.";return}
         var selections=nordProgramEffects,selected=selections[sourceID] ?? []
         if enabled {selected.insert(componentID)} else {selected.remove(componentID)}
         selections[sourceID]=selected
@@ -2525,7 +2539,7 @@ final class PerformanceStore: ObservableObject {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=nordProgramPreview else{return}
         do {
             let current=try NordProgram.preview(reviewed.bytes,archiveID:reviewed.plan.document.sourceArchiveID,replacements:nordProgramReplacements,entries:librarySounds,effects:nordProgramEffects)
-            let baseline=try reviewed.plan.removingSharedHallReview()
+            let baseline=try reviewed.plan.removingSharedHallReview().removingSharedGraphReview()
             guard current.plan.document==baseline.document,current.plan.preparedLayers==baseline.preparedLayers else {
                 nordProgramPreview=current
                 throw NordBundle.Failure(reason:"The sound library changed. Review the updated Nord sections before importing.")
@@ -3233,7 +3247,7 @@ final class PerformanceStore: ObservableObject {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=mainStageDeconstruction else{return}
         do {
             let current=try prepareMainStagePlan()
-            let baseline=try reviewed.removingSharedHallReview()
+            let baseline=try reviewed.removingSharedHallReview().removingSharedGraphReview()
             guard current.document==baseline.document,current.preparedLayers==baseline.preparedLayers else {
                 mainStageDeconstruction=current
                 throw MainStagePatch.Failure.invalid("The source or library changed. Review the updated strips before importing.")

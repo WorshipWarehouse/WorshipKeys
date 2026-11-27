@@ -45,7 +45,7 @@ import Foundation
         var old=store.setlist,single=a;single.mainOutput=nil
         old.version=11;old.patches[0].sharedProcessingGraph=nil;old.patches[0].sharedProcessing=single
         let migrated=try JSONDecoder().decode(Setlist.self,from:JSONEncoder().encode(old)).upgraded()
-        assert(migrated.version==12 && migrated.patches[0].sharedProcessing==single && migrated.patches[0].sharedProcessingGraph==nil)
+        assert(migrated.version==13 && migrated.patches[0].sharedProcessing==single && migrated.patches[0].sharedProcessingGraph==nil)
         assert(migrated.patches[0].effectiveSharedProcessing==SharedProcessingGraphPlan(stages:[single]))
         old.patches[0].sharedProcessing!.mainOutput=false
         do {try old.validate();assertionFailure("New main-output semantics accepted in schema 11")}catch{}

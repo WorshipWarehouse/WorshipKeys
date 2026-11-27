@@ -30,9 +30,9 @@ unsupported metadata retention is not counted as executable translation.
 | Envelope/filter controls where supported | SamplerEnvelopeWorkflowTests/SamplerEnvelopeEditTests; native sampler editor and existing filter controls | Unsupported source-specific modulators/filter engines remain explicit |
 | MIDI effect, three audio slots, EQ and compressor | Existing Layer/ChannelSettings models, editors, signal-order and effect tests; source component destinations bounded in validation | More recovered source effects than available slots are not silently flattened |
 | Independent replacement/removal/reordering/combination | Store/format tests, AllSoundSlotsTests, strip editing; ReorderedMIDIControlsTests corrects learned effect targets and pending learn on both reorder paths | A current MIDI reorder fix does not qualify every possible graph failure/rollback during reorder |
-| Reusable strip saving and reopening | MainStageGuidedImportTests, NordProgramTests, AbletonReviewImportTests and native strip workflow tests | Portable sharing of source archives has a separate explicit policy refusal |
+| Reusable strip saving and reopening | MainStageGuidedImportTests, NordProgramTests, AbletonReviewImportTests and native strip workflow tests | Patch-level shared graph dependencies still need explicit reusable-preset handling; portable source archives remain refused |
 | Separate local/strip/shared/master effect scopes | PerformanceDeconstructionTests and NordEffectMappingTests; source components retain their scope | An archived processor is not an active translated processor |
-| Shared bus without duplicated inserts | ReviewedSharedHallWorkflowTests, NordEffectMappingTests and native Mac review walkthrough; one explicit reviewed native hall destination | Multiple arbitrary source buses and automatic original processor/send semantics remain incomplete |
+| Shared buses without duplicated inserts | SharedBusGraphTests, SharedBusBranchingTests, ReviewedSharedHallWorkflowTests; ReviewedNordSharedGraphTests verifies explicit source-proposal activation and native paths | Known Nord topology and selected native approximations are bounded; arbitrary vendor send units, unsupported processors and original sound equivalence remain unverified |
 | Inspect saved source-to-destination mapping after edits | Saved report comparison and PerformanceDeconstructionTests; native Patch Settings walkthrough; unchanged saved session bytes | Configuration comparison is not runtime resource readiness |
 | Explicit fifteen-position selection with retained metadata | MainStageLayerAssemblyTests, AbletonReviewImportTests; Plan.assemble checks selection/count and retains omitted source records | Bounded parser input limits still reject oversized source documents explicitly |
 | Five-layer tonic remains independent | Existing tonic engine and TonicPadTests/StripSoloTests; imported assembly only fills fifteen sound positions | Physical rig latency and soak are separate release gates |
@@ -43,11 +43,13 @@ unsupported metadata retention is not counted as executable translation.
 
 ## Remaining audit and implementation work
 
-The current source-bus mechanism is one explicitly selected native hall replacement.
-It does not yet satisfy arbitrary original multi-bus routing or automatic source
-send/processor translation. Those source components remain honestly archived and
-must not be called equivalent. Continue investigating actual source routing and
-processor evidence before deciding which additional translations are supportable.
+Native shared processing now supports separate stages and feed-forward links.
+Explicit Nord review can activate selected native proposals using known decoded
+relationships and acknowledged native unity bus levels. Original parameters and
+unselected/unsupported components remain archived. This is not automatic general
+source routing or sonic equivalence. Reusable strip presets still need shared
+processing dependency handling; source-specific master scope and remaining source
+variants need further implementation or explicit unsupported classification.
 
 The end-to-end acceptance audit also still needs to reconcile every required
 source variant and user flow with current runtime evidence, including the remaining
@@ -102,3 +104,11 @@ data, native AX editing, visible screenshots, Confirm/Discard/dismissal, connect
 admission, bus deletion and patch-lock controls, with matching saved JSON. This
 supersedes the preceding session's window-access limitation for the new build; it
 does not establish every accessibility, keyboard or device workflow.
+
+Reviewed Nord graph checkpoint: report version 5/session schema 13 records selected
+source component IDs, native stage IDs, source-input levels and original direct
+routes separately from immutable source components. Assembly generates separate
+organ and rotary stages, omits unselected instrument sends without losing their
+provenance, and revalidates the current replacement library before retaining the
+original source bytes. The generated native playback and provenance test passes;
+see REVIEWED-NORD-SHARED-GRAPH.md for final validation scope and open work.

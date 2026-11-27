@@ -1083,6 +1083,70 @@ struct PerformanceDeconstruction: Codable, Equatable {
         var previousReportVersion:Int
         var sends:[Send]
     }
+    /// Source review provenance, not a rewrite of original component parameters.
+    struct SharedGraphBinding:Codable,Equatable {
+        struct Stage:Codable,Equatable {var sourceID:String;var stageID:UUID;var componentIDs:[String]}
+        struct Input:Codable,Equatable {var sourceID:String;var busID:String;var level:Float}
+        struct Route:Codable,Equatable {
+            var sourceID:String
+            var previousRoute:StripAudioRouting?
+            var appliedRoute:StripAudioRouting {var route=previousRoute ?? StripAudioRouting();route.mainOutput=false;return route}
+        }
+        var stages:[Stage]
+        var inputs:[Input]
+        var routes:[Route]
+        var previousReportVersion:Int
+        var acknowledgedApproximation:Bool
+    }
+    var reviewedSharedGraph:SharedGraphBinding? = nil
+    var reviewableEffectBuses:[Source] {
+        guard format=="Nord Stage 4 / OpenNord",version>=4 else{return []}
+        return sources.filter{$0.role == .sharedBus && $0.upstreamSourceIDs != nil && $0.components?.contains(where:{$0.kind == .processor && $0.effect != nil})==true}
+    }
+    private var validSharedGraphBinding:Bool {
+        guard let binding=reviewedSharedGraph else{return true}
+        guard version==5,reviewedSharedHall==nil,format=="Nord Stage 4 / OpenNord",binding.previousReportVersion==4,binding.acknowledgedApproximation,
+              (1...8).contains(binding.stages.count),(1...120).contains(binding.inputs.count),binding.inputs.contains(where:{$0.level>0}),
+              Set(binding.stages.map(\.sourceID)).count==binding.stages.count,Set(binding.stages.map(\.stageID)).count==binding.stages.count,
+              (1...15).contains(binding.routes.count),Set(binding.routes.map(\.sourceID)).count==binding.routes.count,
+              Set(binding.inputs.map{$0.sourceID+":"+$0.busID}).count==binding.inputs.count,
+              Set(binding.routes.map(\.sourceID))==Set(binding.inputs.map(\.sourceID)) else{return false}
+        let busIDs=Set(binding.stages.map(\.sourceID))
+        for stage in binding.stages {
+            guard let source=reviewableEffectBuses.first(where:{$0.id==stage.sourceID}),!stage.componentIDs.isEmpty,
+                  stage.componentIDs==(source.components ?? []).filter{stage.componentIDs.contains($0.id)}.map(\.id),
+                  stage.componentIDs.allSatisfy({id in source.components?.contains{$0.id==id && $0.kind == .processor && $0.effect != nil}==true}),
+                  (source.upstreamSourceIDs ?? []).allSatisfy({id in sources.contains{$0.id==id && ($0.role == .instrument || $0.role == .sharedBus)}}) else{return false}
+        }
+        guard binding.routes.allSatisfy({route in
+            sources.contains{$0.id==route.sourceID && $0.role == .instrument && $0.status == .translated} &&
+                (route.previousRoute?.valid ?? true) && (route.previousRoute?.sharedHallSend ?? 0)==0
+        }),binding.inputs.allSatisfy({input in
+            input.level.isFinite && (0...1).contains(input.level) && busIDs.contains(input.busID) &&
+                sources.contains{$0.id==input.busID && $0.upstreamSourceIDs?.contains(input.sourceID)==true}
+        }) else{return false}
+        // Synthetic layer IDs permit structural validation without requiring an
+        // instrument to remain selected or installed in a later edited patch.
+        let ids=Dictionary(uniqueKeysWithValues:binding.routes.enumerated().map{($0.element.sourceID,UUID(uuidString:String(format:"00000000-0000-4000-8000-%012d",$0.offset+1))!)})
+        return reviewedSharedGraphPlan(sourceLayerIDs:ids)?.structurallyValid==true
+    }
+    func reviewedSharedGraphPlan(sourceLayerIDs:[String:UUID])->SharedProcessingGraphPlan? {
+        guard let binding=reviewedSharedGraph else{return nil}
+        var stages:[SharedProcessingStage]=[],links:[SharedProcessingGraphPlan.Connection]=[]
+        let ids=Dictionary(binding.stages.map{($0.sourceID,$0.stageID)},uniquingKeysWith:{first,_ in first})
+        for stage in binding.stages {
+            guard let source=sources.first(where:{$0.id==stage.sourceID}) else{return nil}
+            let effects=stage.componentIDs.compactMap{id in source.components?.first{$0.id==id}?.effect}
+            guard effects.count==stage.componentIDs.count else{return nil}
+            let inputs=binding.inputs.filter{$0.busID==source.id}.compactMap{input -> SharedProcessingStage.Input? in
+                guard let id=sourceLayerIDs[input.sourceID] else{return nil};return .init(layerID:id,level:input.level)
+            }
+            for upstream in source.upstreamSourceIDs ?? [] {if let from=ids[upstream] {links.append(.init(fromStageID:from,toStageID:stage.stageID,level:1))}}
+            let feedsBus=binding.stages.contains{target in sources.first{$0.id==target.sourceID}?.upstreamSourceIDs?.contains(source.id)==true}
+            stages.append(SharedProcessingStage(id:stage.stageID,name:source.name,rack:ImportedRack(effects:effects),returnLevel:1,mainOutput:!feedsBus,inputs:inputs))
+        }
+        return SharedProcessingGraphPlan(stages:stages,connections:links)
+    }
     var reviewedSharedHall:SharedHallBinding? = nil
     var reviewableSharedBuses:[Source] {
         sources.filter {source in
@@ -1170,7 +1234,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
     var valid:Bool {
         func digest(_ value:String)->Bool {value.count==64 && value.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}}
         func notes(_ values:[String])->Bool {values.count<=1024 && values.allSatisfy{$0.count<=4000}}
-        return (1...4).contains(version) && validSourceTopology && validSharedHallBinding && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
+        return (1...5).contains(version) && validSourceTopology && validSharedHallBinding && validSharedGraphBinding && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
             sources.count<=128 && sources.reduce(0,{$0+($1.components?.count ?? 0)})<=1024 && definitions.count<=128 && sourceFiles.count<=1024 && notes(findings) &&
             Set(sources.map(\.id)).count==sources.count && Set(definitions.map(\.id)).count==definitions.count &&
             Set(sources.flatMap{$0.components ?? []}.map(\.id)).count==sources.reduce(0,{$0+($1.components?.count ?? 0)}) &&
@@ -1210,8 +1274,41 @@ struct PerformanceDeconstruction: Codable, Equatable {
     struct Plan {
         var document:PerformanceDeconstruction
         var preparedLayers:[String:Layer]
+        func reviewingSharedGraph(components:[String:Set<String>],inputs:[SharedGraphBinding.Input],acknowledgedApproximation:Bool)throws->Plan {
+            guard document.valid,document.version==4,document.reviewedSharedGraph==nil,document.reviewedSharedHall==nil,acknowledgedApproximation,
+                  (1...8).contains(components.count),!inputs.isEmpty else {
+                throw MainStagePatch.Failure.invalid("Select supported Nord bus processors and playable inputs, and acknowledge the native effects and unity bus-routing approximation. Remove any existing reviewed replacement first.")
+            }
+            var result=self,stages:[SharedGraphBinding.Stage]=[],routes:[SharedGraphBinding.Route]=[]
+            for id in components.keys.sorted() {
+                guard let source=document.reviewableEffectBuses.first(where:{$0.id==id}),let selected=components[id],!selected.isEmpty else{throw MainStagePatch.Failure.invalid("Each selected bus needs at least one available native processor proposal.")}
+                let ordered=(source.components ?? []).filter{selected.contains($0.id)}
+                guard ordered.count==selected.count,ordered.allSatisfy({$0.kind == .processor && $0.effect != nil}) else{throw MainStagePatch.Failure.invalid("A selected source processor is unavailable; unsupported effects cannot become invented sound data.")}
+                stages.append(.init(sourceID:id,stageID:UUID(),componentIDs:ordered.map(\.id)))
+            }
+            for id in Set(inputs.map(\.sourceID)).sorted() {
+                guard var layer=result.preparedLayers[id],layer.external != nil,layer.midiDestinationID==nil else{throw MainStagePatch.Failure.invalid("Resolve selected inputs before reviewing shared effects. Unresolved instruments stay silent.")}
+                let route=SharedGraphBinding.Route(sourceID:id,previousRoute:layer.channelSettings.audioRouting)
+                routes.append(route);layer.channelSettings.audioRouting=route.appliedRoute;result.preparedLayers[id]=layer
+            }
+            result.document.reviewedSharedGraph=SharedGraphBinding(stages:stages,inputs:inputs,routes:routes,previousReportVersion:document.version,acknowledgedApproximation:true)
+            result.document.version=5
+            guard result.document.valid else{throw MainStagePatch.Failure.invalid("Review needs known feed-forward Nord relationships, valid resolved inputs, and native processor limits. Existing hall sends cannot be combined implicitly.")}
+            return result
+        }
+        func removingSharedGraphReview()throws->Plan {
+            guard let binding=document.reviewedSharedGraph else{return self}
+            guard document.valid else{throw MainStagePatch.Failure.invalid("Invalid reviewed source report.")}
+            var result=self
+            for route in binding.routes {
+                guard var layer=result.preparedLayers[route.sourceID],layer.channelSettings.audioRouting==route.appliedRoute else{throw MainStagePatch.Failure.invalid("Prepared routing changed after shared-effects review. Those edits were retained; review the source again.")}
+                layer.channelSettings.audioRouting=route.previousRoute;result.preparedLayers[route.sourceID]=layer
+            }
+            result.document.reviewedSharedGraph=nil;result.document.version=binding.previousReportVersion
+            return result
+        }
         func reviewingSharedHall(sourceBusID:String,sends:[String:Float],acknowledgedApproximation:Bool)throws->Plan {
-            guard document.valid,document.version>=2,document.reviewedSharedHall==nil,
+            guard document.valid,document.version>=2,document.version<=4,document.reviewedSharedHall==nil,document.reviewedSharedGraph==nil,
                   acknowledgedApproximation,document.reviewableSharedBuses.contains(where:{$0.id==sourceBusID}),
                   (1...15).contains(sends.count),sends.values.contains(where:{$0>0}),
                   sends.values.allSatisfy({$0.isFinite && (0...1).contains($0)}) else {
@@ -1255,6 +1352,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
             guard document.valid else{throw MainStagePatch.Failure.invalid("Invalid deconstruction report.")}
             // A reviewed report cannot claim sends that were removed or edited in its prepared strips.
             _ = try removingSharedHallReview()
+            _ = try removingSharedGraphReview()
             let instruments=document.sources.filter{$0.role == .instrument}
             if let selection, !selection.isSubset(of:Set(instruments.map(\.id))) {throw MainStagePatch.Failure.invalid("Unknown source selection.")}
             let chosen=instruments.filter{selection?.contains($0.id) ?? true}
@@ -1274,7 +1372,10 @@ struct PerformanceDeconstruction: Codable, Equatable {
             layers += (layers.count..<15).map{_ in Layer.empty()}
             var patch=Patch(name:String(document.name.prefix(180))+" · Imported",layers:layers,snapshots:[])
             patch.deconstruction=metadata
+            let sourceLayers=Dictionary(uniqueKeysWithValues:metadata.sources.compactMap{source -> (String,UUID)? in source.destinationLayerID.map{(source.id,$0)}})
+            patch.sharedProcessingGraph=document.reviewedSharedGraphPlan(sourceLayerIDs:sourceLayers)
             patch.conversionNotes=[document.reviewedSharedHall == nil ? "Partial reconstruction. Review the retained source/strip report; unresolved sources are silent, and shared processing is not recreated." : "Partial reconstruction with an explicitly reviewed native Large Hall replacement. Source bus effects remain archived and are not sonically equivalent. Unresolved sources are silent."]
+            if document.reviewedSharedGraph != nil {patch.conversionNotes=["Partial reconstruction with explicitly selected native shared processors and unity bus routes. Unselected source processors and unsupported parameters remain archived; sonic equivalence is unverified. Omitted instruments do not send audio."]}
             var validation=Setlist();validation.patches=[patch];try validation.validate()
             return patch
         }

@@ -112,6 +112,7 @@ struct SoundImportView:View {
                         }
                     }
                     Text("Choose up to three native audio effects per section; EQ uses its dedicated controls. Unselected processors remain archived. These are explicit approximations, not verified Nord sound matches.").font(.caption)
+                    ReviewedSharedGraphControls(plan:preview.plan,reviewSource:.nord)
                     ReviewedSharedHallControls(plan:preview.plan,reviewSource:.nord)
                     Button("Create Patch with Reviewed Nord Sections") {store.assembleNordProgram(including:nordStripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(nordStripSelection?.count ?? preview.plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
@@ -481,7 +482,11 @@ struct SourceComponentReport:View {
                     VStack(alignment:.leading,spacing:3) {
                         Text(component.name+" · "+component.classification.title).font(.caption.weight(.semibold))
                         if let effect=component.effect {Text("Native processor: "+effect.title).font(.caption)}
-                        Text("Scope: "+component.scope.title+" · "+(component.destination?.title ?? "No active destination")).font(.caption)
+                        Text("Original source scope: "+component.scope.title+" · "+(component.destination?.title ?? "No active destination")).font(.caption)
+                        if let binding=report?.reviewedSharedGraph,let stage=binding.stages.first(where:{$0.sourceID==source.id && $0.componentIDs.contains(component.id)}),let index=stage.componentIDs.firstIndex(of:component.id) {
+                            Text("Reviewed native mapping: "+source.name+" · processor \(index+1). Check the saved native graph for subsequent edits.").font(.caption)
+                            Text("Original decoder report:").font(.caption.weight(.semibold))
+                        }
                         Text(component.detail).font(.caption).foregroundStyle(.secondary)
                         ForEach(component.parameters.keys.sorted(),id:\.self) {key in
                             Text(key+": "+(component.parameters[key] ?? "")).font(.caption).textSelection(.enabled)
@@ -505,7 +510,7 @@ private struct ReviewedSharedHallControls:View {
     @State private var acknowledged=false
     var body:some View {
         Group {
-            if !plan.document.reviewableSharedBuses.isEmpty {
+            if !plan.document.reviewableSharedBuses.isEmpty && plan.document.reviewedSharedGraph==nil {
                 DisclosureGroup("Shared bus replacement") {
                     VStack(alignment:.leading,spacing:10) {
                         if let binding=plan.document.reviewedSharedHall {
@@ -537,5 +542,99 @@ private struct ReviewedSharedHallControls:View {
                 }.disabled(store.patchLock || store.libraryImportBusy)
             }
         }.onChange(of:plan.document.sourceArchiveID) {_ in busID="";sends=[:];acknowledged=false}
+    }
+}
+
+/// Nord-specific native proposals: preserve known serial topology while making
+/// omitted processors and unverified native unity levels an explicit choice.
+private struct ReviewedSharedGraphControls:View {
+    @EnvironmentObject private var store:PerformanceStore
+    let plan:PerformanceDeconstruction.Plan
+    let reviewSource:PerformanceStore.ImportReviewSource
+    @State private var selected:[String:Set<String>]=[:]
+    @State private var sends:[String:Float]=[:]
+    @State private var acknowledged=false
+    private func key(_ source:String,_ bus:String)->String {source+":"+bus}
+    private var choices:[String:Set<String>] {selected.filter{!$0.value.isEmpty}}
+    private func inputs(_ bus:PerformanceDeconstruction.Source)->[PerformanceDeconstruction.Source] {
+        plan.document.sources.filter{source in source.role == .instrument && source.status == .translated && bus.upstreamSourceIDs?.contains(source.id)==true && plan.preparedLayers[source.id]?.external != nil && plan.preparedLayers[source.id]?.midiDestinationID==nil}
+    }
+    private var requestedInputs:[PerformanceDeconstruction.SharedGraphBinding.Input] {
+        plan.document.reviewableEffectBuses.filter{choices[$0.id] != nil}.flatMap {bus in
+            inputs(bus).compactMap{source in sends[key(source.id,bus.id)].map{.init(sourceID:source.id,busID:bus.id,level:$0)}}
+        }
+    }
+    var body:some View {
+        if !plan.document.reviewableEffectBuses.isEmpty {
+            DisclosureGroup("Review Native Shared Effects") {
+                VStack(alignment:.leading,spacing:10) {
+                    if let binding=plan.document.reviewedSharedGraph {
+                        ForEach(binding.stages,id:\.stageID) {stage in
+                            let source=plan.document.sources.first{$0.id==stage.sourceID}
+                            Text((source?.name ?? "Source bus")+" · \(stage.componentIDs.count) selected native processors").font(.headline)
+                            ForEach(binding.inputs.filter{$0.busID==stage.sourceID},id:\.sourceID) {input in
+                                Text((plan.document.sources.first{$0.id==input.sourceID}?.name ?? "Input")+" → "+(source?.name ?? "Bus")+String(format:" · native send %.2f",input.level)).font(.caption)
+                            }
+                        }
+                        Text("Known links between selected buses use native unity gain. Selected buses feeding another selected bus have no direct main return; terminal selected buses return to main. Unselected bus paths are omitted, not bypassed through invented links. Omitted instruments do not send audio.").font(.caption)
+                        Text("Only selected native processors are used. Original parameters and unselected or unsupported processors remain archived. Sonic equivalence is unverified.").font(.caption)
+                        Button("Remove Reviewed Shared Effects") {store.removeImportedSharedGraphReview(source:reviewSource)}.buttonStyle(StageButtonStyle())
+                    } else {
+                        Text("Select native processor proposals and resolved inputs. Original processor order and known connections between selected buses are retained. Selected input strips use send-only output; their original direct routes are restored if this review is removed.").font(.caption)
+                        ForEach(plan.document.reviewableEffectBuses) {bus in
+                            Text(bus.name).font(.headline)
+                            ForEach((bus.components ?? []).filter{$0.kind == .processor && $0.effect != nil}) {component in
+                                Toggle(component.name+" → "+(component.effect?.title ?? "Native processor"),isOn:Binding(get:{selected[bus.id]?.contains(component.id)==true},set:{on in
+                                    var ids=selected[bus.id] ?? [];if on {ids.insert(component.id)} else {ids.remove(component.id)};selected[bus.id]=ids
+                                }))
+                            }
+                            ForEach(inputs(bus)) {source in
+                                Toggle(source.name+" → "+bus.name,isOn:Binding(get:{sends[key(source.id,bus.id)] != nil},set:{on in sends[key(source.id,bus.id)]=on ? 1:nil})).disabled(choices[bus.id]==nil)
+                                if sends[key(source.id,bus.id)] != nil {
+                                    Slider(value:Binding(get:{sends[key(source.id,bus.id)] ?? 0},set:{sends[key(source.id,bus.id)]=$0}),in:0...1).accessibilityLabel(source.name+" to "+bus.name+" native send")
+                                }
+                            }
+                            if inputs(bus).isEmpty {Text("No resolved direct inputs. This bus can still receive a selected upstream bus. Unresolved source instruments remain silent.").font(.caption).foregroundStyle(.secondary)}
+                        }
+                        Text("Unselected processors and bus paths are omitted from playback and remain in the original report. Resolve instruments first; remove this review before changing their replacements. The separate manual hall replacement cannot be active at the same time.").font(.caption)
+                        Toggle("I accept selected native approximations, omitted processors, native unity bus links and terminal main returns; original behavior is unverified.",isOn:$acknowledged)
+                        Button("Apply Reviewed Shared Effects") {store.reviewImportedSharedGraph(source:reviewSource,components:choices,inputs:requestedInputs,acknowledged:acknowledged)}.buttonStyle(StageButtonStyle()).disabled(!acknowledged || choices.isEmpty || !requestedInputs.contains{$0.level>0} || plan.document.reviewedSharedHall != nil)
+                    }
+                }.padding(.vertical,8)
+            }.disabled(store.patchLock || store.libraryImportBusy)
+            .onChange(of:plan.document.sourceArchiveID){_ in selected=[:];sends=[:];acknowledged=false}
+            .onChange(of:plan.preparedLayers){_ in selected=[:];sends=[:];acknowledged=false}
+        }
+    }
+}
+
+struct SavedSharedGraphImportReport:View {
+    let report:PerformanceDeconstruction
+    let layers:[Layer]
+    let current:SharedProcessingGraphPlan?
+    private var expected:SharedProcessingGraphPlan? {
+        let ids=Dictionary(uniqueKeysWithValues:report.sources.compactMap{source -> (String,UUID)? in source.destinationLayerID.map{(source.id,$0)}})
+        return report.reviewedSharedGraphPlan(sourceLayerIDs:ids)
+    }
+    var body:some View {
+        if let binding=report.reviewedSharedGraph {
+            VStack(alignment:.leading,spacing:6) {
+                Text("Reviewed Native Shared Effects").font(.headline)
+                Text(expected==current ? "Native graph matches its import configuration; runtime resource readiness and sonic equivalence are not established by this comparison.":"Native graph differs from its import configuration. This report preserves the original review; inspect Shared Buses for current processing.").font(.caption)
+                ForEach(binding.stages,id:\.stageID) {stage in
+                    let source=report.sources.first{$0.id==stage.sourceID}
+                    Text((source?.name ?? "Source bus")+" → "+(current?.stages.first{$0.id==stage.stageID}?.name ?? "Native bus removed")).font(.caption.weight(.semibold))
+                    ForEach(Array(stage.componentIDs.enumerated()),id:\.element) {index,id in
+                        Text("\(index+1) · "+(source?.components?.first{$0.id==id}?.name ?? "Source processor")+" · native approximation selected at import").font(.caption)
+                    }
+                }
+                ForEach(binding.routes,id:\.sourceID) {route in
+                    let source=report.sources.first{$0.id==route.sourceID}
+                    let layer=source?.destinationLayerID.flatMap{id in layers.first{$0.id==id}}
+                    Text((source?.name ?? "Input")+" · "+(source?.destinationLayerID==nil ? "Omitted from patch":layer==nil ? "Strip removed":layer?.audioRouting==route.appliedRoute ? "Reviewed send-only route retained":"Direct routing changed since import")).font(.caption)
+                }
+                Text("Original source components remain archived. Unselected processors, unsupported controls and omitted paths were not recreated.").font(.caption).foregroundStyle(.secondary)
+            }.padding(.vertical,8)
+        }
     }
 }

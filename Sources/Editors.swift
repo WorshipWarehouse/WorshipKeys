@@ -498,6 +498,7 @@ struct PatchEditor: View {
                         DisclosureGroup("Imported Sources · "+imported.name) {
                             Text("Original import report. Replacements and edits use the current strips; archived source settings remain available for future translation.").font(.caption)
                             SavedSharedHallImportReport(report:imported,layers:store.patch.layers)
+                            SavedSharedGraphImportReport(report:imported,layers:store.patch.layers,current:store.patch.effectiveSharedProcessing)
                             ForEach(imported.sources) {source in
                                 VStack(alignment:.leading,spacing:3) {
                                     let destination=source.destinationLayerID.flatMap{id in store.patch.layers.firstIndex{$0.id==id}}

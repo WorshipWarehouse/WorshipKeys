@@ -655,6 +655,13 @@ struct Patch: Codable, Identifiable {
             }
         }
     }
+    mutating func remapImportedSharedStageReferences(_ destinations:[UUID:UUID]) {
+        guard deconstruction?.reviewedSharedGraph != nil else{return}
+        for i in deconstruction!.reviewedSharedGraph!.stages.indices {
+            let id=deconstruction!.reviewedSharedGraph!.stages[i].stageID
+            if let mapped=destinations[id] {deconstruction!.reviewedSharedGraph!.stages[i].stageID=mapped}
+        }
+    }
     func duplicate() -> Patch {
         var p = self; p.id = UUID(); p.name += " Copy"
         var destinations:[UUID:UUID]=[:]
@@ -663,6 +670,7 @@ struct Patch: Codable, Identifiable {
         if p.sharedProcessing != nil {p.sharedProcessing!.id=UUID()}
         if p.sharedProcessingGraph != nil {
             let ids=Dictionary(uniqueKeysWithValues:p.sharedProcessingGraph!.stages.map{($0.id,UUID())})
+            p.remapImportedSharedStageReferences(ids)
             for i in p.sharedProcessingGraph!.stages.indices {p.sharedProcessingGraph!.stages[i].id=ids[p.sharedProcessingGraph!.stages[i].id]!}
             for i in p.sharedProcessingGraph!.connections.indices {
                 p.sharedProcessingGraph!.connections[i].fromStageID=ids[p.sharedProcessingGraph!.connections[i].fromStageID]!
@@ -702,7 +710,7 @@ enum ProgramChangeMapping {
 /// downgrade cannot be mistaken for corruption.
 enum SetlistSchema {
     static let oldestSupported = 1
-    static let current = 12
+    static let current = 13
     static var supported: ClosedRange<Int> { oldestSupported...current }
 }
 
@@ -733,7 +741,7 @@ struct Setlist: Codable {
         guard !patches.isEmpty, patches.count <= 128, name.count <= 200 else { throw SetlistError.invalid }
         guard Set(patches.map(\.id)).count == patches.count else { throw SetlistError.invalid }
         for p in patches {
-            guard p.deconstruction?.valid ?? true else {throw SetlistError.invalid}
+            guard p.deconstruction.map({$0.valid && ($0.version<5 || version>=13)}) ?? true else {throw SetlistError.invalid}
             guard p.sharedProcessing.map({version>=11 && ($0.mainOutput==nil || version>=12) && $0.valid(layers:p.layers)}) ?? true else {throw SetlistError.invalid}
             guard p.sharedProcessingGraph.map({version>=12 && p.sharedProcessing==nil && $0.valid(layers:p.layers)}) ?? true else {throw SetlistError.invalid}
             guard p.conversionNotes.map({$0.count<=128 && $0.allSatisfy{$0.count<=2000}}) ?? true else {throw SetlistError.invalid}

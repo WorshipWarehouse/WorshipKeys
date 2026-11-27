@@ -362,6 +362,7 @@ enum SetlistShare {
                     if used.contains(stage.id) {ids[stage.id]=nextID();collisions.append("A shared bus identity is already in use; a new identity will be assigned.")}
                     else {used.insert(stage.id);ids[stage.id]=stage.id}
                 }
+                setlist.patches[p].remapImportedSharedStageReferences(ids)
                 for i in setlist.patches[p].sharedProcessingGraph!.stages.indices {setlist.patches[p].sharedProcessingGraph!.stages[i].id=ids[graph.stages[i].id]!}
                 for i in graph.connections.indices {
                     setlist.patches[p].sharedProcessingGraph!.connections[i].fromStageID=ids[graph.connections[i].fromStageID]!
