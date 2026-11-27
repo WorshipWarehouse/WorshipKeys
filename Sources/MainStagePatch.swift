@@ -1128,6 +1128,13 @@ struct PerformanceDeconstruction: Codable, Equatable {
             return review
         }
     }
+    /// Uses the same instrument order and explicit selection as Plan.assemble.
+    func intendedStripLabel(for sourceID:String,including selection:Set<String>?=nil)->String {
+        let selected=sources.filter{$0.role == .instrument && (selection?.contains($0.id) ?? true)}
+        guard let index=selected.firstIndex(where:{$0.id==sourceID}) else{return "Omitted; metadata retained"}
+        guard index<15 else{return "Exceeds 15-position limit; choose fewer instruments"}
+        return "Intended strip \(index+1)"
+    }
     var version=2
     var name:String
     var format:String

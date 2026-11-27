@@ -61,6 +61,15 @@ import Foundation
         assert(pair.document.valid)
         var secondLayer=layer;secondLayer.name=second.name;secondLayer.gain=0.35
         pair.preparedLayers[second.id]=secondLayer
+        assert(pair.document.intendedStripLabel(for:source.id)=="Intended strip 1")
+        assert(pair.document.intendedStripLabel(for:second.id)=="Intended strip 2")
+        assert(pair.document.intendedStripLabel(for:source.id,including:[second.id])=="Omitted; metadata retained")
+        assert(pair.document.intendedStripLabel(for:second.id,including:[second.id])=="Intended strip 1")
+        var many=pair.document
+        for index in 0..<14 {var extra=second;extra.id=String(format:"%064x",index+100);for component in extra.components!.indices {extra.components![component].id=AssetDigest.sha256(Data("extra-\(index)-\(component)".utf8))};many.sources.append(extra)}
+        assert(many.valid)
+        assert(many.intendedStripLabel(for:many.sources.last!.id)=="Exceeds 15-position limit; choose fewer instruments")
+        assert(many.intendedStripLabel(for:many.sources.last!.id,including:[many.sources.last!.id])=="Intended strip 1")
         let busID=document.sources[1].id
         let sends:[String:Float]=[source.id:0.2,second.id:0.4]
         func refused(_ action:()throws->Void) {

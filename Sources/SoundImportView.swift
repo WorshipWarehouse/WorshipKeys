@@ -63,8 +63,7 @@ struct SoundImportView:View {
                     ForEach(plan.document.sources) {source in
                         VStack(alignment:.leading,spacing:4) {
                             if source.role == .instrument {
-                                let destinations=plan.document.sources.filter{$0.role == .instrument && (abletonSelection?.contains($0.id) ?? true)}
-                                Text(destinations.firstIndex(where:{$0.id==source.id}).map{"Intended strip \($0+1)"} ?? "Omitted; metadata retained").font(.caption)
+                                Text(plan.document.intendedStripLabel(for:source.id,including:abletonSelection)).font(.caption)
                                 Toggle(source.name+" · "+source.compatibilityTitle,isOn:Binding(get:{abletonSelection?.contains(source.id) ?? true},set:{on in
                                     var ids=abletonSelection ?? Set(plan.document.sources.filter{$0.role == .instrument}.map(\.id))
                                     if on {ids.insert(source.id)} else {ids.remove(source.id)};abletonSelection=ids
@@ -93,6 +92,7 @@ struct SoundImportView:View {
                     ForEach(preview.plan.document.sources) {source in
                         VStack(alignment:.leading,spacing:4) {
                             if source.role == .instrument {
+                                Text(preview.plan.document.intendedStripLabel(for:source.id,including:nordStripSelection)).font(.caption)
                                 Toggle(source.name+" · "+source.compatibilityTitle,isOn:Binding(get:{nordStripSelection?.contains(source.id) ?? true},set:{selected in
                                     var ids=nordStripSelection ?? Set(preview.plan.document.sources.filter{$0.role == .instrument}.map(\.id))
                                     if selected {ids.insert(source.id)} else {ids.remove(source.id)};nordStripSelection=ids
@@ -185,6 +185,7 @@ struct SoundImportView:View {
                         ForEach(plan.document.sources) {source in
                             VStack(alignment:.leading,spacing:3) {
                                 if source.role == .instrument {
+                                    Text(plan.document.intendedStripLabel(for:source.id,including:stripSelection)).font(.caption)
                                     Toggle(source.name+" · "+source.compatibilityTitle,isOn:Binding(get:{stripSelection?.contains(source.id) ?? true},set:{on in
                                         var ids=stripSelection ?? Set(plan.document.sources.filter{$0.role == .instrument}.map(\.id))
                                         if on {ids.insert(source.id)} else {ids.remove(source.id)};stripSelection=ids

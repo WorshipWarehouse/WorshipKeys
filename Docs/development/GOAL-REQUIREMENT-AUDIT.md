@@ -36,7 +36,7 @@ unsupported metadata retention is not counted as executable translation.
 | Inspect saved source-to-destination mapping after edits | Saved report comparison and PerformanceDeconstructionTests; native Patch Settings walkthrough; unchanged saved session bytes | Configuration comparison is not runtime resource readiness |
 | Explicit fifteen-position selection with retained metadata | MainStageLayerAssemblyTests, AbletonReviewImportTests; Plan.assemble checks selection/count and retains omitted source records | Bounded parser input limits still reject oversized source documents explicitly |
 | Five-layer tonic remains independent | Existing tonic engine and TonicPadTests/StripSoloTests; imported assembly only fills fifteen sound positions | Physical rig latency and soak are separate release gates |
-| Pre-import source overview and partial success | SoundImportView component/source reports; generated format and Store review tests; unresolved sources stay silent while healthy sources render | Dedicated pointer walkthroughs of every MainStage/Ableton disclosure/error/cancel combination remain unverified |
+| Pre-import source overview and partial success | SoundImportView component/source reports; generated format and Store review tests; unresolved sources stay silent while healthy sources render | Basic MainStage/Ableton pre-import walkthroughs are recorded in IMPORT-REVIEW-UI-VALIDATION.json; every error/cancel/source variant remains unverified |
 | Exact source preservation and honest missing assets | Retained-byte/hash tests across formats; partial selected/inherited concert tests; transactional/recovery suites | Retained bytes do not grant redistribution rights or make an archive playable |
 | Original ten numbered test properties | Independent count/zones/splits/levels/scope/missing assets/round-trip/edit isolation/native playback assertions exist across named format tests; shared routing has dedicated native workflow coverage | Broader claims require broader fixtures; private-fixture skips are not passes |
 | Local build, regression, review, local commit; no unapproved merge | Versioned validation records and local Git history; builds outside checkout; current work is local | No issue closure, public release, hosted CI or hardware qualification is implied |
@@ -51,6 +51,7 @@ processor evidence before deciding which additional translations are supportable
 
 The end-to-end acceptance audit also still needs to reconcile every required
 source variant and user flow with current runtime evidence, including the remaining
-MainStage/Ableton review pointer walkthroughs. A table of existing test names is not
+source variants and failure/cancel paths. Basic native MainStage/Ableton review
+walkthroughs now have a separate evidence record. A table of existing test names is not
 proof of complete acceptance. The current MIDI reorder correction is concrete audit
 progress, not a declaration that the full goal is complete.

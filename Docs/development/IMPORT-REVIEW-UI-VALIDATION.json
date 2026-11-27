@@ -1,0 +1,124 @@
+{
+  "date": "2026-11-27",
+  "scope": "Native pre-import disclosures and explicit selection-aware intended strip positions",
+  "fixtures": {
+    "names": [
+      "Copper Strings",
+      "Amber Pad",
+      "Glass Bells",
+      "Quiet Reed",
+      "Silver Pluck",
+      "Cloud Organ",
+      "Evening Keys",
+      "Bowed Texture",
+      "Deep Brass"
+    ],
+    "fixtureRoot": "/private/tmp/uwk-import-review-input-20261127",
+    "sourceHashes": {
+      "Routing Review.als": "ac2a71d8dc9b8fddf530f50a26e4cdf1cb6a85169b7e2b6d823e08291afd0a6c",
+      "Synthetic.patch/Fixture.exs": "a4e9da07146bd3c4cb710945dae381cf16672bc87e5238fd8db5290a2aa49cf0",
+      "Synthetic.patch/data.plist": "bdf2f90f1d290dcf62857325e131aa48cb09352cee42fcc1bd416bcd2fef1eb7",
+      "Synthetic.patch/Missing.cst": "29fe32bb0850e64df463769bf3e9c5a2fca84fda1748c6a94c59a6ef426f4bbc",
+      "Synthetic.patch/First.cst": "3c8eec53d8cbc4790c879ebd1f24f81bcf7ade132a99a67ef2472ec890d11680",
+      "Synthetic.patch/Fixture.wav": "c8a3c942ebc23141e64329767785c6b4c6c77e5e92b5fe407b5763048197f96c",
+      "Synthetic.patch/Second.cst": "3c8eec53d8cbc4790c879ebd1f24f81bcf7ade132a99a67ef2472ec890d11680",
+      "Collected Samples/Generated Fixture 0.wav": "c8a3c942ebc23141e64329767785c6b4c6c77e5e92b5fe407b5763048197f96c"
+    },
+    "baselineSessionSHA256": "3229926ab54e39443c0d46327f3ac7ba5675dc6562e4aabe43997f87822fd4b8"
+  },
+  "dataRoot": "/private/tmp/uwk-import-review-ui-20261127",
+  "initialWalkthrough": {
+    "app": "/private/tmp/uwk-reorder-midi-mac-20261127/Build/Products/Release/StageKeysMac.app",
+    "revision": "842b666",
+    "platform": "Native macOS unsigned Release",
+    "viewport": "780x760 observed Import Sounds screenshot",
+    "ableton": [
+      "First picker accepts generated Routing Review.als",
+      "A second folder picker requests Collected Samples; its generic Open title explains why a source file is not selectable at that step",
+      "Two samples prepared; nine exact source names shown with intended positions and seven unresolved routing descriptors",
+      "Copper Strings and Bowed Texture are prepared approximations; other names retain explicit unmatched/ambiguous output warnings",
+      "Copper Strings Parameters and Processing shows source master target, rawSend0/Manual 0.375 and preparedSharedHallSendSetting 0.0, with raw units and untranslated routing caveat",
+      "Source group, return and master remain separate retained contexts",
+      "Closing/reopening preserves the prepared review without creating a performance"
+    ],
+    "mainStage": [
+      "Generated Synthetic.patch accepted by native picker",
+      "Preflight finds two EXS candidates and Missing.exs dependency",
+      "Convert Included Instruments reports two converted and one needs samples",
+      "Review Independent Strips shows two Fixture sources at 0 dB and -18 dB plus Missing required assets",
+      "Parameter disclosure separates exact source bytes/hash from approximate instrument/strip settings, internal sample groups, translated MIDI and archived unsupported buses/sends"
+    ],
+    "limitations": [
+      "Repeated same-label disclosure AX action was ambiguous; pointer click on the observed triangle opened it",
+      "No performance was assembled during this walkthrough; generated engine/playback/assembly tests provide separate coverage"
+    ]
+  },
+  "finalPositionWalkthrough": {
+    "app": "/private/tmp/uwk-review-positions-mac-20261127/Build/Products/Release/StageKeysMac.app",
+    "observed": [
+      "Reopened persisted MainStage source report",
+      "Review shows explicit Intended strip 1, 2 and 3 alongside two same-named Fixture instruments and Missing",
+      "Omitting the first Fixture shows Omitted; metadata retained",
+      "Remaining Fixture renumbers to Intended strip 1, Missing to Intended strip 2"
+    ],
+    "performanceAndSourceBytesUnchanged": true,
+    "limitations": [
+      "Final pointer position check used MainStage; Nord/Ableton share the tested helper and compiled views",
+      "Did not exhaustively exercise every failed/cancelled source variant, physical iPad or VoiceOver speech"
+    ]
+  },
+  "implementation": "One read-only label helper uses the same instrument order and explicit selection as assembly. Positions beyond fifteen show a limit warning, rather than advertising an unavailable strip. No schema or audio-graph change.",
+  "tests": {
+    "focused": [
+      {
+        "test": "PerformanceDeconstructionTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.05
+      },
+      {
+        "test": "NordProgramTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.645
+      },
+      {
+        "test": "MainStageGuidedImportTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 2.026
+      },
+      {
+        "test": "AbletonReviewImportTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.202
+      }
+    ],
+    "finalModel": [
+      {
+        "test": "PerformanceDeconstructionTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.053
+      }
+    ],
+    "fullDefault": "Not rerun for this label-only delta; preceding broad gate is REORDERED-MIDI-CONTROLS-VALIDATION.json"
+  },
+  "artifacts": {
+    "mac": {
+      "status": "passed",
+      "log": "/private/tmp/uwk-review-positions-mac-20261127.log"
+    },
+    "simulator": {
+      "status": "passed",
+      "log": "/private/tmp/uwk-review-positions-sim-20261127.log"
+    }
+  },
+  "sha256": {
+    "Sources/MainStagePatch.swift": "7c184f66a15be7a18b1943363d3eee8380231c171091c2428d3fbaadf34f1864",
+    "Sources/SoundImportView.swift": "8004e5cce23b3caf7bbbaee7c95dbaf8cca5838fb3e6ede33be3012c54c68d9a",
+    "Tests/PerformanceDeconstructionTests.swift": "6e8e6e3cfadea2081b15f67dbb7b1e31ceb81c57d82d91407e7ae84fcf23a3d9"
+  },
+  "goal": "active; these are bounded pre-import walkthroughs, not complete original routing or processor compatibility"
+}

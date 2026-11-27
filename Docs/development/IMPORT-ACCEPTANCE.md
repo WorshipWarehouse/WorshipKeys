@@ -93,3 +93,11 @@ Requirement audit found and corrected a reorder gap: learned effect bypass and
 parameter controls now follow their sound through swaps and drag reorder, along
 with volume assignments and pending learn targets. Global controls keep their
 scope. See REORDERED-MIDI-CONTROLS.md for the reproduced failure and native checks.
+
+Native pre-import review checkpoint: generated Ableton source/file plus collected
+sample selection, nine actual instrument names, explicit routing warnings, raw
+send versus prepared native send, and MainStage partial preparation/source
+classification disclosures were observed in the Mac app. MainStage/Nord reviews
+now show explicit intended positions; all three reviews use one selection-aware
+label helper matching assembly order, including omissions and the fifteen-position
+limit. See IMPORT-REVIEW-UI-VALIDATION.json for exact scope and limitations.
