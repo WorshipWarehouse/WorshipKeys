@@ -235,7 +235,7 @@ enum MainStagePatch {
         var originalFileName:String? = nil
         var soundName:String {
             if isBus==true || isMaster==true {return name}
-            return ImportedSoundNames.uniqueFile(instruments) ?? ImportedSoundNames.authored(thirdPartyAudioUnits.map{$0.pluginState?.presetName}) ?? ImportedSoundNames.file(originalFileName) ??
+            return ImportedSoundNames.uniqueFile(instruments) ?? thirdPartyAudioUnits.compactMap{ImportedSoundNames.text($0.pluginState?.presetName)}.first ?? ImportedSoundNames.file(originalFileName) ??
                 (file.hasPrefix("scope-") ? nil:ImportedSoundNames.file(file)) ?? name
         }
         var nativeInstrumentStatus: String {
@@ -322,7 +322,9 @@ enum MainStagePatch {
                   let kind=layer.external?.kind,kind == .samplerPreset || kind == .audioUnit else {
                 throw Failure.invalid("\(channel.name): convert the channel first and resolve multiple converted versions before assembling this patch.")
             }
-            layer.id=UUID();layer.name=ImportedSoundNames.authored([layer.external?.name]) ?? channel.soundName;layers.append(layer)
+            layer.id=UUID()
+            let instrumentName=ImportedSoundNames.text(layer.external?.name).flatMap{$0 != channel.name || !ImportedSoundNames.roleLabel($0) ? $0:nil}
+            layer.name=instrumentName ?? channel.soundName;layers.append(layer)
             notes += (entry.conversionNotes ?? []).map{channel.name+": "+$0}
         }
         layers += (layers.count..<15).map{_ in Layer.empty()}

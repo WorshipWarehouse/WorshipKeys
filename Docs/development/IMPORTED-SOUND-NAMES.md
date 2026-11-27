@@ -82,3 +82,15 @@ completed against the unchanged compiled core. The original failure and retry
 remain recorded. No service was restarted. The final unsigned universal Mac
 artifact passes, and six focused naming/recovery/activation checks pass. See
 IMPORTED-SOUND-NAMES-VALIDATION.json for exact inputs, outcomes and limitations.
+
+
+## Arbitrary names and explicit role-like names
+
+The policy has no Grand Piano 3d/Warm Pad special cases. A subsequent generated
+regression checks36 distinct names in each of Ableton, MainStage and Nord, including
+numbered variants, accents, Japanese, punctuation, XML escaping, Default, Lower,
+Higher and Piano A. Explicit instrument/preset names are authoritative even when
+they resemble a split label. Generic chain/track labels still remain provenance.
+MainStage also retains a selected instrument filename that differs from its
+authored channel label. All six focused naming/import regressions and the universal
+Mac artifact pass. See IMPORTED-SOUND-NAME-GENERALITY.json for exact inputs.

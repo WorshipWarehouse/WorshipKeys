@@ -98,7 +98,8 @@ enum AbletonImport {
             let sampleNames=node.all("MultiSamplePart").compactMap{$0.at("SampleRef/FileRef")?.string("Name")}
             let preset=node.ancestry.first{$0.name=="AbletonDevicePreset"}
             let singlePreset=candidates.count==1 ? node.ancestry.first{$0.name=="GroupDevicePreset"}?.at("Name")?.attributes["Value"]:nil
-            let label=ImportedSoundNames.authored([node.at("UserName")?.attributes["Value"],preset?.at("Name")?.attributes["Value"],owners.first?.string("Name"),singlePreset]) ??
+            let label=[node.at("UserName")?.attributes["Value"],preset?.at("Name")?.attributes["Value"],singlePreset].compactMap{ImportedSoundNames.text($0)}.first ??
+                ImportedSoundNames.authored([owners.first?.string("Name")]) ??
                 ImportedSoundNames.uniqueFile(sampleNames) ??
                 ImportedSoundNames.authored([track?.at("Name/UserName")?.attributes["Value"],track?.at("Name/EffectiveName")?.attributes["Value"]]) ??
                 ImportedSoundNames.file(name) ?? node.name

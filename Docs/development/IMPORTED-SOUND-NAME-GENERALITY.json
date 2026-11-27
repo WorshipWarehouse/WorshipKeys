@@ -1,0 +1,63 @@
+{
+  "date": "2026-11-26",
+  "scope": "Data-driven source names for arbitrary sounds, including explicit role-like sound names",
+  "namesPerFormat": 36,
+  "formats": [
+    "Ableton",
+    "MainStage",
+    "Nord"
+  ],
+  "tests": [
+    {
+      "test": "ImportedSoundNameGeneralityTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.868
+    },
+    {
+      "test": "ImportedSoundNameTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 1.684
+    },
+    {
+      "test": "AbletonDeconstructionTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.814
+    },
+    {
+      "test": "AbletonLiveSetTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.824
+    },
+    {
+      "test": "MainStageLayerAssemblyTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.555
+    },
+    {
+      "test": "NordProgramTests",
+      "status": "passed",
+      "passed": true,
+      "seconds": 0.955
+    }
+  ],
+  "macOS": {
+    "status": "passed",
+    "scope": "Unsigned universal artifact gate",
+    "log": "/private/tmp/uwk-general-names-mac-20261126.log"
+  },
+  "inputs": {
+    "Sources/AbletonImport.swift": "4cbd369895e18d6b7885a4f42746ff87b8d7f5d6b694a868a5345bdf26f2a562",
+    "Sources/MainStagePatch.swift": "8511efaa40ffc6f7fb4390f839e142f588903ceeda8875ebc05b5f8cf495cc47",
+    "Tests/ImportedSoundNameGeneralityTests.swift": "21831d9d690f650fa82f119157e5c9046950d6bf49267acc9dda5ff018d6b23c",
+    "Tests/test-library.sh": "0442ba75a05404fb087711fcf926da5290f0a7ee0596fa0b38582e8c43a0d27f"
+  },
+  "limits": [
+    "Original name must be present in valid source metadata or identifiable filenames",
+    "Generated metadata/audio tests do not establish source-app sonic equivalence"
+  ]
+}
