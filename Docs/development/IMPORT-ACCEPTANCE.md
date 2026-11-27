@@ -11,8 +11,8 @@ remain relevant. This table identifies evidence, not a claim of complete parity.
 | Zones remain inside an instrument | MainStageLayerAssemblyTests, AbletonDeconstructionTests, AbletonSamplerControlTests | Unsupported source-specific mapping semantics remain explicit |
 | Splits/layer assignments and levels | MainStageGuidedImportTests, NordProgramTests, AbletonDeconstructionTests | Nord partial/disjoint/crossfade topology remains unresolved |
 | Independent edits and volume | Same format tests, MainStageConcertTests, StripSoloTests | More source-specific parameter translations |
-| Effect scope and source/destination mapping | PerformanceDeconstructionTests, NordEffectMappingTests | Shared/master playback routing remains unsupported and archived |
-| Shared processing is not duplicated | Same component/Nord tests, AbletonDeconstructionTests | Do not equate archived topology with executable sends |
+| Effect scope and source/destination mapping | PerformanceDeconstructionTests, NordEffectMappingTests, ReviewedSharedHallWorkflowTests | MainStage/Ableton allow one explicit native hall replacement; automatic source topology and master translation remain unsupported |
+| Shared processing is not duplicated | Same component/Nord tests, AbletonDeconstructionTests, ReviewedSharedHallWorkflowTests | Reviewed hall inputs share one native destination; original processors remain archived |
 | Missing sounds permit partial import | MainStageGuidedImportTests, MainStageConcertTests (missing selected/inherited CSTs), AbletonReviewImportTests, NordProgramTests | Real-source dependencies are local, never public fixtures |
 | Save/reopen and reusable instruments | Format tests and reviewed Store tests | Portable report sharing is explicitly refused pending policy |
 | One strip edit does not mutate another | Format tests, StripSoloTests | Source envelopes/filters/MIDI coverage is bounded by adapter |
@@ -75,3 +75,9 @@ remains unverified because picker automation lost its window binding.
 
 This fixes incorrect admission and exposes original routing. It does not complete
 executable source-bus mapping or the whole goal.
+
+Reviewed replacement checkpoint: MainStage/Ableton import review can associate one
+retained bus with the existing native Large Hall, after explicit acknowledgement
+and manual native send selection. Source components stay archived. See
+REVIEWED-SHARED-HALL.md for scope, rejection rules and native audio checks. Nord
+review integration and original topology/processor fidelity remain open.

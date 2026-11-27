@@ -77,6 +77,7 @@ struct SoundImportView:View {
                     }
                     if !plan.document.sources.contains(where:{$0.role == .instrument}) {Text("No instrument sources recovered. Original track metadata is retained; no playable patch can be created.").font(.caption)}
                     ForEach(Array(plan.document.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption).foregroundStyle(.secondary)}
+                    ReviewedSharedHallControls(plan:plan,ableton:true)
                     Text("Choose 1–15 instruments. Omitted source metadata is retained; tonic slots are separate.").font(.caption)
                     Button("Create Patch with Reviewed Ableton Strips") {store.assembleAbletonStrips(including:abletonSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(abletonSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
@@ -196,6 +197,7 @@ struct SoundImportView:View {
                                 ForEach(Array(source.findings.enumerated()),id:\.offset) {_,finding in Text(finding).font(.caption).foregroundStyle(.secondary)}
                             }
                         }
+                        ReviewedSharedHallControls(plan:plan,ableton:false)
                         Text("Choose at most 15 instruments. Omitted sources remain in the saved report; tonic slots are not used.").font(.caption)
                         Button("Create Patch with Reviewed Strips") {store.assembleMainStageStrips(including:stripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(stripSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                     }
@@ -483,5 +485,50 @@ struct SourceComponentReport:View {
         } else {
             Text("Legacy source report: detailed classifications were not recorded. Original source metadata remains retained.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Manual replacement review; raw vendor send values are never interpreted as native levels.
+private struct ReviewedSharedHallControls:View {
+    @EnvironmentObject private var store:PerformanceStore
+    let plan:PerformanceDeconstruction.Plan
+    let ableton:Bool
+    @State private var busID=""
+    @State private var sends:[String:Float]=[:]
+    @State private var acknowledged=false
+    var body:some View {
+        Group {
+            if !plan.document.reviewableSharedBuses.isEmpty {
+                DisclosureGroup("Shared bus replacement") {
+                    VStack(alignment:.leading,spacing:10) {
+                        if let binding=plan.document.reviewedSharedHall {
+                            Text((plan.document.sources.first{$0.id==binding.sourceBusID}?.name ?? binding.sourceBusID)+" → Native Large Hall").font(.headline)
+                            ForEach(binding.sends,id:\.sourceID) {send in
+                                Text((plan.document.sources.first{$0.id==send.sourceID}?.name ?? send.sourceID)+" · native send "+String(format:"%.2f",send.level)).font(.caption)
+                            }
+                            Text("Manual approximation. Original bus effects and parameters remain in the source report. Omitted instruments do not send audio.").font(.caption)
+                            Button("Remove Reviewed Hall Replacement") {store.removeImportedSharedHallReview(ableton:ableton)}.buttonStyle(StageButtonStyle())
+                        } else {
+                            Text("Replace one retained bus with the shared native Large Hall. Choose inputs and native send levels manually; original effects, routing and send units are not translated. This destination is shared across the performance.").font(.caption)
+                            Picker("Source bus",selection:$busID) {
+                                Text("Choose a bus…").tag("")
+                                ForEach(plan.document.reviewableSharedBuses) {source in Text(source.name).tag(source.id)}
+                            }
+                            ForEach(plan.document.sources.filter{$0.role == .instrument && $0.status == .translated && plan.preparedLayers[$0.id]?.external != nil}) {source in
+                                Toggle(source.name,isOn:Binding(get:{sends[source.id] != nil},set:{on in sends[source.id]=on ? 0.25:nil}))
+                                if sends[source.id] != nil {
+                                    HStack {
+                                        Text("Native send "+String(format:"%.2f",sends[source.id] ?? 0)).font(.caption)
+                                        Slider(value:Binding(get:{sends[source.id] ?? 0},set:{sends[source.id]=$0}),in:0...1).accessibilityLabel(source.name+" native hall send")
+                                    }
+                                }
+                            }
+                            Toggle("I accept a native hall approximation; the original bus effects are not recreated.",isOn:$acknowledged)
+                            Button("Apply Reviewed Hall Replacement") {store.reviewImportedSharedHall(ableton:ableton,sourceBusID:busID,sends:sends,acknowledged:acknowledged)}.buttonStyle(StageButtonStyle()).disabled(busID.isEmpty || !acknowledged || !sends.values.contains{$0>0})
+                        }
+                    }.padding(.vertical,8)
+                }.disabled(store.patchLock || store.libraryImportBusy)
+            }
+        }.onChange(of:plan.document.sourceArchiveID) {_ in busID="";sends=[:];acknowledged=false}
     }
 }

@@ -53,6 +53,62 @@ import Foundation
         var edited=entry;edited.layer!.effects[0]=gain
         let changed=try MainStagePatch.deconstruction(report,entries:[edited])
         assert(changed.document.sources[0].components!.first{$0.name=="Chorus"}?.destination == .sourceArchive,"An edited destination must not falsely claim to run the original processor")
+        // One retained bus, two independent inputs, one explicit native replacement.
+        var pair=plan
+        var second=source;second.id=String(repeating:"c",count:64);second.name="Another actual source name"
+        for i in second.components!.indices {second.components![i].id=String(format:"%064x",i+1)}
+        pair.document.sources.append(second)
+        assert(pair.document.valid)
+        var secondLayer=layer;secondLayer.name=second.name;secondLayer.gain=0.35
+        pair.preparedLayers[second.id]=secondLayer
+        let busID=document.sources[1].id
+        let sends:[String:Float]=[source.id:0.2,second.id:0.4]
+        func refused(_ action:()throws->Void) {
+            do {try action();assertionFailure("Invalid shared routing was admitted")} catch {}
+        }
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:false)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:source.id,sends:sends,acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:[source.id:Float.nan],acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:[source.id:1.1],acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:[busID:0.2],acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:[:],acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:[source.id:0],acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:[source.id:-0.1],acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:["unknown":0.2],acknowledgedApproximation:true)}
+        refused {_ = try pair.reviewingSharedHall(sourceBusID:busID,sends:Dictionary(uniqueKeysWithValues:(0..<16).map{("source-\($0)",Float(0.2))}),acknowledgedApproximation:true)}
+        var unresolved=pair;unresolved.document.sources[0].status = .missingAssets
+        refused {_ = try unresolved.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)}
+        var midiOnly=pair;midiOnly.preparedLayers[source.id]!.midiDestinationID=1
+        refused {_ = try midiOnly.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)}
+        let bound=try pair.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)
+        assert(bound.document.version==3 && bound.document.valid)
+        assert(bound.document.sources==pair.document.sources && bound.document.definitions==pair.document.definitions,"Original source scope, parameters and definitions must remain unchanged")
+        assert(bound.preparedLayers[source.id]!.audioRouting.sharedHallSend==0.2 && bound.preparedLayers[second.id]!.audioRouting.sharedHallSend==0.4)
+        assert(bound.preparedLayers[source.id]!.gain==layer.gain && bound.preparedLayers[second.id]!.gain==0.35)
+        let restored=try bound.removingSharedHallReview()
+        assert(restored.document==pair.document && restored.preparedLayers==pair.preparedLayers,"Removing review restores exact prior routes, including nil")
+        refused {_ = try bound.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)}
+        var changedRoute=bound
+        changedRoute.preparedLayers[source.id]!.channelSettings.audioRouting!.sharedHallSend=0.8
+        refused {_ = try changedRoute.removingSharedHallReview()}
+        refused {_ = try changedRoute.assemble()}
+        var unrelated=pair
+        unrelated.preparedLayers[second.id]!.channelSettings.audioRouting=StripAudioRouting(mainOutput:true,sharedHallSend:0.5)
+        refused {_ = try unrelated.reviewingSharedHall(sourceBusID:busID,sends:[source.id:0.2],acknowledgedApproximation:true)}
+        var invalidBinding=bound.document
+        invalidBinding.reviewedSharedHall!.sends.append(invalidBinding.reviewedSharedHall!.sends[0]);assert(!invalidBinding.valid)
+        invalidBinding=bound.document;invalidBinding.version=2;assert(!invalidBinding.valid)
+        invalidBinding=bound.document;invalidBinding.reviewedSharedHall!.destination="unknown";assert(!invalidBinding.valid)
+        invalidBinding=bound.document;invalidBinding.reviewedSharedHall!.sourceBusID=source.id;assert(!invalidBinding.valid)
+        invalidBinding=bound.document;invalidBinding.reviewedSharedHall!.acknowledgedApproximation=false;assert(!invalidBinding.valid)
+        let boundPatch=try bound.assemble(including:[source.id])
+        assert(boundPatch.layers.filter(\.loaded).count==1 && boundPatch.layers.count==15,"A bus never consumes a sound position; omitted inputs stay omitted")
+        assert(boundPatch.deconstruction!.sources.first{$0.id==second.id}!.destinationLayerID==nil)
+        assert(boundPatch.deconstruction!.reviewedSharedHall!.sends.count==2,"Retain explicit review provenance even for an omitted input")
+        var session=Setlist();session.patches=[boundPatch];try session.validate()
+        let reopenedSession=try JSONDecoder().decode(Setlist.self,from:JSONEncoder().encode(session));try reopenedSession.validate()
+        assert(reopenedSession.patches[0].deconstruction==boundPatch.deconstruction && reopenedSession.patches[0].layers==boundPatch.layers)
+        print("PASS: reviewed shared hall bindings, independent native levels, source preservation, exact reversal, CAS refusal, malformed references, omitted inputs and session round trip")
         let patch=try plan.assemble()
         let reopened=try JSONDecoder().decode(Patch.self,from:JSONEncoder().encode(patch))
         assert(reopened.deconstruction==patch.deconstruction,"All component scopes, settings and classification must survive reopening")

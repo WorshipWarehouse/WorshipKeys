@@ -65,3 +65,8 @@ conversions cannot force them to app master. Raw route/send previews and inactiv
 missing-asset classification are implemented and covered by native rendering and
 persistence checks. See ABLETON-ROUTING-VALIDATION.json. Continue the reviewed
 source-bus mapping work and qualify the native pre-import disclosure flow.
+
+A reviewed single-source-bus replacement now has MainStage/Ableton import controls
+and typed provenance; see [REVIEWED-SHARED-HALL.md](REVIEWED-SHARED-HALL.md). It is
+a manual native hall approximation. Nord review integration, multiple original
+buses and automatic source send semantics remain open.

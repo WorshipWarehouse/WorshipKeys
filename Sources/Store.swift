@@ -2399,6 +2399,22 @@ final class PerformanceStore: ObservableObject {
             }
         }
     }
+    func reviewImportedSharedHall(ableton:Bool,sourceBusID:String,sends:[String:Float],acknowledged:Bool) {
+        guard !patchLock,!libraryImportBusy else{return}
+        do {
+            guard let plan=ableton ? abletonDeconstruction:mainStageDeconstruction else{return}
+            let reviewed=try plan.reviewingSharedHall(sourceBusID:sourceBusID,sends:sends,acknowledgedApproximation:acknowledged)
+            if ableton {abletonDeconstruction=reviewed} else {mainStageDeconstruction=reviewed}
+        } catch {message=error.localizedDescription}
+    }
+    func removeImportedSharedHallReview(ableton:Bool) {
+        guard !patchLock,!libraryImportBusy else{return}
+        do {
+            guard let plan=ableton ? abletonDeconstruction:mainStageDeconstruction else{return}
+            let restored=try plan.removingSharedHallReview()
+            if ableton {abletonDeconstruction=restored} else {mainStageDeconstruction=restored}
+        } catch {message=error.localizedDescription}
+    }
     func assembleAbletonStrips(including selection:Set<String>?=nil) {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let plan=abletonDeconstruction else{return}
         if plan.document.sourceFiles["source.alp"] != nil {
@@ -3172,11 +3188,12 @@ final class PerformanceStore: ObservableObject {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=mainStageDeconstruction else{return}
         do {
             let current=try prepareMainStagePlan()
-            guard current.document==reviewed.document,current.preparedLayers==reviewed.preparedLayers else {
+            let baseline=try reviewed.removingSharedHallReview()
+            guard current.document==baseline.document,current.preparedLayers==baseline.preparedLayers else {
                 mainStageDeconstruction=current
                 throw MainStagePatch.Failure.invalid("The source or library changed. Review the updated strips before importing.")
             }
-            let assembled=try current.assemble(including:selection)
+            let assembled=try reviewed.assemble(including:selection)
             setlist.patches.append(assembled);choose(setlist.patches.count-1);save()
             message="Imported independent strips. Unresolved instruments are silent placeholders; review the source report before performing."
         } catch {message=error.localizedDescription}

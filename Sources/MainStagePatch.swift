@@ -1096,7 +1096,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
             (2...3).contains(binding.previousReportVersion) && reviewableSharedBuses.contains{$0.id==binding.sourceBusID} &&
             (1...15).contains(binding.sends.count) && Set(binding.sends.map(\.sourceID)).count==binding.sends.count &&
             binding.sends.contains{$0.level>0} && binding.sends.allSatisfy {send in
-                sources.contains{$0.id==send.sourceID && $0.role == .instrument} && send.level.isFinite && (0...1).contains(send.level) && (send.previousRoute?.valid ?? true)
+                sources.contains{$0.id==send.sourceID && $0.role == .instrument && $0.status == .translated} && send.level.isFinite && (0...1).contains(send.level) && (send.previousRoute?.valid ?? true)
             }
     }
     var version=2
@@ -1193,6 +1193,8 @@ struct PerformanceDeconstruction: Codable, Equatable {
         /// retained. More than fifteen sources is refused without silent truncation.
         func assemble(including selection:Set<String>?=nil)throws->Patch {
             guard document.valid else{throw MainStagePatch.Failure.invalid("Invalid deconstruction report.")}
+            // A reviewed report cannot claim sends that were removed or edited in its prepared strips.
+            _ = try removingSharedHallReview()
             let instruments=document.sources.filter{$0.role == .instrument}
             if let selection, !selection.isSubset(of:Set(instruments.map(\.id))) {throw MainStagePatch.Failure.invalid("Unknown source selection.")}
             let chosen=instruments.filter{selection?.contains($0.id) ?? true}
@@ -1212,7 +1214,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
             layers += (layers.count..<15).map{_ in Layer.empty()}
             var patch=Patch(name:String(document.name.prefix(180))+" · Imported",layers:layers,snapshots:[])
             patch.deconstruction=metadata
-            patch.conversionNotes=["Partial reconstruction. Review the retained source/strip report; unresolved sources are silent, and shared processing is not recreated."]
+            patch.conversionNotes=[document.reviewedSharedHall == nil ? "Partial reconstruction. Review the retained source/strip report; unresolved sources are silent, and shared processing is not recreated." : "Partial reconstruction with an explicitly reviewed native Large Hall replacement. Source bus effects remain archived and are not sonically equivalent. Unresolved sources are silent."]
             var validation=Setlist();validation.patches=[patch];try validation.validate()
             return patch
         }
