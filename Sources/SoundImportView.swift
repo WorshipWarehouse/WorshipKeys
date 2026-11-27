@@ -71,7 +71,7 @@ struct SoundImportView:View {
                             } else {Text(source.name+(source.role == .master ? " · master context retained":" · shared context retained")).font(.headline)}
                             if let state=source.stripState {Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · Pan \(String(format:"%.2f",state.pan))").font(.caption)}
                             ForEach(Array(source.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption)}
-                            SourceComponentReport(source:source)
+                            SourceComponentReport(source:source,report:plan.document)
                         }
                     }
                     if !plan.document.sources.contains(where:{$0.role == .instrument}) {Text("No instrument sources recovered. Original track metadata is retained; no playable patch can be created.").font(.caption)}
@@ -108,7 +108,7 @@ struct SoundImportView:View {
                                 Toggle("Use approximate "+(component.effect?.title ?? component.name),isOn:Binding(get:{store.nordProgramEffects[source.id]?.contains(component.id) ?? false},set:{store.selectNordProgramEffect(source.id,component.id,$0)}))
                                 Text(component.detail).font(.caption).foregroundStyle(.secondary)
                             }
-                            SourceComponentReport(source:source)
+                            SourceComponentReport(source:source,report:preview.plan.document)
                         }
                     }
                     Text("Choose up to three native audio effects per section; EQ uses its dedicated controls. Unselected processors remain archived. These are explicit approximations, not verified Nord sound matches.").font(.caption)
@@ -194,7 +194,7 @@ struct SoundImportView:View {
                                 if let state=source.stripState {
                                     Text("Keys \(state.low)–\(state.high) · \(StageTheme.db(state.gain)) · Pan \(String(format:"%.2f",state.pan)) · Transpose \(state.effectiveTranspose)").font(.caption)
                                 }
-                                SourceComponentReport(source:source)
+                                SourceComponentReport(source:source,report:plan.document)
                                 Text(source.sampleReferences.isEmpty ? "No sample reference recovered" : source.sampleReferences.joined(separator:", ")).font(.caption)
                                 ForEach(Array(source.findings.enumerated()),id:\.offset) {_,finding in Text(finding).font(.caption).foregroundStyle(.secondary)}
                             }
@@ -469,7 +469,12 @@ struct MainStageEffectSelectionSheet:View {
 /// Data-only compatibility detail shared by import preview and saved patch reports.
 struct SourceComponentReport:View {
     let source:PerformanceDeconstruction.Source
+    var report:PerformanceDeconstruction? = nil
     var body:some View {
+        if let report,let inputs=source.upstreamSourceIDs {
+            let names=inputs.compactMap{id in report.sources.first{$0.id==id}.map{report.sourceRoutingTitle($0)}}
+            Text("Archived source inputs: "+(names.isEmpty ? "None in the decoded program":names.joined(separator:", "))+". Native routing is reviewed separately.").font(.caption).foregroundStyle(.secondary)
+        }
         if let components=source.components {
             DisclosureGroup("Parameters and Processing") {
                 ForEach(components) {component in

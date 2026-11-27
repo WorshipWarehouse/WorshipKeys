@@ -1049,6 +1049,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
     }
     struct Definition:Codable,Equatable,Identifiable {var id:String;var sound:ExternalSound}
     struct Source:Codable,Equatable,Identifiable {
+        var upstreamSourceIDs:[String]? = nil
         var id:String
         var name:String
         var role:Role
@@ -1092,8 +1093,8 @@ struct PerformanceDeconstruction: Codable, Equatable {
     }
     private var validSharedHallBinding:Bool {
         guard let binding=reviewedSharedHall else{return true}
-        return version==3 && binding.destination=="native.largeHall.v1" && binding.acknowledgedApproximation &&
-            (2...3).contains(binding.previousReportVersion) && reviewableSharedBuses.contains{$0.id==binding.sourceBusID} &&
+        return (3...4).contains(version) && binding.destination=="native.largeHall.v1" && binding.acknowledgedApproximation &&
+            (version==4 ? binding.previousReportVersion==4:(2...3).contains(binding.previousReportVersion)) && reviewableSharedBuses.contains{$0.id==binding.sourceBusID} &&
             (1...15).contains(binding.sends.count) && Set(binding.sends.map(\.sourceID)).count==binding.sends.count &&
             binding.sends.contains{$0.level>0} && binding.sends.allSatisfy {send in
                 sources.contains{$0.id==send.sourceID && $0.role == .instrument && $0.status == .translated} && send.level.isFinite && (0...1).contains(send.level) && (send.previousRoute?.valid ?? true)
@@ -1135,6 +1136,29 @@ struct PerformanceDeconstruction: Codable, Equatable {
         guard index<15 else{return "Exceeds 15-position limit; choose fewer instruments"}
         return "Intended strip \(index+1)"
     }
+    private var validSourceTopology:Bool {
+        guard sources.count<=128 else{return false}
+        let withInputs=sources.filter{$0.upstreamSourceIDs != nil}
+        guard version>=4 || withInputs.isEmpty,
+              withInputs.reduce(0,{$0+($1.upstreamSourceIDs?.count ?? 0)})<=1024 else{return false}
+        let ids=Set(sources.map(\.id))
+        guard withInputs.allSatisfy({source in
+            let inputs=source.upstreamSourceIDs!
+            return source.role != .instrument && inputs.count<=128 && Set(inputs).count==inputs.count &&
+                !inputs.contains(source.id) && inputs.allSatisfy{ids.contains($0)}
+        }) else{return false}
+        // Bounded metadata validation, never run on an audio callback.
+        var pending=ids
+        while !pending.isEmpty {
+            let ready=pending.filter{id in (sources.first{$0.id==id}?.upstreamSourceIDs ?? []).allSatisfy{!pending.contains($0)}}
+            guard !ready.isEmpty else{return false};pending.subtract(ready)
+        }
+        return true
+    }
+    func sourceRoutingTitle(_ source:Source)->String {
+        let section=source.components?.first{$0.kind == .instrument}?.parameters["section"]
+        return source.name+(section.map{" · "+$0} ?? "")
+    }
     var version=2
     var name:String
     var format:String
@@ -1146,7 +1170,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
     var valid:Bool {
         func digest(_ value:String)->Bool {value.count==64 && value.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}}
         func notes(_ values:[String])->Bool {values.count<=1024 && values.allSatisfy{$0.count<=4000}}
-        return (1...3).contains(version) && validSharedHallBinding && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
+        return (1...4).contains(version) && validSourceTopology && validSharedHallBinding && name.count<=200 && format.count<=100 && UUID(uuidString:sourceArchiveID) != nil &&
             sources.count<=128 && sources.reduce(0,{$0+($1.components?.count ?? 0)})<=1024 && definitions.count<=128 && sourceFiles.count<=1024 && notes(findings) &&
             Set(sources.map(\.id)).count==sources.count && Set(definitions.map(\.id)).count==definitions.count &&
             Set(sources.flatMap{$0.components ?? []}.map(\.id)).count==sources.reduce(0,{$0+($1.components?.count ?? 0)}) &&
@@ -1208,7 +1232,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
                 layer.channelSettings.audioRouting=send.appliedRoute;result.preparedLayers[id]=layer;bindings.append(send)
             }
             result.document.reviewedSharedHall=SharedHallBinding(sourceBusID:sourceBusID,acknowledgedApproximation:true,previousReportVersion:document.version,sends:bindings)
-            result.document.version=3
+            result.document.version=max(3,document.version)
             guard result.document.valid else{throw MainStagePatch.Failure.invalid("Invalid reviewed shared hall binding.")}
             return result
         }

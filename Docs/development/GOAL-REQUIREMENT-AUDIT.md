@@ -15,7 +15,7 @@ unsupported metadata retention is not counted as executable translation.
 | --- | --- | --- |
 | Common performance/source/definition/zone/effect concepts, stable IDs | `PerformanceDeconstruction` in MainStagePatch; Layer/Patch in Models; ExternalSound/NativeSamplerProgram/StageKeysSampler; PerformanceDeconstructionTests and MainStageLayerAssemblyTests | A universal executable representation of every proprietary engine or routing graph |
 | Metadata, definitions, samples, internal velocity groups | Format tests assert reusable definitions and internal zones; source archives retain original bytes | Proprietary assets are not generated or distributed |
-| MIDI, source parameters and unsupported components | Classified component/source records, retained envelopes and source archives; format reports/tests | All raw mappings are not automatically executable MIDI translations |
+| MIDI, source parameters and unsupported components | Classified component/source records, retained envelopes and source archives; typed Nord section→organ-chain→rotary inputs; format reports/tests | All raw mappings are not automatically executable MIDI translations |
 | Nord fork inspection/reuse with license boundary | NORD-DECODER.md; external Tools/decode-nord-program.py; fresh generated-only Tests/test-nord-decoder.py against clean fork 67386a5 | Other Nord models or permission to bundle AGPL decoder/source/assets with the MIT app |
 | Nord piano/organ/synth sections and section identity | NordProgramTests; fresh real decoder yields seven instrument sections and one separate shared-organ context; current native adapter accepts it | This does not reconstruct proprietary Nord synthesis or sample libraries |
 | Nord levels, saved activation, splits, sustain/octave controls | NordProgramTests includes actual lower/upper replacement audio at split boundary; unsupported/disjoint/crossfade topology refuses replacements | Other scenes, dynamic morphs, unverified hardware boundary conventions and source DSP |
@@ -55,3 +55,10 @@ source variants and failure/cancel paths. Basic native MainStage/Ableton review
 walkthroughs now have a separate evidence record. A table of existing test names is not
 proof of complete acceptance. The current MIDI reorder correction is concrete audit
 progress, not a declaration that the full goal is complete.
+
+Nord relationship audit checkpoint: the decoder model distinguishes the shared
+organ chain and downstream rotary, including explicitly enabled piano/synth To
+Rotary participants. The consumer now retains these as typed source-input IDs and
+shows their names as archived topology in import/saved reports. This improves the
+original relationship representation; executable shared source processing remains
+unresolved. See NORD-SOURCE-TOPOLOGY.md.

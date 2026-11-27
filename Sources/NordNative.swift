@@ -141,12 +141,14 @@ enum NordProgram {
         let scene=program["activeScene"] as? String ?? "I"
         guard ["I","II"].contains(scene) else{try fail("Unknown Nord scene; no activation state was guessed.")}
         var sources:[PerformanceDeconstruction.Source]=[],layers:[String:Layer]=[:],definitions:[PerformanceDeconstruction.Definition]=[]
-        var identities=Set<String>()
+        var identities=Set<String>(),organInputs:[String]=[],rotaryInputs:[String]=[]
         for section in sectionRecords {
             guard let kind=section["kind"] as? String,["piano","organ","synth"].contains(kind),
                   let letter=section["id"] as? String,(kind=="synth" ? ["A","B","C"]:["A","B"]).contains(letter),
                   identities.insert(kind+letter).inserted else{try fail("Invalid or duplicate Nord section identity.")}
             let id=MainStagePatch.digest(Data((hash+"/"+kind+"/"+letter).utf8))
+            if kind=="organ" {organInputs.append(id)}
+            else if let amp=section["ampSimEq"] as? [String:Any],amp["on"] as? Bool==true,amp["mode"] as? String=="TO ROTARY" {rotaryInputs.append(id)}
             let title=kind.capitalized+" "+letter
             let dependency=kind=="piano" ? section["pianoModelName"] as? String:(section["sample"] as? [String:Any])?["name"] as? String
             let soundName=ImportedSoundNames.text(dependency).flatMap{$0.lowercased()=="unknown" ? nil:$0} ?? ImportedSoundNames.file(originalRecord["fileName"] as? String) ?? name
@@ -253,12 +255,21 @@ enum NordProgram {
         guard Set(effects.keys).isSubset(of:Set(sources.map(\.id))) else{try fail("Unknown effect source identity.")}
         guard Set(replacements.keys).isSubset(of:Set(sources.map(\.id))) else{try fail("Unknown replacement source identity.")}
         if let effects=program["organFx"] as? [String:Any],!effects.isEmpty {
-            let id=MainStagePatch.digest(Data((hash+"/shared-organ-effects").utf8))
-            let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared organ processing",kind:.processor,scope:.sharedBus,classification:.unsupported,detail:"One shared organ chain is retained; it is not duplicated onto Organ A and B.",parameters:try flattened(effects),destination:.sourceArchive)
-            sources.append(.init(id:id,name:"Organ shared effects",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+            var chain=effects;chain.removeValue(forKey:"rotary")
+            var chainID:String?
+            if !chain.isEmpty {
+                let id=MainStagePatch.digest(Data((hash+"/shared-organ-effects").utf8));chainID=id
+                let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared organ processing",kind:.processor,scope:.sharedBus,classification:.unsupported,detail:"One shared organ chain is retained for the decoded organ sections. It is separate from the downstream rotary and is not duplicated onto instruments. Source topology follows the OpenNord model; native processing is not recreated.",parameters:try flattened(chain),destination:.sourceArchive)
+                sources.append(.init(upstreamSourceIDs:organInputs,id:id,name:"Organ shared effects",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+            }
+            if let rotary=effects["rotary"] as? [String:Any],!rotary.isEmpty {
+                let id=MainStagePatch.digest(Data((hash+"/shared-rotary").utf8))
+                let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared rotary processing",kind:.processor,scope:.sharedBus,classification:.unsupported,detail:"The decoded organ chain and explicitly enabled piano/synth To Rotary assignments feed this separate retained rotary stage. This is source topology from the OpenNord model, not executable native routing or measured hardware equivalence.",parameters:try flattened(rotary),destination:.sourceArchive)
+                sources.append(.init(upstreamSourceIDs:(chainID.map{[$0]} ?? organInputs)+rotaryInputs,id:id,name:"Shared rotary",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+            }
         }
         let warnings=program["warnings"] as? [String] ?? []
-        let document=PerformanceDeconstruction(name:name,format:"Nord Stage 4 / OpenNord",sourceArchiveID:archiveID,
+        let document=PerformanceDeconstruction(version:4,name:name,format:"Nord Stage 4 / OpenNord",sourceArchiveID:archiveID,
             sourceFiles:["program.ns4p":hash,"program.uwknord":envelopeHash],sources:sources,definitions:definitions,
             findings:["Decoder: WorshipWarehouse/opennord @ "+revision,"Retained decoded scene "+scene+". Other scenes, shared routing and source DSP remain unverified."]+warnings)
         guard document.valid else{try fail("Nord source report exceeds supported metadata bounds.")}

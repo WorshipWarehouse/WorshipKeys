@@ -75,3 +75,8 @@ Original-requirement audit identified a learned MIDI reorder defect. Both reorde
 paths now remap sound-level, effect bypass/parameter and pending learn targets;
 the pre-fix failure and corrected dispatch/audio checks are documented in
 REORDERED-MIDI-CONTROLS.md. The complete requirement audit remains active.
+
+Nord source relationships now distinguish organ shared processing from the rotary,
+with typed upstream source IDs and preserved enabled To Rotary participants.
+Report v4/session10 guard the new metadata. Original graph execution remains a
+separate open task; the retained graph is not converted into a native hall claim.

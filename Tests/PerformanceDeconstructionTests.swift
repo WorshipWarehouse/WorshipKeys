@@ -70,6 +70,27 @@ import Foundation
         assert(many.valid)
         assert(many.intendedStripLabel(for:many.sources.last!.id)=="Exceeds 15-position limit; choose fewer instruments")
         assert(many.intendedStripLabel(for:many.sources.last!.id,including:[many.sources.last!.id])=="Intended strip 1")
+        var topology=pair.document;topology.version=4;topology.sources[1].upstreamSourceIDs=[source.id,second.id]
+        assert(topology.valid)
+        let decodedTopology=try JSONDecoder().decode(PerformanceDeconstruction.self,from:JSONEncoder().encode(topology))
+        assert(decodedTopology==topology && decodedTopology.sources[1].upstreamSourceIDs==[source.id,second.id])
+        var brokenTopology=topology;brokenTopology.version=2;assert(!brokenTopology.valid,"Old report versions cannot silently hold new topology semantics")
+        brokenTopology=topology;brokenTopology.sources[1].upstreamSourceIDs=["unknown"];assert(!brokenTopology.valid)
+        brokenTopology=topology;brokenTopology.sources[1].upstreamSourceIDs=[source.id,source.id];assert(!brokenTopology.valid)
+        brokenTopology=topology;brokenTopology.sources[1].upstreamSourceIDs=[brokenTopology.sources[1].id];assert(!brokenTopology.valid)
+        brokenTopology=topology;brokenTopology.sources[0].upstreamSourceIDs=[second.id];assert(!brokenTopology.valid,"Instrument definitions cannot masquerade as shared buses")
+        var anotherBus=topology.sources[1];anotherBus.id=String(repeating:"d",count:64)
+        for i in anotherBus.components!.indices {anotherBus.components![i].id=String(format:"%064x",i+300)}
+        anotherBus.upstreamSourceIDs=[topology.sources[1].id]
+        brokenTopology=topology;brokenTopology.sources.append(anotherBus);assert(brokenTopology.valid)
+        brokenTopology.sources[1].upstreamSourceIDs=[anotherBus.id];assert(!brokenTopology.valid,"Cyclic interpreted source topology must not be accepted as a feed-forward graph")
+        var oversizedTopology=topology
+        for index in 0..<126 {
+            var extra=topology.sources[1];extra.id=String(format:"%064x",index+4000);extra.upstreamSourceIDs=[]
+            for component in extra.components!.indices {extra.components![component].id=AssetDigest.sha256(Data("oversized-\(index)-\(component)".utf8))}
+            oversizedTopology.sources.append(extra)
+        }
+        assert(oversizedTopology.sources.count==129 && !oversizedTopology.valid,"Source count is bounded before the topology walk")
         let busID=document.sources[1].id
         let sends:[String:Float]=[source.id:0.2,second.id:0.4]
         func refused(_ action:()throws->Void) {
@@ -89,6 +110,12 @@ import Foundation
         refused {_ = try unresolved.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)}
         var midiOnly=pair;midiOnly.preparedLayers[source.id]!.midiDestinationID=1
         refused {_ = try midiOnly.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)}
+        let topologyPlan=PerformanceDeconstruction.Plan(document:topology,preparedLayers:pair.preparedLayers)
+        let topologyBound=try topologyPlan.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)
+        assert(topologyBound.document.version==4 && topologyBound.document.valid && topologyBound.document.sources==topology.sources)
+        let restoredTopology=try topologyBound.removingSharedHallReview()
+        assert(restoredTopology.document==topology,"Native replacement review must never erase original source edges")
+        var badReviewVersion=topologyBound.document;badReviewVersion.reviewedSharedHall!.previousReportVersion=2;assert(!badReviewVersion.valid)
         let bound=try pair.reviewingSharedHall(sourceBusID:busID,sends:sends,acknowledgedApproximation:true)
         assert(bound.document.version==3 && bound.document.valid)
         assert(bound.document.sources==pair.document.sources && bound.document.definitions==pair.document.definitions,"Original source scope, parameters and definitions must remain unchanged")

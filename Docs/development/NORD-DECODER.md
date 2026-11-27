@@ -98,3 +98,8 @@ exported all seven sections and shared organ processing, original binary bytes
 and hashes matched, existing output stayed unchanged, and invalid input was
 refused. The freshly built NordProgramTests also accepted that generated envelope.
 The decoder and generated binary remain outside the application repository/bundle.
+
+The consumer now separates non-rotary organ processing and the downstream rotary
+into source descriptors with typed upstream section/bus IDs. Enabled piano/synth
+To Rotary assignments are retained as source relationships. See
+NORD-SOURCE-TOPOLOGY.md; those archived relationships do not activate native DSP.

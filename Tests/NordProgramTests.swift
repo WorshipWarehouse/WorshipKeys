@@ -30,6 +30,26 @@ import Foundation
         assert(sources[2].stripState!.muted,"Saved scene II controls activation independently")
         assert(sources[0].components!.contains{$0.name=="reverb" && $0.scope == .strip && $0.destination == .sourceArchive})
         assert(plan.document.sources.last!.components!.allSatisfy{$0.scope == .sharedBus && $0.destination == .sourceArchive})
+        assert(plan.document.version==4 && plan.document.sources.last!.upstreamSourceIDs==[sources[2].id],"A decoded rotary-only record retains the organ input without inventing an earlier effects chain")
+        var routedPiano=piano;routedPiano["ampSimEq"]=["on":true,"mode":"TO ROTARY"]
+        var bypassedSynth=synth;bypassedSynth["ampSimEq"]=["on":false,"mode":"TO ROTARY"]
+        var organB=organ;organB["id"]="B"
+        var routedProgram=envelope["program"] as! [String:Any]
+        routedProgram["layers"]=[routedPiano,bypassedSynth,organ,organB]
+        routedProgram["organFx"]=["mod2":["on":true,"mode":"CHOR"],"rotary":["on":true,"fast":false]]
+        var routedEnvelope=envelope;routedEnvelope["program"]=routedProgram
+        let routedBytes=try encoded(routedEnvelope),routed=try NordProgram.preview(routedBytes,archiveID:archive)
+        let routedSources=routed.plan.document.sources,chain=routedSources.first{$0.name=="Organ shared effects"}!,rotary=routedSources.first{$0.name=="Shared rotary"}!
+        assert(chain.upstreamSourceIDs==[routedSources[2].id,routedSources[3].id],"Both organ sections, including inactive scene inputs, retain one shared chain")
+        assert(rotary.upstreamSourceIDs==[chain.id,routedSources[0].id] && !rotary.upstreamSourceIDs!.contains(routedSources[1].id),"Only an enabled To Rotary amp assignment creates the direct piano/synth relationship")
+        assert(chain.components![0].parameters["rotary.on"]==nil && rotary.components![0].parameters["on"]=="true","Rotary parameters belong to their separate shared stage")
+        assert(routedSources.filter{$0.role == .sharedBus}.allSatisfy{$0.components!.allSatisfy{$0.destination == .sourceArchive && $0.effect==nil}})
+        let routedPatch=try routed.plan.assemble(including:[routedSources[0].id])
+        assert(routedPatch.deconstruction!.sources.first{$0.id==chain.id}!.upstreamSourceIDs==chain.upstreamSourceIDs,"Omitting instruments retains original topology rather than rewriting the source graph")
+        let reopenedRouted=try JSONDecoder().decode(Patch.self,from:JSONEncoder().encode(routedPatch))
+        assert(reopenedRouted.deconstruction==routedPatch.deconstruction)
+        let repeatRouted=try NordProgram.preview(routedBytes,archiveID:archive)
+        assert(repeatRouted.plan.document==routed.plan.document)
         let placeholder=try plan.assemble()
         assert(placeholder.layers.prefix(3).allSatisfy{!$0.loaded && $0.instrument == -1})
         assert(placeholder.layers[0].gain==sources[0].stripState!.gain,"Silent descriptors retain base levels without a fallback engine")
@@ -122,7 +142,11 @@ import Foundation
         if let path=ProcessInfo.processInfo.environment["UWK_OPENNORD_TEST_ENVELOPE"] {
             let actual=try NordProgram.preview(Data(contentsOf:URL(fileURLWithPath:path)),archiveID:UUID().uuidString)
             assert(actual.plan.document.sources.filter{$0.role == .instrument}.count==7)
-            assert(actual.plan.document.sources.filter{$0.role == .sharedBus}.count==1)
+            assert(actual.plan.document.sources.filter{$0.role == .sharedBus}.count==2)
+            let actualSources=actual.plan.document.sources
+            let actualChain=actualSources.first{$0.name=="Organ shared effects"}!,actualRotary=actualSources.first{$0.name=="Shared rotary"}!
+            let actualOrgans=actualSources.filter{$0.components?.first{$0.kind == .instrument}?.parameters["engine"]=="organ"}.map(\.id)
+            assert(actualOrgans.count==2 && actualChain.upstreamSourceIDs==actualOrgans && actualRotary.upstreamSourceIDs?.first==actualChain.id)
             assert(actual.original.count>44 && actual.plan.document.valid)
         }
         print("PASS Nord program: independent section identities, base levels, saved scene, hard splits, original hashes, unresolved engines, shared scope, explicit reusable replacements, independent edits/reorder/save and actual replacement audio with Store-level split-boundary routing")

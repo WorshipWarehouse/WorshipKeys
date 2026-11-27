@@ -101,3 +101,9 @@ classification disclosures were observed in the Mac app. MainStage/Nord reviews
 now show explicit intended positions; all three reviews use one selection-aware
 label helper matching assembly order, including omissions and the fifteen-position
 limit. See IMPORT-REVIEW-UI-VALIDATION.json for exact scope and limitations.
+
+Nord source topology now distinguishes the shared organ chain from its downstream
+rotary, retaining typed section/bus input IDs and explicit enabled To Rotary
+participants. Both pre-import and saved reports show resolved source inputs as
+archived topology. Report v4/session schema10 protect those relationships; native
+replacement routing remains separate. See NORD-SOURCE-TOPOLOGY.md.
