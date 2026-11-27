@@ -1099,6 +1099,35 @@ struct PerformanceDeconstruction: Codable, Equatable {
                 sources.contains{$0.id==send.sourceID && $0.role == .instrument && $0.status == .translated} && send.level.isFinite && (0...1).contains(send.level) && (send.previousRoute?.valid ?? true)
             }
     }
+    /// Read-only comparison of import provenance with current document settings.
+    /// This does not assert that audio resources are installed or currently running.
+    struct SharedHallInputReview:Identifiable {
+        enum Assignment {case omitted,removed,unavailable,configured,changed}
+        var id:String
+        var sourceName:String
+        var stripIndex:Int?
+        var stripName:String?
+        var assignment:Assignment
+        var instrumentChanged=false
+        var reviewedSend:Float
+        var currentRoute:StripAudioRouting?
+    }
+    func sharedHallInputReviews(in layers:[Layer])->[SharedHallInputReview] {
+        guard let binding=reviewedSharedHall else{return []}
+        return binding.sends.compactMap {send in
+            guard let source=sources.first(where:{$0.id==send.sourceID}) else{return nil}
+            var review=SharedHallInputReview(id:source.id,sourceName:source.name,assignment:.omitted,reviewedSend:send.level)
+            guard let destination=source.destinationLayerID else{return review}
+            guard let index=layers.firstIndex(where:{$0.id==destination}) else{review.assignment = .removed;return review}
+            let layer=layers[index];review.stripIndex=index;review.stripName=layer.name
+            guard layer.external != nil,layer.midiDestinationID==nil else{review.assignment = .unavailable;return review}
+            let original=source.definitionID.flatMap{id in definitions.first{$0.id==id}?.sound}
+            review.instrumentChanged=original.map{$0 != layer.external} ?? false
+            review.currentRoute=layer.audioRouting
+            review.assignment=layer.audioRouting==send.appliedRoute && !review.instrumentChanged ? .configured:.changed
+            return review
+        }
+    }
     var version=2
     var name:String
     var format:String

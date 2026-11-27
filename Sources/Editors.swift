@@ -496,6 +496,7 @@ struct PatchEditor: View {
                     if let imported=store.patch.deconstruction {
                         DisclosureGroup("Imported Sources · "+imported.name) {
                             Text("Original import report. Replacements and edits use the current strips; archived source settings remain available for future translation.").font(.caption)
+                            SavedSharedHallImportReport(report:imported,layers:store.patch.layers)
                             ForEach(imported.sources) {source in
                                 VStack(alignment:.leading,spacing:3) {
                                     let destination=source.destinationLayerID.flatMap{id in store.patch.layers.firstIndex{$0.id==id}}
@@ -822,5 +823,37 @@ struct InlineEffectKnob:View {
                 HStack(spacing:3){TextField(descriptor.name,value:Binding(get:{descriptor.unit=="%" ? value*100:value},set:{v in guard v.isFinite else{return};let raw=descriptor.unit=="%" ? v/100:v;value=min(descriptor.maximum,max(descriptor.minimum,raw))}),format:.number.precision(.fractionLength(0))).textFieldStyle(.plain).font(StageTheme.font(13,weight:.semibold)).frame(minWidth:25,maxWidth:55).accessibilityLabel("\(descriptor.name) value");Text(descriptor.unit).font(StageTheme.font(11)).foregroundStyle(StageTheme.selected)}
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+}
+
+/// The import binding is historical provenance; current routes can be edited independently.
+private struct SavedSharedHallImportReport:View {
+    let report:PerformanceDeconstruction
+    let layers:[Layer]
+    var body:some View {
+        if let binding=report.reviewedSharedHall {
+            VStack(alignment:.leading,spacing:8) {
+                Text("Reviewed Shared Hall Replacement").font(.headline)
+                Text((report.sources.first{$0.id==binding.sourceBusID}?.name ?? "Unknown source bus")+" → Native Large Hall").font(.caption)
+                Text("Manual approximation accepted at import. Original effects remain archived. Current configuration is shown below; audio readiness is checked separately.").font(.caption).foregroundStyle(.secondary)
+                ForEach(report.sharedHallInputReviews(in:layers)) {input in
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(input.sourceName+" · reviewed send "+String(format:"%.2f",input.reviewedSend)).font(.caption.weight(.semibold))
+                        if let index=input.stripIndex {Text("Current strip \(index+1): "+(input.stripName ?? "")).font(.caption)}
+                        switch input.assignment {
+                        case .omitted:Text("No assigned strip; source metadata retained.").font(.caption)
+                        case .removed:Text("Assigned strip was removed; no current route.").font(.caption)
+                        case .unavailable:Text("Assigned strip has no internal audio instrument; no current hall send.").font(.caption)
+                        case .configured,.changed:
+                            if let route=input.currentRoute {
+                                Text("Current native send "+String(format:"%.2f",route.sharedHallSend)+" · Main output "+(route.mainOutput ? "on":"off")).font(.caption)
+                            }
+                            if input.instrumentChanged {Text("Instrument changed since import; original source identity is retained above.").font(.caption)}
+                            Text(input.assignment == .configured ? "Configured route matches the import review.":"Current configuration differs from the import review.").font(.caption)
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,8)
+        }
     }
 }

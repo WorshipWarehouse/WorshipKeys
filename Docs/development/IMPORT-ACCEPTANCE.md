@@ -82,3 +82,9 @@ and manual native send selection. Source components stay archived. See
 REVIEWED-SHARED-HALL.md for scope, rejection rules and native audio checks. Nord
 review integration is now validated by NORD-SHARED-HALL-VALIDATION.json; original
 topology/processor fidelity remains open.
+
+Saved report visibility: Patch Settings compares the original reviewed shared-hall
+binding with current strip configuration using layer IDs. Changed routes and
+instruments, removed/unassigned sources and unavailable internal audio routes are
+distinguished without rewriting provenance or claiming runtime readiness. See
+SAVED-SHARED-HALL-REPORT.md.

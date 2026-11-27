@@ -105,6 +105,33 @@ import Foundation
         assert(boundPatch.layers.filter(\.loaded).count==1 && boundPatch.layers.count==15,"A bus never consumes a sound position; omitted inputs stay omitted")
         assert(boundPatch.deconstruction!.sources.first{$0.id==second.id}!.destinationLayerID==nil)
         assert(boundPatch.deconstruction!.reviewedSharedHall!.sends.count==2,"Retain explicit review provenance even for an omitted input")
+        let omittedReviews=boundPatch.deconstruction!.sharedHallInputReviews(in:boundPatch.layers)
+        assert(omittedReviews.first{$0.id==source.id}!.assignment == .configured)
+        assert(omittedReviews.first{$0.id==second.id}!.assignment == .omitted)
+        let allBound=try bound.assemble()
+        let originalReport=allBound.deconstruction!
+        var moved=allBound;moved.layers.swapAt(0,4)
+        let movedReview=moved.deconstruction!.sharedHallInputReviews(in:moved.layers).first{$0.id==source.id}!
+        assert(movedReview.stripIndex==4 && movedReview.assignment == .configured,"Saved mapping follows layer identity after reordering")
+        moved.layers[4].name="Renamed after import";moved.layers[4].gain=0.1
+        let renamed=moved.deconstruction!.sharedHallInputReviews(in:moved.layers).first{$0.id==source.id}!
+        assert(renamed.stripName=="Renamed after import" && renamed.sourceName==source.name && renamed.assignment == .configured,"Current labels and original source labels remain distinct")
+        moved.layers[4].channelSettings.audioRouting!.sharedHallSend=0.8
+        let editedReview=moved.deconstruction!.sharedHallInputReviews(in:moved.layers).first{$0.id==source.id}!
+        assert(editedReview.assignment == .changed && editedReview.reviewedSend==0.2 && editedReview.currentRoute?.sharedHallSend==0.8)
+        moved=allBound;moved.layers[0].external!.name="Replacement engine"
+        let replacementReview=moved.deconstruction!.sharedHallInputReviews(in:moved.layers).first{$0.id==source.id}!
+        assert(replacementReview.instrumentChanged && replacementReview.assignment == .changed)
+        moved=allBound;moved.layers[0].external=nil
+        assert(moved.deconstruction!.sharedHallInputReviews(in:moved.layers).first{$0.id==source.id}!.assignment == .unavailable)
+        moved=allBound;moved.layers[0].midiDestinationID=1
+        assert(moved.deconstruction!.sharedHallInputReviews(in:moved.layers).first{$0.id==source.id}!.currentRoute==nil)
+        moved=allBound;moved.layers[0]=Layer.empty()
+        assert(moved.deconstruction!.sharedHallInputReviews(in:moved.layers).first{$0.id==source.id}!.assignment == .removed)
+        let duplicate=allBound.duplicate()
+        assert(duplicate.deconstruction!.sharedHallInputReviews(in:duplicate.layers).allSatisfy{$0.assignment == .configured},"Duplicating a patch remaps live layer identities while preserving source IDs")
+        assert(moved.deconstruction==originalReport && document.sharedHallInputReviews(in:allBound.layers).isEmpty,"Comparisons never rewrite import provenance or invent legacy bindings")
+        print("PASS: saved hall review follows reordered/duplicated strip IDs, distinguishes omitted/removed/internal-unavailable/edited/replaced states, and retains original provenance")
         var session=Setlist();session.patches=[boundPatch];try session.validate()
         let reopenedSession=try JSONDecoder().decode(Setlist.self,from:JSONEncoder().encode(session));try reopenedSession.validate()
         assert(reopenedSession.patches[0].deconstruction==boundPatch.deconstruction && reopenedSession.patches[0].layers==boundPatch.layers)

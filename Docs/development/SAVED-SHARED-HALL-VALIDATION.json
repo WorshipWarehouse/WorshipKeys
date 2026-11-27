@@ -1,0 +1,106 @@
+{
+  "date": "2026-11-27",
+  "scope": "Read-only saved shared-hall import provenance compared with current strip settings",
+  "tests": {
+    "focused": [
+      {
+        "test": "PerformanceDeconstructionTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.943
+      },
+      {
+        "test": "ReviewedSharedHallWorkflowTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.531
+      },
+      {
+        "test": "NordEffectMappingTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.982
+      },
+      {
+        "test": "SessionSchemaVersionTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.715
+      }
+    ],
+    "regression": [
+      {
+        "test": "SetlistLibraryTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.041
+      },
+      {
+        "test": "MainStageLayerAssemblyTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 0.788
+      },
+      {
+        "test": "AbletonDeconstructionTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.732
+      },
+      {
+        "test": "NordProgramTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.732
+      },
+      {
+        "test": "ModelTests",
+        "status": "passed",
+        "passed": true,
+        "seconds": 1.713
+      }
+    ],
+    "fullDefaultSuite": "Not rerun for this delta; nine affected tests passed; no audio graph or saved format mutation"
+  },
+  "builds": {
+    "mac": {
+      "status": "passed",
+      "log": "/private/tmp/uwk-saved-hall-report-mac-final-20261127.log"
+    },
+    "simulator": {
+      "status": "passed",
+      "log": "/private/tmp/uwk-saved-hall-report-sim-20261127.log"
+    }
+  },
+  "nativeUI": {
+    "platform": "macOS native unsigned Release",
+    "viewport": "800x550 observed Patch Settings screenshot",
+    "dataRoot": "/private/tmp/uwk-saved-hall-report-ui-20261127",
+    "fixture": "Only generated Nord report and generated EXS replacement",
+    "steps": [
+      "Open saved imported patch \u2192 More \u2192 Patch Settings",
+      "Expand Imported Sources",
+      "Scroll down to Reviewed Shared Hall Replacement"
+    ],
+    "observed": [
+      "Original Organ shared effects bus \u2192 Native Large Hall",
+      "Reviewed Fixture send 0.60",
+      "Current strip 1 Fixture and current native send 0.60, main output on",
+      "Configured route matches import review",
+      "Manual approximation and separate audio-readiness statement",
+      "Original source component disclosures and unsupported shared processing remain visible"
+    ],
+    "savedSessionUnchanged": true,
+    "sessionSHA256": "3229926ab54e39443c0d46327f3ac7ba5675dc6562e4aabe43997f87822fd4b8",
+    "limitations": [
+      "Changed/replaced/removed/unassigned comparisons tested deterministically, not each via a separate pointer walkthrough",
+      "VoiceOver speech, compact/mobile layouts, physical hardware and original processor equivalence not exercised"
+    ]
+  },
+  "sha256": {
+    "Sources/MainStagePatch.swift": "c8842e4d0519c650358a275429c793b4c9cb7521663f634d5207b5e7c8a2b429",
+    "Sources/Editors.swift": "ef01faf13bf782c7d9cfc48d804f6f1e513d0e93b1648a4af480795025b8d0ec",
+    "Tests/PerformanceDeconstructionTests.swift": "e3a1215698240190f8166dfc121628700680a58a509b2e504e85ff99916f2be3"
+  },
+  "goal": "active; complete original requirement audit remains pending"
+}
