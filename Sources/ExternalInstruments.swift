@@ -164,6 +164,8 @@ final class ExternalInstrumentRack {
         var meterMixer: AVAudioMixerNode
         var dryRoute:AVAudioMixerNode
         var hallSend:AVAudioMixerNode
+        var processingSend:AVAudioMixerNode? = nil
+        var processingSendLevel:Float = 0
         var filter: AVAudioUnitEQ
         var eq: AVAudioUnitEQ
         var compressor: AVAudioUnitEffect
@@ -379,6 +381,83 @@ final class ExternalInstrumentRack {
         voices[channel]?.dryRoute.outputVolume=route.mainOutput ? 1:0
         voices[channel]?.hallSend.outputVolume=route.sharedHallSend
     }
+    // Shared audio stages own their processor nodes once, independently of voices.
+    // This internal host is not activated by archived source proposals.
+    private let sharedProcessingInput=AVAudioMixerNode()
+    private let sharedProcessingReturn=AVAudioMixerNode()
+    private var sharedProcessingGraph:ImportedAudioGraph?
+    private var sharedProcessingRack:ImportedRack?
+    private var sharedProcessingReturnLevel:Float=1
+    private var sharedProcessingNodes:[AVAudioNode] {
+        [sharedProcessingInput,sharedProcessingReturn].filter{$0.engine === engine}+(sharedProcessingGraph?.nodes ?? [])
+    }
+    static func supportsSharedProcessing(_ rack:ImportedRack)->Bool {
+        func audioOnly(_ rack:ImportedRack)->Bool {
+            rack.branches==nil && rack.macros.isEmpty && rack.mainStageUnityControllers==nil && rack.mainStageAmplitudeVelocityCurve==nil &&
+                (rack.audioRacks ?? []).allSatisfy{$0.branches.allSatisfy{audioOnly($0.rack)}}
+        }
+        func units(_ rack:ImportedRack)->Int {rack.effects.count+(rack.audioRacks ?? []).reduce(0){$0+$1.branches.reduce(0){$0+units($1.rack)}}}
+        return rack.validate() && (1...12).contains(rack.effectCount) && units(rack)<=12 && audioOnly(rack)
+    }
+    private func prepareSharedProcessing(_ format:AVAudioFormat) {
+        guard sharedProcessingInput.engine == nil else{return}
+        engine.attach(sharedProcessingInput);engine.attach(sharedProcessingReturn)
+        engine.connect(sharedProcessingInput,to:sharedProcessingReturn,format:format)
+        engine.connect(sharedProcessingReturn,to:engine.mainMixerNode,format:format)
+        sharedProcessingInput.outputVolume=1;sharedProcessingReturn.outputVolume=0
+    }
+    private func attachSharedProcessingSend(_ voice:inout Voice,format:AVAudioFormat) {
+        guard voice.processingSend==nil else{return}
+        let send=AVAudioMixerNode();engine.attach(send)
+        engine.connect(send,to:sharedProcessingInput,format:format)
+        engine.connect(voice.meterMixer,to:[AVAudioConnectionPoint(node:voice.dryRoute,bus:0),AVAudioConnectionPoint(node:voice.hallSend,bus:0),AVAudioConnectionPoint(node:send,bus:0)],fromBus:0,format:format)
+        send.outputVolume=voice.processingSendLevel;voice.processingSend=send
+    }
+    /// Internal control-thread host. Pure audio racks only: instrument branches,
+    /// controller macros and excessive processing are refused before graph mutation.
+    func configureSharedProcessing(_ rack:ImportedRack?,level:Float=1,tempo:Float=120)throws {
+        precondition(Thread.isMainThread)
+        guard level.isFinite,(0...1).contains(level),tempo.isFinite,(20...300).contains(tempo),rack.map(Self.supportsSharedProcessing) ?? true else{throw ExternalInstrumentError.unsupportedEffect}
+        try withGraphChanges(capturingControls:true) {
+            if let rack,let graph=sharedProcessingGraph,graph.topology==rack.audioTopology {
+                graph.configure(rack,tempo:tempo);sharedProcessingRack=rack;sharedProcessingReturnLevel=level
+                sharedProcessingReturn.outputVolume=level
+                return
+            }
+            guard rack != nil || sharedProcessingGraph != nil else{return}
+            try editGraph {
+                let format=AVAudioFormat(standardFormatWithSampleRate:engine.isInManualRenderingMode ? engine.manualRenderingFormat.sampleRate:48000,channels:2)!
+                prepareSharedProcessing(format)
+                engine.disconnectNodeOutput(sharedProcessingInput)
+                if let old=sharedProcessingGraph {retireGraph(old,channel:-1,destination:engine.mainMixerNode,gain:sharedProcessingReturnLevel)}
+                sharedProcessingGraph=nil;sharedProcessingRack=nil
+                if let rack {
+                    let graph=ImportedAudioGraph(engine:engine,rack:rack,format:format,tempo:tempo)
+                    sharedProcessingGraph=graph;sharedProcessingRack=rack
+                    engine.connect(sharedProcessingInput,to:graph.input,format:format)
+                    engine.connect(graph.output,to:sharedProcessingReturn,format:format)
+                    for channel in Array(voices.keys) where (0..<15).contains(channel) {
+                        guard var voice=voices[channel] else{continue}
+                        attachSharedProcessingSend(&voice,format:format);voices[channel]=voice
+                    }
+                } else {
+                    engine.connect(sharedProcessingInput,to:sharedProcessingReturn,format:format)
+                }
+                sharedProcessingReturnLevel=level
+                sharedProcessingInput.outputVolume=1
+                sharedProcessingReturn.outputVolume=rack==nil ? 0:level
+                #if DEBUG
+                try injectGraphFault(.graphConnected)
+                #endif
+            }
+        }
+    }
+    @discardableResult func sharedProcessingSend(channel:Int,level:Float)->Bool {
+        precondition(Thread.isMainThread)
+        guard (0..<15).contains(channel),level.isFinite,(0...1).contains(level),var voice=voices[channel],level==0 || (sharedProcessingGraph != nil && voice.processingSend != nil) else{return false}
+        voice.processingSendLevel=level;voice.processingSend?.outputVolume=level;voices[channel]=voice;return true
+    }
+    func clearSharedProcessing() {precondition(Thread.isMainThread);sharedProcessingGraph?.reset()}
     private var voices: [Int: Voice] = [:]
     private var generations: [Int: UUID] = [:]
     private let soundMeters = SoundMeterBank()
@@ -878,13 +957,14 @@ final class ExternalInstrumentRack {
         }
     }
     private func mixerState() -> [(AVAudioMixerNode, Float, Float)] {
-        var nodes = [engine.mainMixerNode]+[sharedHallInput,sharedHallReturn].filter{$0.engine === engine}
+        var nodes = [engine.mainMixerNode]+[sharedHallInput,sharedHallReturn].filter{$0.engine === engine}+sharedProcessingNodes.compactMap{$0 as? AVAudioMixerNode}
         for voice in voices.values {
             nodes.append(voice.sourceGain)
             nodes.append(voice.stereoPan)
             nodes.append(voice.mixer)
             nodes.append(voice.meterMixer)
             nodes.append(voice.dryRoute);nodes.append(voice.hallSend)
+            if let send=voice.processingSend {nodes.append(send)}
         }
         return nodes.map { ($0, $0.outputVolume, $0.pan) }
     }
@@ -896,6 +976,7 @@ final class ExternalInstrumentRack {
             if resetPan {node.pan = pan==0 ? 1:0}
             node.pan = pan
         }
+        if sharedProcessingReturn.engine === engine {sharedProcessingReturn.outputVolume=sharedProcessingGraph==nil ? 0:sharedProcessingReturnLevel}
         // Mixer snapshots describe topology, not permission to revive a tail
         // that Panic or its deadline has already made permanently silent.
         let now = ProcessInfo.processInfo.systemUptime
@@ -1076,7 +1157,7 @@ final class ExternalInstrumentRack {
     /// Enumerate our nodes only: querying engine.attachedNodes can instantiate
     /// an input singleton and request microphone access in this playback app.
     private func graphNodes() -> [AVAudioNode] {
-        var nodes: [AVAudioNode] = sharedHallNodes.filter{$0.engine === engine}
+        var nodes: [AVAudioNode] = sharedHallNodes.filter{$0.engine === engine}+sharedProcessingNodes
         for voice in voices.values { nodes += ownedNodes(voice) }
         nodes += retiredTails.flatMap(\.nodes)
         var seen = Set<ObjectIdentifier>()
@@ -1087,6 +1168,7 @@ final class ExternalInstrumentRack {
     private func ownedNodes(_ voice: Voice) -> [AVAudioNode] {
         var nodes: [AVAudioNode] = [voice.unit, voice.sourceGain, voice.compressor, voice.filter, voice.eq,
                                     voice.builtin, voice.stereoPan, voice.mixer, voice.meterMixer,voice.dryRoute,voice.hallSend]
+        if let send=voice.processingSend {nodes.append(send)}
         nodes += voice.imported
         nodes += voice.parallelNodes
         nodes += voice.audioGraph?.nodes ?? []
@@ -1106,6 +1188,9 @@ final class ExternalInstrumentRack {
         let format: AVAudioFormat
     }
     private struct Rollback {
+        var sharedGraph:ImportedAudioGraph?
+        var sharedRack:ImportedRack?
+        var sharedLevel:Float
         var nodes: [AVAudioNode]
         var routes: [Route]
         var voices: [Int: Voice]
@@ -1134,7 +1219,7 @@ final class ExternalInstrumentRack {
             branch.children.forEach(capture)
         }
         voices.values.forEach { $0.parallel.forEach(capture) }
-        return Rollback(nodes: nodes, routes: routes, voices: voices, controllers: controllerValues,
+        return Rollback(sharedGraph:sharedProcessingGraph,sharedRack:sharedProcessingRack,sharedLevel:sharedProcessingReturnLevel,nodes: nodes, routes: routes, voices: voices, controllers: controllerValues,
             notes: noteIntents, tails: retiredTails.map { (tail: $0, silent: $0.silent) }, tailPanicGenerations: tailPanicGenerations,
             mixers: (nodes.compactMap { $0 as? AVAudioMixerNode } + [engine.mainMixerNode]).map { ($0, $0.outputVolume, $0.pan) },
             effects: nodes.compactMap { ($0 as? AVAudioUnit)?.auAudioUnit as? BuiltinEffectUnit }.map { ($0, $0.configurationSnapshot()) }, branches: branches)
@@ -1184,6 +1269,8 @@ final class ExternalInstrumentRack {
         }
     }
     private func restoreControls(_ snapshot: Rollback) {
+        sharedProcessingGraph=snapshot.sharedGraph;sharedProcessingRack=snapshot.sharedRack;sharedProcessingReturnLevel=snapshot.sharedLevel
+        for (channel,old) in snapshot.voices where voices[channel]?.unit === old.unit {voices[channel]?.processingSendLevel=old.processingSendLevel}
         for (branch, plan, tempo) in snapshot.branches { branch.configure(plan, tempo: tempo) }
         for (unit, settings) in snapshot.effects { unit.restoreConfiguration(settings) }
         restoreMixers(snapshot.mixers)
@@ -1361,8 +1448,7 @@ final class ExternalInstrumentRack {
     private func enforceRetiredTailCap() {
         precondition(graphBatchDepth > 0 && !engine.isRunning)
         while retiredTails.count > maxRetiredTails {
-            let protected = Set(pendingGraphEdit?.rollback.voices.values
-                .flatMap(ownedNodes).map(ObjectIdentifier.init) ?? [])
+            let protected = Set(((pendingGraphEdit?.rollback.voices.values.flatMap(ownedNodes) ?? [])+(pendingGraphEdit?.rollback.sharedGraph?.nodes ?? [])).map(ObjectIdentifier.init))
             guard let index = retiredTails.firstIndex(where: { candidate in
                 candidate.nodes.allSatisfy { !protected.contains(ObjectIdentifier($0)) }
             }) else { break }
@@ -1454,12 +1540,13 @@ final class ExternalInstrumentRack {
     /// Keep a replaced imported rack's reverb alive through a dedicated tail
     /// mixer. Its input was disconnected first, so it only renders silence plus
     /// the existing effect state.
-    private func retireGraph(_ graph:ImportedAudioGraph,channel:Int,destination:AVAudioNode) {
+    private func retireGraph(_ graph:ImportedAudioGraph,channel:Int,destination:AVAudioNode,gain:Float=1) {
         guard graph.output.engine === engine else{return}
         let mixer=AVAudioMixerNode();engine.attach(mixer)
         engine.disconnectNodeOutput(graph.output)
         engine.connect(graph.output,to:mixer,format:nil)
         engine.connect(mixer,to:destination,format:nil)
+        mixer.outputVolume=gain
         enqueueRetiredTail(channel:channel,nodes:graph.nodes+[mixer as AVAudioNode],mixer:mixer)
     }
     private func retireImported(_ units:[AVAudioUnitEffect],channel:Int,destination:AVAudioNode) {
@@ -1506,7 +1593,7 @@ final class ExternalInstrumentRack {
             engine.connect(compressor, to: filter, format: processingFormat)
             engine.connect(filter, to: eq, format: processingFormat)
             let builtin=BuiltinEffectUnit.make();engine.attach(builtin)
-            let voice = Voice(unit: unit, sourceGain:sourceGain, mixer: mixer, stereoPan:stereoPan, meterMixer: meterMixer,dryRoute:dryRoute,hallSend:hallSend,
+            var voice = Voice(unit: unit, sourceGain:sourceGain, mixer: mixer, stereoPan:stereoPan, meterMixer: meterMixer,dryRoute:dryRoute,hallSend:hallSend,
                               filter: filter, eq: eq, compressor: compressor,builtin:builtin)
             connectEffects(voice)
             engine.connect(mixer, to: meterMixer, format: nil)
@@ -1516,6 +1603,7 @@ final class ExternalInstrumentRack {
             // Mixer parameters set before attachment/connection may be replaced
             // by AU initialization. Direct rack loads must also default dry.
             dryRoute.outputVolume=1;hallSend.outputVolume=0
+            if sharedProcessingGraph != nil && (0..<15).contains(channel) {attachSharedProcessingSend(&voice,format:processingFormat)}
             voices[channel] = voice
             soundMeters.attach(meterMixer, channel: channel)
             try ready?()
@@ -1564,6 +1652,7 @@ final class ExternalInstrumentRack {
         for node in nodes where node.engine === engine { engine.disconnectNodeOutput(node) }
         for node in nodes.reversed() where node.engine === engine { engine.detach(node) }
         voices.removeAll(); noteIntents.removeAll()
+        sharedProcessingGraph=nil;sharedProcessingRack=nil;sharedProcessingReturnLevel=1
         samplerRegistry.removeAll()
         graphGeneration &+= 1
     }
@@ -1662,6 +1751,14 @@ final class ExternalInstrumentRack {
         voices[channel]?.stereoPan.pan = max(-1, min(1, pan))
     }
     #if DEBUG
+    var debugSharedProcessingNodeCount:Int {sharedProcessingNodes.count}
+    var debugSharedProcessingEffectCount:Int {sharedProcessingGraph?.nodes.filter{$0 is AVAudioUnitEffect}.count ?? 0}
+    var debugSharedProcessingRack:ImportedRack? {sharedProcessingRack}
+    var debugSharedProcessingReturn:Float {sharedProcessingReturn.outputVolume}
+    func debugSharedProcessingDestination(channel:Int)->ObjectIdentifier? {
+        guard let graph=sharedProcessingGraph,let send=voices[channel]?.processingSend,engine.outputConnectionPoints(for:send,outputBus:0).first?.node === sharedProcessingInput else{return nil}
+        return ObjectIdentifier(graph)
+    }
     var debugSharedHallNodeCount:Int {sharedHallNodes.filter{$0.engine === engine}.count}
     func debugSharedHallDestination(channel:Int)->ObjectIdentifier? {
         guard let voice=voices[channel],engine.outputConnectionPoints(for:voice.hallSend,outputBus:0).first?.node === sharedHallInput else{return nil}
@@ -1694,7 +1791,7 @@ final class ExternalInstrumentRack {
             if current === engine.mainMixerNode {return result}
             let points=engine.outputConnectionPoints(for:current,outputBus:0)
             if current === voice.meterMixer {
-                guard points.count==2,points.contains(where:{$0.node === voice.dryRoute}),points.contains(where:{$0.node === voice.hallSend}) else{return nil}
+                guard points.count==(voice.processingSend==nil ? 2:3),points.contains(where:{$0.node === voice.dryRoute}),points.contains(where:{$0.node === voice.hallSend}),voice.processingSend.map({send in points.contains{$0.node === send}}) ?? true else{return nil}
                 current=voice.dryRoute;continue
             }
             guard points.count==1,let next=points[0].node else{return nil}
@@ -1749,7 +1846,7 @@ final class ExternalInstrumentRack {
     }
     func panic(_ channel: Int? = nil,preserveEffectTails:Bool=false) {
         precondition(Thread.isMainThread)
-        if channel == nil && !preserveEffectTails {clearSharedHall()}
+        if channel == nil && !preserveEffectTails {clearSharedHall();clearSharedProcessing()}
         if !preserveEffectTails {
             for index in channel.map({ [$0] }) ?? Array(tailPanicGenerations.indices) where tailPanicGenerations.indices.contains(index) {
                 tailPanicGenerations[index] &+= 1
