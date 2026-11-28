@@ -596,7 +596,37 @@ enum SamplerEnvelopeEdit {
             connections.removeAll{$0["destination"] as? Int==factor && $0["source"] as? Int==301}
             envelopes[target.envelope]["Stages"]=stages;banks[target.bank]["Envelopes"]=envelopes;banks[target.bank]["Connections"]=connections
         }
-        instrument["Layers"]=banks;state["Instrument"]=instrument;return state
+        // Every bank takes its tones from the same known loop/sampler map.
+        // Extend the supported octave upward for open chord spacing. Zone
+        // pitch, velocity, waveform and loop data continue to come from the
+        // chosen source. Parent bounds are already reflected in the clips.
+        for index in banks.indices {
+            let bank = banks[index]
+            guard let zones = bank["Zones"] as? [[String: Any]], zones.count <= 4096 else {
+                throw ExternalInstrumentError.unsupportedFormat
+            }
+            let minimum = max(36, bank["min key"] as? Int ?? 0)
+            let maximum = min(47, bank["max key"] as? Int ?? 127)
+            var chordZones: [[String: Any]] = []
+            for zone in zones {
+                let low = max(minimum, zone["min key"] as? Int ?? 0)
+                let high = min(maximum, zone["max key"] as? Int ?? 127)
+                guard low <= high else { continue }
+                for shift in [0, 12, 24] {
+                    var copy = zone
+                    copy["ID"] = chordZones.count
+                    copy["min key"] = low + shift
+                    copy["max key"] = high + shift
+                    chordZones.append(copy)
+                }
+            }
+            banks[index]["min key"] = 36
+            banks[index]["max key"] = 71
+            banks[index]["Zones"] = chordZones
+        }
+        instrument["Layers"] = banks
+        state["Instrument"] = instrument
+        return state
     }
     static func base(_ state:[String:Any])throws->EXSNative.Envelope {
         let selected=try targets(state)

@@ -83,6 +83,25 @@ enum MainStageProcessing {
             }
             return layer
         }
+        /// Automatic imports use the ordered native rack. The three editable
+        /// performance slots remain available for additional live effects.
+        func applyingAutomatically(to original: Layer) throws -> Applied {
+            var layer = try applying(to: original)
+            let start = (original.importedRack ?? original.external?.nativeSampler?.rack)?.effects.count ?? 0
+            let names = sourceNames.count == effects.count ? sourceNames : effects.map(\.title)
+            let details = effectNotes.count == effects.count ? effectNotes : effects.map { _ in [] }
+            let record = MainStageSourceRecord(
+                effects: effects, sourceNames: names, effectNotes: details, macros: macros,
+                issues: issues, selectedAudio: [], selectedMIDI: nil, midiEnabled: false,
+                hasMIDITransform: hasMIDITransform, omitted: [],
+                retainedShaping: retainedShaping.isEmpty ? nil : retainedShaping, nativeRackStart: effects.isEmpty ? nil : start
+            )
+            guard record.valid else { throw MainStagePatch.Failure.invalid("The source channel exceeds the native processing limits.") }
+            layer.mainStageSource = record
+            var notes = effects.isEmpty ? [] : ["\(effects.count) supported processors mapped in source order in the native rack."]
+            if hasMIDITransform { notes.append("The original MIDI transform remains in the source archive.") }
+            return Applied(layer: layer, notes: notes, omitted: [])
+        }
         /// Apply selected source processing without appending an overflow rack.
         /// EQ/compressor go to the instrument controls, at most three other
         /// effects replace visible slots, and every source effect remains in the

@@ -249,7 +249,7 @@ import AVFoundation
         store.setTonicInstrument(TestFixtures.padSound())
         store.toggleTonic(7)
         store.metronome = true
-        assert(store.tonic == 7 && store.audio.externalRack!.debugActiveNoteCount(15) == 1)
+        assert(store.tonic == 7 && store.audio.externalRack!.debugTonicPitches == [43, 50, 55])
         store.save()
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["STAGEKEYS_DATA_DIR"]!)
         let saved = try Data(contentsOf: root.appendingPathComponent("setlist.json"))
@@ -266,7 +266,7 @@ import AVFoundation
         assert(store.tonic == 7 && store.tonicSound == pad && store.metronome,
                "Unexpected route failure must retain the live pad and click choices")
         assert(store.held.isEmpty && !store.sustain)
-        assert(rack.debugActiveNoteCount(15) == 0 && rack.debugNoteIntentCount(15) == 0,
+        assert(rack.debugTonicPitches.isEmpty && rack.debugNoteIntentCount(15) == 0,
                "Retaining the pad choice must not retain sounding notes while stopped")
         assert(store.patch.id == patchID && store.activeSnapshot == snapshot)
         assert((try! Data(contentsOf: root.appendingPathComponent("setlist.json"))) == saved)
@@ -274,15 +274,15 @@ import AVFoundation
         store.audio.debugStartFailure = nil
         store.start()
         assert(store.started && store.audio.running && store.tonic == 7 && store.metronome)
-        assert(rack.debugActiveNoteCount(15) == 1 && rack.debugNoteIntentCount(15) == 1)
+        assert(rack.debugTonicPitches == [43, 50, 55] && rack.debugNoteIntentCount(15) == 3)
         store.audio.metronome(false, settings: store.metronomeSettings)
         assert((try! energy(store)) > 0.001, "The retained pad must actually render after manual retry")
 
-        // A successful automatic recovery must also re-arm exactly one pad note.
+        // A successful automatic recovery must also re-arm exactly one three-tone chord.
         simulateEngineStop(store)
         NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: nil)
         wait("A recovered route should resume the retained pad") { store.started && store.audio.running }
-        assert(store.tonic == 7 && rack.debugActiveNoteCount(15) == 1)
+        assert(store.tonic == 7 && rack.debugTonicPitches == [43, 50, 55])
         store.audio.metronome(false, settings: store.metronomeSettings)
         assert((try! energy(store)) > 0.001)
 
@@ -298,7 +298,7 @@ import AVFoundation
         assert(rack.debugNoteIntentCount(15) == 0)
         store.audio.debugStartFailure = nil
         store.start()
-        assert(store.started && store.tonic == nil && rack.debugActiveNoteCount(15) == 0,
+        assert(store.started && store.tonic == nil && rack.debugTonicPitches.isEmpty,
                "Starting an unlocked patch after manual Stop must not resurrect a cancelled pad")
     }
 

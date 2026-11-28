@@ -36,20 +36,20 @@ enum StageA11y {
 
     /// Dense icon buttons that shipped with a fixed box narrower or shorter than
     /// the audited touch minimum: the Tonic pad's power and patch-lock boxes, the
-    /// mixer's sound-settings and effect-bypass buttons, four transport boxes, the
+    /// mixer's sound-settings and effect-bypass buttons, two toolbar controls, the
     /// MIDI Learn close button, the library sort button and the +/- number steppers.
     /// Each keeps its shipped size for the pointer and takes the touch minimum on
     /// iPhone/iPad, so no view carries a threshold of its own.
     enum DenseControl: String, CaseIterable {
         case tonicPower, tonicPatchLock, mixerSoundSettings, midiEffectBypass, audioEffectBypass
-        case metronome, countIn, importSounds, mainMenu, midiLearnClose, librarySort, numberStepper
+        case importSounds, mainMenu, midiLearnClose, librarySort, numberStepper
         /// The size the control shipped with, measured from the source at the
         /// audit and kept here as the failing witness and the pointer size.
         var shippedWidth: Double {
             switch self {
-            case .tonicPower, .metronome: return 38
+            case .tonicPower: return 38
             case .tonicPatchLock, .mainMenu: return 40
-            case .mixerSoundSettings, .midiEffectBypass, .countIn: return 34
+            case .mixerSoundSettings, .midiEffectBypass: return 34
             case .audioEffectBypass, .numberStepper: return 36
             case .importSounds, .midiLearnClose, .librarySort: return 30
             }
@@ -59,7 +59,6 @@ enum StageA11y {
             case .tonicPower, .tonicPatchLock: return 46
             case .mixerSoundSettings: return 45
             case .midiEffectBypass, .audioEffectBypass: return 49
-            case .metronome, .countIn: return 44
             case .importSounds, .mainMenu: return 36
             case .midiLearnClose: return 30
             case .librarySort, .numberStepper: return 42
@@ -96,6 +95,13 @@ enum StageA11y {
         static let panel=StageRGB(28.0/255, 28.0/255, 28.0/255)
         static let raised=StageRGB(46.0/255, 46.0/255, 46.0/255)
         static let selected=StageRGB(202.0/255, 231.0/255, 249.0/255)
+        static let toolbar=StageRGB(35.0/255, 35.0/255, 35.0/255)
+        static let header=StageRGB(38.0/255, 38.0/255, 38.0/255)
+        static let line=StageRGB(51.0/255, 51.0/255, 51.0/255)
+        static let focus=StageRGB(124.0/255, 194.0/255, 238.0/255)
+        static let ink=StageRGB(230.0/255, 231.0/255, 232.0/255)
+        static let muted=StageRGB(171.0/255, 171.0/255, 171.0/255)
+        static let active=StageRGB(43.0/255, 58.0/255, 69.0/255)
         static let white=StageRGB(1, 1, 1)
         static let black=StageRGB(0, 0, 0)
         /// Unpressed button fill: `raised` at 65 % over `base`.

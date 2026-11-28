@@ -180,7 +180,7 @@ import AVFoundation
         store.metronome = true
         store.tonicGain = 0.25; store.tonicBrightness = 0.4
         let tonicIntents=rack.debugNoteIntentCount(15)
-        assert(store.tonic==0 && tonicIntents>0)
+        assert(store.tonic==0 && tonicIntents == 3 && rack.debugTonicPitches == [36,43,48])
         store.save()
         let documentBefore = try Data(contentsOf: document)
         let nodesBefore = rack.debugOwnedNodeCount, tailsBefore = rack.debugRetiredTailCount
@@ -206,6 +206,7 @@ import AVFoundation
                "The previous sound must be the one that recovers")
         assert(store.metronome, "The metronome must survive the recovery restart")
         assert(store.tonic==0 && rack.debugNoteIntentCount(15)==tonicIntents,"An active Tonic root and its note ownership must survive rollback")
+        assert(rack.debugTonicPitches == [36,43,48], "A restored sampler must actually resume the tonic chord")
         store.metronome=false;store.toggleTonic(0);rack.panic(15)
         _ = try energy() // discard the pad/click before measuring the instrument alone
         rack.noteOn(channel: 0, key: 60, pitch: 60, velocity: 0.7, sourceID: 47)

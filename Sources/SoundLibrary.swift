@@ -17,6 +17,12 @@ struct LibrarySound: Codable, Identifiable, Equatable {
     var originalInstrument:StageKeysSampler.Original?
     var managedFileSHA256:String?
     var sharedProcessing:SharedProcessingGraphPlan?
+    /// Original managed basenames carried by a verified personal library pack.
+    var portablePresetAliases: [String]?
+    static func validPortablePresetAlias(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 255 && !value.contains("/") && !value.contains("\\") &&
+        !value.contains("\0") && URL(fileURLWithPath:value).pathExtension.lowercased() == "aupreset"
+    }
 }
 
 /// User-owned sounds stay outside the application bundle and survive upgrades.
@@ -284,6 +290,10 @@ struct SoundLibrary {
     static func validate(_ entries: [LibrarySound]) throws {
         guard entries.count <= 4096, Set(entries.map(\.id)).count == entries.count else { throw SetlistError.invalid }
         for entry in entries {
+            if let aliases = entry.portablePresetAliases {
+                guard aliases.count <= 32, Set(aliases).count == aliases.count,
+                      aliases.allSatisfy(LibrarySound.validPortablePresetAlias) else { throw SetlistError.invalid }
+            }
             guard entry.sharedProcessing.map({plan in entry.layer.map{plan.valid(layers:[$0])} ?? false}) ?? true else{throw SetlistError.invalid}
             guard !entry.id.isEmpty, entry.id.count <= 256, !entry.name.isEmpty, entry.name.count <= 200, entry.collection.count <= 200 else { throw SetlistError.invalid }
             if let digest=entry.managedFileSHA256 {

@@ -141,6 +141,7 @@ struct SessionSettings: Codable {
     var tonicLastRoot:Int?
     var tonicLocked:Bool?
     var tonicCrossover:Float?
+    var tonicVoicing: TonicVoicing?
     // Appended after the original fields so the memberwise initializer keeps the
     // existing argument order; older settings files decode without them.
     var metronomeEnabled: Bool?

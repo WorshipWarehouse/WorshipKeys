@@ -53,6 +53,20 @@ import Foundation
         let placeholder=try plan.assemble()
         assert(placeholder.layers.prefix(3).allSatisfy{!$0.loaded && $0.instrument == -1})
         assert(placeholder.layers[0].gain==sources[0].stripState!.gain,"Silent descriptors retain base levels without a fallback engine")
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let automaticFile = root.appendingPathComponent("Automatic.uwknord")
+        try bytes.write(to: automaticFile)
+        setenv("STAGEKEYS_DATA_DIR", root.appendingPathComponent("automatic-nord").path, 1)
+        let automatic = PerformanceStore()
+        let prior = automatic.patch.id
+        automatic.inspectNordProgram(automaticFile,automaticEffects:true,createPatch:true)
+        guard let automaticPatch = automatic.setlist.patches.last, automaticPatch.id != prior else {
+            fatalError(automatic.message ?? "Automatic Nord import did not add a patch")
+        }
+        assert(automatic.patch.id == prior && automatic.message == nil)
+        assert(automaticPatch.layers[0].effects.contains { $0.kind == 13 && $0.enabled })
+        assert(automaticPatch.layers.allSatisfy { !$0.loaded })
+        setenv("STAGEKEYS_DATA_DIR", root.path, 1)
         let repeatPlan=try NordProgram.preview(bytes,archiveID:archive).plan
         assert(repeatPlan.document==plan.document && repeatPlan.preparedLayers==plan.preparedLayers)
         var invalid=envelope

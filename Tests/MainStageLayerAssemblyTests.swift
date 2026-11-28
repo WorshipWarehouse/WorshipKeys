@@ -76,7 +76,10 @@ import Foundation
         let selectedPatch=try crowdedPlan.assemble(including:chosen)
         assert(selectedPatch.deconstruction!.sources.count==16 && selectedPatch.deconstruction!.sources.filter{$0.destinationLayerID != nil}.count==2)
         var privateReportSet=Setlist();privateReportSet.patches=[imported]
-        do {_ = try SetlistSharePackage(source:privateReportSet);assertionFailure("Local source report exported without a portability policy")} catch SetlistShareError.localSourceReport {}
+        let portable = try SetlistSharePackage(source: privateReportSet)
+        assert(portable.content.setlist.patches[0].deconstruction == nil)
+        assert(portable.content.setlist.patches[0].layers == imported.layers)
+        assert(privateReportSet.patches[0].deconstruction != nil)
         var invalid=imported;invalid.deconstruction!.version=999
         var invalidSet=Setlist();invalidSet.patches=[invalid]
         do {try invalidSet.validate();assertionFailure("Future import metadata accepted")}catch{}

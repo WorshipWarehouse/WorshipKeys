@@ -69,8 +69,12 @@ import Foundation
         var copiedSetlist=Setlist();copiedSetlist.patches=[copy]
         let savedCopy=try library.save(copiedSetlist),loadedCopy=try library.load(id:savedCopy.id)
         assert(loadedCopy.patches[0].deconstruction==copyReport && loadedCopy.patches[0].sharedProcessingGraph==copy.sharedProcessingGraph)
-        do {_ = try SetlistShare.make(store.setlist);assertionFailure("Local source archive report became portable without an explicit policy change")}
-        catch SetlistShareError.localSourceReport {}
+        let portable = try SetlistShare.make(store.setlist)
+        let portablePatch = portable.content.setlist.patches[store.selected]
+        assert(portablePatch.deconstruction == nil && portablePatch.sharedProcessingGraph == graph)
+        assert(portable.content.warnings.contains(where: { $0.contains("Original source archives") }))
+        assert(store.patch.deconstruction == report)
+        _ = try SetlistShare.decode(SetlistShare.encode(portable))
         var versioned=store.setlist;versioned.version=12;rejected{try versioned.validate()}
         try store.audio.prepareOffline();store.master=0.1;store.reverb=0;store.start();defer{store.stopAudio()}
         func pulse(_ host:PerformanceStore,_ channel:Int)throws->Double {
@@ -95,6 +99,6 @@ import Foundation
         let restarted=PerformanceStore();try restarted.audio.prepareOffline();restarted.start();defer{restarted.stopAudio()}
         let restored=try pulse(restarted,2);assert(abs(restored/first-1)<0.08)
         assert(restarted.patch.deconstruction?.reviewedSharedGraph != nil && restarted.audio.externalRack!.debugSharedProcessingEffectCount==2)
-        print("PASS reviewed Nord shared graph: explicit processors/inputs/ack, immutable original components/bytes, CAS removal, unsupported/unknown rejection, partial selection, fresh-library admission, separate chain/rotary paths, native audio and independent effects, stable mapped IDs through local copy/reorder/restart, portable-source policy refusal, schema admission and changed-graph provenance")
+        print("PASS reviewed Nord shared graph: explicit processors/inputs/ack, immutable original components/bytes, CAS removal, unsupported/unknown rejection, partial selection, fresh-library admission, separate chain/rotary paths, native audio and independent effects, stable mapped IDs through local copy/reorder/restart, portable native graph with original archives only in the local show, schema admission and changed-graph provenance")
     }
 }

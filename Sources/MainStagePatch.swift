@@ -450,7 +450,10 @@ enum MainStagePatch {
                 used.insert(index)
                 let effect=record.effects[index]
                 var destination:PerformanceDeconstruction.Destination = .sourceArchive
-                if let slot=record.selectedAudio.firstIndex(of:index),let layer,layer.effects.indices.contains(slot),layer.effects[slot].kind==effect.kind {destination = .audioSlot(slot)}
+                if let start = record.nativeRackStart {
+                    if let rack = layer?.importedRack, rack.effects.indices.contains(start + index),
+                       rack.effects[start + index].kind == effect.kind { destination = .strip }
+                } else if let slot=record.selectedAudio.firstIndex(of:index),let layer,layer.effects.indices.contains(slot),layer.effects[slot].kind==effect.kind {destination = .audioSlot(slot)}
                 else if effect.kind==7 && record.effects.firstIndex(where:{$0.kind==7})==index {destination = .equalizer}
                 else if effect.kind==6 && record.effects.firstIndex(where:{$0.kind==6})==index {destination = .compressor}
                 var parameters:[String:String]=["Retained enabled":String(effect.enabled),"sourceOrder":String(ordinal),"offset":String(device.offset),"byteCount":String(device.byteCount)]

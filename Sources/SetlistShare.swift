@@ -13,7 +13,6 @@ extension UTType {
 enum SetlistShareError: LocalizedError {
     case invalidFormat, unsupportedVersion, tooLarge, linkTooLarge, checksum, unsafeContent, invalidContent
     case activationBlocked(String)
-    case localSourceReport
     var errorDescription: String? {
         switch self {
         case .invalidFormat: return "This file is not a StageKeys setlist share package."
@@ -22,7 +21,6 @@ enum SetlistShareError: LocalizedError {
         case .linkTooLarge: return "This setlist is too large for an offline link. Share it as a .stagekeyssetlist file instead."
         case .checksum: return "This setlist share is damaged or was changed after it was exported."
         case .unsafeContent: return "This setlist share contains content StageKeys does not accept from a shared file."
-        case .localSourceReport: return "This patch contains a local imported-source report. Portable report sharing is not supported yet; the local patch is unchanged. Save individual instrument strips to your sound library instead."
         case .invalidContent: return "This setlist share contains an invalid setlist."
         case .activationBlocked(let reason): return reason
         }
@@ -81,12 +79,13 @@ struct SetlistSharePackage: Codable {
     init(source: Setlist) throws {
         try SetlistShare.validateForExport(source)
         let omittedPluginState = SetlistShare.containsPluginState(source)
+        let omittedSourceArchive = source.patches.contains { $0.deconstruction != nil }
         var portable = source
         SetlistShare.sanitize(&portable)
         try portable.validate()
         let dependencies = SetlistShare.dependencies(in: portable)
         guard dependencies.count <= SetlistShare.maximumDependencies else { throw SetlistShareError.invalidContent }
-        let warnings = SetlistShare.warnings(in: portable, dependencies: dependencies, omittedPluginState: omittedPluginState)
+        let warnings = SetlistShare.warnings(in: portable, dependencies: dependencies, omittedPluginState: omittedPluginState, omittedSourceArchive: omittedSourceArchive)
         let content = Content(setlist: portable, dependencies: dependencies, warnings: warnings)
         let data = try SetlistShare.encodeContent(content)
         self.init(format: Self.formatIdentifier, version: Self.supportedVersion, exportedAt: Date(),
@@ -175,7 +174,8 @@ enum SetlistShare {
             throw SetlistShareError.checksum
         }
         try validateForExport(package.content.setlist)
-        guard !containsPluginState(package.content.setlist) else { throw SetlistShareError.unsafeContent }
+        guard !containsPluginState(package.content.setlist),
+              package.content.setlist.patches.allSatisfy({ $0.deconstruction == nil }) else { throw SetlistShareError.unsafeContent }
         guard package.content.dependencies.count <= maximumDependencies,
               package.content.warnings.count <= maximumWarnings,
               package.content.dependencies.allSatisfy({
@@ -194,7 +194,6 @@ enum SetlistShare {
     }
 
     static func validateForExport(_ setlist: Setlist) throws {
-        guard setlist.patches.allSatisfy({$0.deconstruction==nil}) else {throw SetlistShareError.localSourceReport}
         do { try setlist.validate() } catch { throw SetlistShareError.invalidContent }
         guard SetlistSchema.supported.contains(setlist.version), setlist.name.count <= 200 else {
             throw SetlistShareError.invalidContent
@@ -214,6 +213,7 @@ enum SetlistShare {
     /// sampler preset names and all authored settings remain.
     static func sanitize(_ setlist: inout Setlist) {
         for p in setlist.patches.indices {
+            setlist.patches[p].deconstruction = nil
             if let notes = setlist.patches[p].conversionNotes {
                 setlist.patches[p].conversionNotes = notes.map(portableText)
             }
@@ -291,8 +291,11 @@ enum SetlistShare {
     }
 
     static func warnings(in setlist: Setlist, dependencies: [SetlistSharePackage.Dependency],
-                         omittedPluginState: Bool) -> [String] {
+                         omittedPluginState: Bool, omittedSourceArchive: Bool = false) -> [String] {
         var warnings = Set<String>()
+        if omittedSourceArchive {
+            warnings.insert("The portable show contains converted strips and native routing. Original source archives and their reports stay with the local show.")
+        }
         if omittedPluginState {
             warnings.insert("Saved Audio Unit settings were omitted; the destination device uses its own plug-in state.")
         }
@@ -312,16 +315,42 @@ enum SetlistShare {
     /// performance. Available dependencies are checked against this device;
     /// colliding instance identities are replaced while the rest stay stable.
     static func preview(_ package: SetlistSharePackage, library: SetlistLibrary,
+                        relocate: (ExternalSound) -> ExternalSound? = { _ in nil },
                         availability: (ExternalSound) -> String? = { _ in nil }) throws -> SetlistShareImportPlan {
         let reviewed = try reviewed(package)
         var setlist = try reviewed.content.setlist.upgraded()
         let sounds = externalSounds(in: setlist)
         var missing: [SetlistShareImportPlan.Missing] = []
+        var replacements: [String: ExternalSound] = [:]
         for dependency in reviewed.content.dependencies where dependency.kind != .externalMIDI {
             guard let sound = sounds.first(where: { identifier(for: $0) == dependency.identifier }) else { continue }
-            if let reason = availability(sound), !missing.contains(where: { $0.id == dependency.id }) {
-                missing.append(.init(dependency: dependency, reason: reason))
+            if let reason = availability(sound) {
+                if let installed = relocate(sound), installed.kind == sound.kind, availability(installed) == nil {
+                    replacements[dependency.identifier] = installed
+                } else if !missing.contains(where: { $0.id == dependency.id }) {
+                    missing.append(.init(dependency: dependency, reason: reason))
+                }
             }
+        }
+        func relocated(_ sound: ExternalSound?) -> ExternalSound? {
+            guard let sound else { return nil }
+            return replacements[identifier(for: sound)] ?? sound
+        }
+        for index in setlist.patches.indices {
+            var patch = setlist.patches[index]
+            if var tonic = patch.tonicState {
+                tonic.sound = relocated(tonic.sound)
+                patch.tonicState = tonic
+            }
+            for layer in patch.layers.indices {
+                patch.layers[layer].external = relocated(patch.layers[layer].external)
+            }
+            for snapshot in patch.snapshots.indices {
+                guard var slots = patch.snapshots[snapshot].sounds else { continue }
+                for slot in slots.indices { slots[slot].external = relocated(slots[slot].external) }
+                patch.snapshots[snapshot].sounds = slots
+            }
+            setlist.patches[index] = patch
         }
         let inventory = try library.list()
         let existing = inventory.entries.compactMap { try? library.load(id: $0.id) }
@@ -385,6 +414,9 @@ enum SetlistShare {
         setlist.name = proposedName
         try setlist.validate()
         var warnings = reviewed.content.warnings
+        if !replacements.isEmpty {
+            warnings.append("Relinked \(replacements.count) sound(s) using installed library packs.")
+        }
         if reviewed.content.setlist.version < SetlistSchema.current {
             warnings.append("Setlist schema version \(reviewed.content.setlist.version) will be upgraded to \(SetlistSchema.current) on import.")
         }

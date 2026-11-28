@@ -1,5 +1,60 @@
 import SwiftUI
 
+private struct StageMIDILearningKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var stageMIDILearning: Bool {
+        get { self[StageMIDILearningKey.self] }
+        set { self[StageMIDILearningKey.self] = newValue }
+    }
+}
+extension View {
+    func midiLearnControl(_ target: MIDIControlTarget?) -> some View {
+        modifier(StageMIDILearnControl(target: target))
+    }
+}
+private struct StageMIDILearnControl: ViewModifier {
+    @Environment(\.stageMIDILearning) private var active
+    @EnvironmentObject private var store: PerformanceStore
+    let target: MIDIControlTarget?
+
+    func body(content: Content) -> some View {
+        if active {
+            content
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .opacity(target == nil ? 0.34 : 0.78)
+                .overlay {
+                    if let target {
+                        let listening = store.learningTarget == target
+                        Button { store.beginMIDILearn(target) } label: {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(listening ? StageTheme.focus.opacity(0.22) : StageTheme.focus.opacity(0.05))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .strokeBorder(StageTheme.focus, style: StrokeStyle(lineWidth: listening ? 3 : 1.5, dash: listening ? [] : [2, 3]))
+                                }
+                                .overlay(alignment: .topTrailing) {
+                                    if let cc = store.assignedCC(target) {
+                                        Text("CC \(cc)").font(StageTheme.font(11, weight: .semibold))
+                                            .padding(4).background(StageTheme.base, in: RoundedRectangle(cornerRadius: 4))
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Learn \(target.title)")
+                        .accessibilityValue(listening ? "Listening" : store.assignedCC(target).map { "CC \($0)" } ?? "Unassigned")
+                        .accessibilityAddTraits(listening ? .isSelected : [])
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 struct MIDIControlLearnView: View {
     @EnvironmentObject private var store: PerformanceStore
     @Environment(\.dismiss) private var dismiss
@@ -90,13 +145,12 @@ struct MIDIControlLearnView: View {
                 Spacer(minLength: 4)
                 Text(listening ? "Listening" : cc.map { "CC \($0)" } ?? "Unassigned").font(StageTheme.font(11, weight: .semibold)).foregroundStyle(listening ? StageTheme.selected : .secondary)
             }.frame(minHeight: 32, alignment: .topLeading)
-            HStack {
-                Button(listening ? "Cancel" : "Learn") { if listening { store.learningTarget = nil } else { store.beginMIDILearn(target) } }.buttonStyle(StageButtonStyle(selected: listening)).accessibilityLabel("\(listening ? "Cancel learning" : "Learn") \(target.title)")
-                Spacer()
-                if cc != nil {
-                    Button { store.clearMIDILearn(target) } label: { Image(systemName: "xmark.circle").font(.system(size: 18)) }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear \(target.title) MIDI assignment")
-                }
+
+        }.padding(12).background(StageTheme.base, in: RoundedRectangle(cornerRadius: 6))
+            .midiLearnControl(target)
+            .environment(\.stageMIDILearning, true)
+            .contextMenu {
+                if cc != nil { Button("Clear MIDI Assignment") { store.clearMIDILearn(target) } }
             }
-        }.padding(12).background(StageTheme.base.opacity(0.45), in: RoundedRectangle(cornerRadius: 7)).overlay { RoundedRectangle(cornerRadius: 7).stroke(listening ? StageTheme.selected : .white.opacity(0.06), lineWidth: 1) }
     }
 }

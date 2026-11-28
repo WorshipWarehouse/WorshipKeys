@@ -8,16 +8,29 @@ import UIKit
 struct SettingsEditor: View {
     @EnvironmentObject var store: PerformanceStore
     @State private var section = "Audio"
-    private let sections = ["Audio", "Flex Routing", "Metronome", "MIDI", "Performance", "Snapshots"]
+    private let sections = ["Audio", "Flex Routing", "MIDI", "Tempo", "Performance", "Snapshots"]
+    private let icons = ["Audio": "speaker.wave.2", "Flex Routing": "arrow.triangle.branch",
+                         "MIDI": "pianokeys", "Tempo": "timer", "Performance": "slider.horizontal.3",
+                         "Snapshots": "rectangle.on.rectangle"]
+
     var body: some View {
         EditorFrame(title: "Settings",width:960,height:760) {
             HStack(alignment: .top, spacing: 0) {
                 VStack(spacing: 4) {
                     ForEach(sections, id: \.self) { item in
-                        Button { section=item } label: { HStack{Text(item);Spacer();Image(systemName:"chevron.right")}.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(section==item ? StageTheme.selected.opacity(0.75) : .clear,in:RoundedRectangle(cornerRadius:8)) }.buttonStyle(.plain)
+                        Button { section = item } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: icons[item] ?? "gear").frame(width: 20)
+                                Text(item).font(StageTheme.font(13, weight: .semibold))
+                                Spacer()
+                            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                .foregroundStyle(section == item ? StageTheme.selected : StageTheme.ink)
+                                .background(section == item ? StageTheme.active : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        }.buttonStyle(.plain).accessibilityAddTraits(section == item ? .isSelected : [])
                     }
                     Spacer()
-                }.padding(12).frame(width: 210).background(StageTheme.base)
+                }.padding(12).frame(width: 196).background(StageTheme.panel)
+                Rectangle().fill(StageTheme.line).frame(width: 1).accessibilityHidden(true)
 
                 Form {
                     if store.ratingsRecoveryRequired || store.favoritesRecoveryRequired || store.presetsRecoveryRequired {
@@ -159,54 +172,11 @@ struct SettingsEditor: View {
                             Text("Every sound, the Tonic Pad and the click are mixed to Output 1–2.").foregroundStyle(Color.secondary)
                             Text("Per-sound pan and gain remain in Sound Settings. Category defaults, per-sound destinations and mixing to an extra detected pair are not implemented yet (#107), so StageKeys never sends audio to a pair it only reports.").font(.caption).foregroundStyle(Color.secondary)
                         }
-                    case "Metronome":
-                        Section("Metronome") {
-                            Toggle("Metronome", isOn: $store.metronome)
-                            Stepper("\(Int(store.performedTempo)) BPM", value: Binding(get: { store.performedTempo }, set: { store.updateTempo($0) }), in: 20...300)
-                            Toggle("Show in toolbar", isOn: $store.metronomeSettings.visible)
+                    case "Tempo":
+                        Section("Effect Tempo") {
                             Toggle("Follow external MIDI clock", isOn: $store.metronomeSettings.followsMIDIClock)
-                                .accessibilityHint("Uses 24-pulse MIDI Clock from the primary or secondary controller.")
-                            Text("Listens for MIDI Clock at 24 pulses per quarter note from the primary or secondary controller. Start and Continue begin the click; Stop silences it. Song Position Pointer is not used, so Continue resumes on the next beat rather than guessing a bar.").font(.caption).foregroundStyle(.secondary)
-                            Stepper("Count-in bars: \(store.metronomeSettings.countInBars)", value: $store.metronomeSettings.countInBars, in: 0...8)
-                                .accessibilityValue("\(store.metronomeSettings.countInBars) bars")
-                            Button("Count In") { store.countIn() }
-                                .disabled(store.metronomeSettings.countInBars == 0 || store.metronomeSettings.followsMIDIClock)
-                                .accessibilityHint("Plays the configured number of count-in bars from a downbeat.")
-                            Text(store.metronomeSettings.followsMIDIClock ? "Count In uses the internal clock. Turn off external clock sync to use it." : "Count In plays the configured number of bars. If the click was off it stops by itself; if the click was already on it continues in phase. Audio must be running; after a manual Stop, start audio before counting in.").font(.caption).foregroundStyle(.secondary)
-                            #if os(macOS)
-                            Text("Shift-Command-M toggles the click. Shift-Command-I starts Count In.").font(.caption).foregroundStyle(.secondary)
-                            #endif
-                            Picker("Click sound", selection: $store.metronomeSettings.preset) {
-                                ForEach(MetronomeSettings.presets.indices, id: \.self) { Text(MetronomeSettings.presets[$0]).tag($0) }
-                            }
-                            Toggle("Master volume controls the metronome", isOn: $store.metronomeSettings.followsMaster)
-                            Text("When off, the click keeps its own level while the master fader moves the performance. The metronome is mixed after the shared hall reverb.").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Section("Level") {
-                            HStack {
-                                Slider(value: $store.metronomeSettings.level, in: 0...1).accessibilityLabel("Metronome level").accessibilityValue(store.metronomeSettings.levelDBFS.map { String(format: "%.1f dBFS", $0) } ?? "Off")
-                                Text(store.metronomeSettings.levelDBFS.map { String(format: "%.1f dBFS", $0) } ?? "Off").monospacedDigit().frame(width: 84)
-                            }
-                            Text("The engine bounds the click at its own peak before the output headroom. This is not a measured acoustic level.").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Section("Beats") {
-                            Toggle("Downbeat accent", isOn: $store.metronomeSettings.downbeatEnabled)
-                            if store.metronomeSettings.downbeatEnabled {
-                                HStack {
-                                    Slider(value: $store.metronomeSettings.downbeatVelocity, in: 0...1).accessibilityLabel("Downbeat velocity").accessibilityValue(store.metronomeSettings.downbeatVelocityLabel)
-                                    Text("Downbeat \(store.metronomeSettings.downbeatVelocityLabel)").monospacedDigit().frame(width: 108)
-                                }
-                            }
-                            HStack {
-                                Slider(value: $store.metronomeSettings.beatVelocity, in: 0...1).accessibilityLabel("Beat velocity").accessibilityValue(store.metronomeSettings.beatVelocityLabel)
-                                Text("Beat \(store.metronomeSettings.beatVelocityLabel)").monospacedDigit().frame(width: 108)
-                            }
-                            Stepper("Accent every \(store.metronomeSettings.accentEvery == 0 ? "off" : "\(store.metronomeSettings.accentEvery) beats")", value: $store.metronomeSettings.accentEvery, in: 0...16)
-                            Picker("Subdivision", selection: $store.metronomeSettings.subdivision) {
-                                ForEach(MetronomeSettings.subdivisionLabels.indices, id: \.self) { index in Text(MetronomeSettings.subdivisionLabels[index]).tag(index + 1) }
-                            }
-                            Stepper("Beats per bar: \(store.metronomeSettings.beatsPerBar)", value: $store.metronomeSettings.beatsPerBar, in: 1...16)
-                            Text("4/4 is the current performance time signature. Beats per bar only controls which beat receives the downbeat accent.").font(.caption).foregroundStyle(.secondary)
+                            Text("Current tempo \(Int(store.performedTempo)) BPM")
+                            Text("Tempo controls time-based audio and MIDI effects.").font(.caption).foregroundStyle(.secondary)
                         }
                     case "MIDI":
                         Section("MIDI Keyboards · Automatic Connection") {

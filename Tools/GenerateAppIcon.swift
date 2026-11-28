@@ -11,33 +11,28 @@ func draw(_ ctx:CGContext,size:Int,fullBleed:Bool){
     ctx.scaleBy(x:CGFloat(size)/1024,y:CGFloat(size)/1024)
     let background=fullBleed ? CGRect(x:0,y:0,width:1024,height:1024) : CGRect(x:66,y:66,width:892,height:892)
     let outline=CGPath(roundedRect:background,cornerWidth:fullBleed ? 0:188,cornerHeight:fullBleed ? 0:188,transform:nil)
-    if !fullBleed {ctx.setShadow(offset:CGSize(width:0,height:-18),blur:30,color:NSColor.black.withAlphaComponent(0.3).cgColor)}
-    ctx.addPath(outline);ctx.setFillColor(NSColor(red:0.08,green:0.09,blue:0.17,alpha:1).cgColor);ctx.fillPath();ctx.setShadow(offset:.zero,blur:0,color:nil)
-    ctx.saveGState();ctx.addPath(outline);ctx.clip()
-    let gradient=CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:[NSColor(red:0.12,green:0.75,blue:0.78,alpha:0.8).cgColor,NSColor(red:0.46,green:0.25,blue:0.85,alpha:0.7).cgColor,NSColor(red:0.08,green:0.09,blue:0.17,alpha:1).cgColor] as CFArray,locations:[0,0.5,1])!
-    // Beyond the gradient's start and end the canvas keeps the background colour. The macOS
-    // rounded corner cuts that region away, so only the full-bleed variant has to extend it.
-    ctx.drawLinearGradient(gradient,start:CGPoint(x:140,y:950),end:CGPoint(x:880,y:100),options:fullBleed ? [.drawsBeforeStartLocation,.drawsAfterEndLocation] : [])
-    ctx.restoreGState()
+    ctx.addPath(outline)
+    ctx.setFillColor(NSColor(srgbRed:18.0/255,green:18.0/255,blue:18.0/255,alpha:1).cgColor)
+    ctx.fillPath()
     if !fullBleed {
-        ctx.addPath(outline);ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.16).cgColor);ctx.setLineWidth(3);ctx.strokePath()
+        ctx.addPath(outline)
+        ctx.setStrokeColor(NSColor(srgbRed:51.0/255,green:51.0/255,blue:51.0/255,alpha:1).cgColor)
+        ctx.setLineWidth(5)
+        ctx.strokePath()
     }
-    // Illuminated stage bars above an original five-key keyboard mark.
-    for (i,height) in [92,154,208,154,92].enumerated(){
-        let x=CGFloat(214+i*124)
-        ctx.setFillColor(NSColor.white.withAlphaComponent(0.9).cgColor)
-        ctx.addPath(CGPath(roundedRect:CGRect(x:x,y:614,width:72,height:CGFloat(height)),cornerWidth:34,cornerHeight:34,transform:nil));ctx.fillPath()
+    // Original Worship Keys monogram. The same artwork appears in the toolbar.
+    let blue = NSColor(srgbRed:202.0/255,green:231.0/255,blue:249.0/255,alpha:1)
+    ctx.setStrokeColor(blue.cgColor)
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+    ctx.setLineWidth(66)
+    ctx.move(to:CGPoint(x:238,y:680))
+    for point in [CGPoint(x:362,y:377),CGPoint(x:512,y:576),CGPoint(x:662,y:377),CGPoint(x:786,y:680)] {
+        ctx.addLine(to:point)
     }
-    let keyColors=[NSColor(red:0.90,green:0.95,blue:1,alpha:1),NSColor.white]
-    for i in 0..<5 {
-        ctx.setFillColor(keyColors[i%2].cgColor)
-        ctx.addPath(CGPath(roundedRect:CGRect(x:CGFloat(174+i*138),y:206,width:124,height:340),cornerWidth:22,cornerHeight:22,transform:nil));ctx.fillPath()
-    }
-    for i in [0,1,3] {
-        ctx.setShadow(offset:CGSize(width:0,height:-5),blur:8,color:NSColor.black.withAlphaComponent(0.4).cgColor)
-        ctx.setFillColor(NSColor(red:0.10,green:0.11,blue:0.19,alpha:1).cgColor)
-        ctx.addPath(CGPath(roundedRect:CGRect(x:CGFloat(263+i*138),y:364,width:82,height:184),cornerWidth:15,cornerHeight:15,transform:nil));ctx.fillPath();ctx.setShadow(offset:.zero,blur:0,color:nil)
-    }
+    ctx.strokePath()
+    ctx.setFillColor(NSColor(srgbRed:124.0/255,green:194.0/255,blue:238.0/255,alpha:1).cgColor)
+    ctx.fillEllipse(in:CGRect(x:485,y:679,width:54,height:54))
 }
 func png(_ size:Int)throws->Data {
     // An explicit size×size bitmap follows the file name on any display, where lockFocus would
@@ -80,4 +75,10 @@ if CommandLine.arguments.count > 2 {
     let icon=URL(fileURLWithPath:CommandLine.arguments[2])
     try FileManager.default.createDirectory(at:icon.deletingLastPathComponent(),withIntermediateDirectories:true)
     try appIconPNG(1024).write(to:icon)
+}
+
+if CommandLine.arguments.count > 3 {
+    let mark = URL(fileURLWithPath:CommandLine.arguments[3])
+    try FileManager.default.createDirectory(at:mark.deletingLastPathComponent(),withIntermediateDirectories:true)
+    try png(32).write(to:mark)
 }

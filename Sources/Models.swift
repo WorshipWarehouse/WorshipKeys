@@ -242,10 +242,12 @@ struct MainStageSourceRecord: Codable, Equatable {
     /// filter keys have no observed unit or encoding, so they are preserved and
     /// reported per key rather than guessed into destination controls.
     var retainedShaping: [String: String]? = nil
+    var nativeRackStart: Int? = nil
     /// An empty but valid record, used when a layer has none yet but must
     /// retain source data reported by the editor preview.
     static let empty = MainStageSourceRecord(effects: [], sourceNames: [], effectNotes: [], macros: [], issues: [], selectedAudio: [], selectedMIDI: nil, midiEnabled: false, hasMIDITransform: false, omitted: [], retainedShaping: nil)
     var valid: Bool {
+        (nativeRackStart.map { (0...12).contains($0) && selectedAudio.isEmpty && $0 + effects.count <= 12 } ?? true) &&
         effects.count == sourceNames.count && effects.count == effectNotes.count && effects.count <= 12 &&
         effects.allSatisfy { $0.validate() } && sourceNames.allSatisfy { $0.count <= 200 } &&
         effectNotes.allSatisfy { notes in notes.count <= 32 && notes.allSatisfy { $0.count <= 2000 } } &&
@@ -493,6 +495,25 @@ struct Snapshot: Codable, Identifiable {
     var beats: Float?
     var noteText: String { note ?? "" }
 }
+enum TonicVoicing: String, Codable, CaseIterable, Identifiable {
+    case open, major, minor
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .open: "Open Fifth"
+        case .major: "Major"
+        case .minor: "Minor"
+        }
+    }
+    var intervals: [Int] {
+        switch self {
+        case .open: [0, 7, 12]
+        case .major: [0, 7, 12, 16]
+        case .minor: [0, 7, 12, 15]
+        }
+    }
+}
 struct TonicPatchState: Codable, Equatable {
     var enabled:Bool
     var root:Int
@@ -502,6 +523,7 @@ struct TonicPatchState: Codable, Equatable {
     var gain:Float
     var brightness:Float
     var shimmer:Float
+    var voicing: TonicVoicing?
     var valid:Bool {(0..<12).contains(root) && (0..<12).contains(timbre) && [gain,brightness,shimmer].allSatisfy{$0.isFinite && (0...1).contains($0)} && (sound == nil || sound?.kind == .samplerPreset)}
 }
 /// One explicitly authored shared processor chain. Input identity follows the

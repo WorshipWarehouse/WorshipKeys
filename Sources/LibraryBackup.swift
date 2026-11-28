@@ -40,7 +40,7 @@ enum LibraryBackup {
 extension LibraryBackup {
     static func portabilityIssue(_ entry:LibrarySound)->String? {
         guard let sound=entry.sound ?? entry.layer?.external else{return "Unconverted host preset requires MainStage on a Mac."}
-        guard sound.kind == .samplerPreset,sound.nativeSampler != nil else{return sound.kind == .audioUnit ? "Audio Unit binaries and plug-in snapshots are not transferred. Install the appropriate AUv3 separately.":"Convert this sound to a native sampler instrument first."}
+        guard sound.kind == .samplerPreset else{return sound.kind == .audioUnit ? "Audio Unit binaries and plug-in snapshots are not transferred. Install the appropriate AUv3 separately.":"Convert this sound to a native sampler instrument first."}
         guard entry.layer?.midiDestinationID == nil else{return "External MIDI destinations are device-specific."}
         return nil
     }
@@ -55,7 +55,7 @@ extension LibraryBackup {
     /// Personal native sounds only: current per-sound processing travels, while
     /// session documents, plugin snapshots, source archives and ratings do not.
     static func write(_ entries:[LibrarySound],library:URL,to folder:URL)throws {
-        guard !entries.isEmpty,entries.count<=4096,!FileManager.default.fileExists(atPath:folder.path),entries.allSatisfy({portabilityIssue($0)==nil}) else{throw MainStagePatch.Failure.invalid("Choose native sampler sounds only and a new destination.")}
+        guard !entries.isEmpty,entries.count<=4096,!FileManager.default.fileExists(atPath:folder.path),entries.allSatisfy({portabilityIssue($0)==nil}) else{throw MainStagePatch.Failure.invalid("Choose sampler sounds with managed samples and a new destination.")}
         let manager=FileManager.default
         try manager.createDirectory(at:folder,withIntermediateDirectories:true)
         do {

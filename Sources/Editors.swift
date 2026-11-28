@@ -11,7 +11,17 @@ struct EditorFrame<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(spacing: 0) {
-            if showsHeader { ZStack { Text(title).font(StageTheme.font(16,weight:.bold)); HStack { Spacer(); Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size:18)).frame(width:44,height:44) }.buttonStyle(.plain).accessibilityLabel("Close") } }.padding(12) }
+            if showsHeader {
+                HStack(spacing: 12) {
+                    Text(title).font(StageTheme.font(18, weight: .bold))
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel("Close")
+                }.padding(.horizontal, 20).padding(.vertical, 4)
+                    .background(StageTheme.header)
+                Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)
+            }
             content()
         }
         #if os(macOS)
@@ -317,6 +327,7 @@ struct DelayEffectControls:View {
 }
 struct EffectEditor: View {
     @EnvironmentObject var store: PerformanceStore
+    @Environment(\.stageMIDILearning) private var learningMode
     @Environment(\.dismiss) var dismiss
     let index: Int
     let slot: Int
@@ -340,6 +351,35 @@ struct EffectEditor: View {
         })
     }
     var body: some View {
+        if learningMode {
+            midiLearnEditor
+        } else {
+            editor
+        }
+    }
+    private var midiLearnEditor: some View {
+        let effect = store.patch.layers[index].effects[slot]
+        return EditorFrame(title: "\(effect.title) · MIDI Learn", width: 680, height: 550) {
+            if effect.kind == 0 {
+                Text("Load an effect to map its parameters.").foregroundStyle(StageTheme.muted).padding(20)
+            } else {
+                Text(store.learningTarget.map { "Listening for \($0.title)" } ?? "Select a parameter to map a MIDI CC.")
+                    .font(StageTheme.font(13, weight: .semibold)).padding(12)
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], spacing: 12) {
+                        Text(effect.enabled ? "Effect On" : "Effect Bypassed")
+                            .frame(maxWidth: .infinity, minHeight: 58)
+                            .midiLearnControl(.effectEnabled(index, slot, effect.kind))
+                        ForEach(AudioEffectCatalog.descriptors(for: effect.kind)) { descriptor in
+                            EffectKnob(compact: true, descriptor: descriptor, value: .constant(effect.values[descriptor.index]))
+                                .midiLearnControl(.effectParameter(index, slot, effect.kind, descriptor.index))
+                        }
+                    }.padding(20)
+                }
+            }
+        }.onDisappear { store.learningTarget = nil }
+    }
+    private var editor: some View {
         EditorFrame(title: replacing ? "Select Effect" : "0\(slot+1) \(draft.title)", width:!replacing && [3,10,13,15,16].contains(draft.kind) ? 640:800,height:!replacing && draft.kind==3 ? 590:!replacing && [10,13,15,16].contains(draft.kind) ? 690:600,showsHeader:replacing) {
             if !replacing {
                 HStack(spacing:5){Text(String(format:"%02d",slot+1)).font(StageTheme.font(11,weight:.bold)).padding(3).background(Color.purple,in:RoundedRectangle(cornerRadius:2));Text(draft.title).font(StageTheme.font(16,weight:.bold))}.frame(maxWidth:.infinity).padding(.top,20).padding(.bottom,16)

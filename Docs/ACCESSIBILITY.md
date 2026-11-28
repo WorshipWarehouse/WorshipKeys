@@ -18,7 +18,7 @@ physical devices — see [Not verified here](#not-verified-here).
 | Library rating stars in 17 × 28 pt boxes (**below** the 28 pt pointer minimum) | 28 × 28 pt with the pointer and 44 × 44 pt on touch; the 12 pt glyph is unchanged |
 
 | Workspace strip (sustain, layer ranges, keyboard ranges) at a literal **30 × 28** box | Sized from `StageA11y.workspaceButtonTarget`: **44 × 44** touch, **30 × 30** pointer |
-| Twelve dense controls at fixed **30–40 × 30–49** boxes (Tonic power and patch lock, sound settings and both effect bypasses, metronome, count-in, import, main menu, MIDI Learn close, library sort, number steppers) | Sized from `StageA11y.DenseControl`: at least **44 pt on touch**, the shipped box with the pointer |
+| Ten dense controls at fixed **30–40 × 30–49** boxes (Tonic power and patch lock, sound settings and both effect bypasses, import, main menu, MIDI Learn close, library sort, number steppers) | Sized from `StageA11y.DenseControl`: at least **44 pt on touch**, the shipped box with the pointer |
 | Contrast unmeasured | 9 audited text/background pairs asserted in a gated test |
 
 ## Measured contrast

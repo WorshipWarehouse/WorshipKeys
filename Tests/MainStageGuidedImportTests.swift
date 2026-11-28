@@ -45,6 +45,19 @@ import Darwin
         for _ in 0..<1500 where review.libraryImportBusy {try await Task.sleep(nanoseconds:10_000_000)}
         let convertedStates=review.mainStageOutcomes.map(\.state)
         assert(convertedStates==[.converted,.converted,.needsSamples],"Conversion states: \(convertedStates.map(\.rawValue)); progress: \(review.libraryImportProgress ?? "nil")")
+        let automaticRoot = root.appendingPathComponent("automatic-import")
+        setenv("STAGEKEYS_DATA_DIR", automaticRoot.path, 1)
+        let automatic = PerformanceStore()
+        let automaticCount = automatic.setlist.patches.count
+        automatic.importMainStageAutomatically(patch, locations: [.init(instruments:patch,samples:patch,label:"Synthetic source")], createPatch:true)
+        for _ in 0..<1500 {
+            if !automatic.libraryImportBusy && automatic.setlist.patches.count == automaticCount + 1 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        assert(!automatic.libraryImportBusy && automatic.setlist.patches.count == automaticCount + 1, automatic.libraryImportProgress ?? "Automatic conversion did not add a patch")
+        assert(automatic.patch.layers.filter(\.loaded).count == 2)
+        assert(automatic.unresolvedImportedSources.map(\.name) == ["Missing"])
+        assert(automatic.message == nil)
         setenv("STAGEKEYS_DATA_DIR",root.path,1)
         let store=PerformanceStore()
         func wait()async throws{for _ in 0..<1500 where store.libraryImportBusy{try await Task.sleep(nanoseconds:10_000_000)};assert(!store.libraryImportBusy)}

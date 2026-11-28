@@ -91,6 +91,11 @@ struct TonicSettingsEditor:View {
                 Button("Import Pad Instrument"){instrument=nil;choosing=true}.buttonStyle(StageButtonStyle())
                 Text(store.tonicSound == nil ? "Choose Sound or import a looped sampler instrument. StageKeys includes no pad sounds.":"User-library sampler · existing sample assets are used in place").font(.caption).foregroundStyle(.secondary)
                 if store.tonicSound != nil {Button("Clear Pad Sound"){store.clearTonicSound()}.buttonStyle(StageButtonStyle())}
+                Picker("Chord voicing", selection: $store.tonicVoicing) {
+                    ForEach(TonicVoicing.allCases) { voicing in
+                        Text(voicing.title).tag(voicing)
+                    }
+                }.pickerStyle(.segmented)
                 VStack(alignment:.leading,spacing:12) {
                     Text("Brightness — \(Int(store.tonicBrightness*100)) %")
                     Slider(value:$store.tonicBrightness,in:0...1).accessibilityLabel("Tonic brightness")

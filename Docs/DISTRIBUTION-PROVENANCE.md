@@ -29,10 +29,10 @@ The no-sounds product rule also excludes synthesized factory presets and demo se
 
 ## User-selected open-source references — 27 November 2026
 
-- Churchfront/churchfront-kit `cc9f739c088acce59628eba72f8b024e62bf995c`: only
-  neutral SignalColor.Hex surface/accent values are adapted in StageA11y.Palette.
-  Apache 2.0 and upstream NOTICE are retained and bundled. No Churchfront branding,
-  NDI code/runtime or Figtree font was added.
+- Churchfront/churchfront-kit `cc9f739c088acce59628eba72f8b024e62bf995c`: SignalColor.Hex
+  surface, text, and accent values are adapted in StageA11y.Palette. Apache 2.0
+  and the upstream NOTICE are bundled. Figtree is bundled under its separate
+  SIL OFL 1.1 notice. The Worship Keys mark is original app artwork.
 - adedayo/psalm-stage `79b73533213d24a9106de2261931d5de88cbe0e2`: harmonic
   archetype formulas/phase seeding are adapted in the optional standalone
   Tools/CreateAmbientPadLibrary.swift generator. Its BSD 3-Clause notice is retained

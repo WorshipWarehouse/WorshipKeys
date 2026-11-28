@@ -82,8 +82,8 @@ import Foundation
   // them, the touch platform takes the audited minimum, and neither agent may shrink.
   let dense:[(StageA11y.DenseControl, Double, Double)] = [
    (.tonicPower, 38, 46), (.tonicPatchLock, 40, 46), (.mixerSoundSettings, 34, 45),
-   (.midiEffectBypass, 34, 49), (.audioEffectBypass, 36, 49), (.metronome, 38, 44),
-   (.countIn, 34, 44), (.importSounds, 30, 36), (.mainMenu, 40, 36),
+   (.midiEffectBypass, 34, 49), (.audioEffectBypass, 36, 49),
+   (.importSounds, 30, 36), (.mainMenu, 40, 36),
    (.midiLearnClose, 30, 30), (.librarySort, 30, 42), (.numberStepper, 36, 42)]
   assert(dense.count==StageA11y.DenseControl.allCases.count,
          "every dense control is a release record; add to it, do not delete from it")

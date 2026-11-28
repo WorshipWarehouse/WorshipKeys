@@ -164,6 +164,11 @@
 		CF2026112700000000000202 /* Churchfront-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000002 /* Churchfront-NOTICE.txt */; };
 		CF2026112700000000000103 /* Psalm-Stage-BSD-3-Clause.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000003 /* Psalm-Stage-BSD-3-Clause.txt */; };
 		CF2026112700000000000203 /* Psalm-Stage-BSD-3-Clause.txt in Resources */ = {isa = PBXBuildFile; fileRef = CF2026112700000000000003 /* Psalm-Stage-BSD-3-Clause.txt */; };
+        A65F00000000000000000001 /* Figtree font in Resources */ = {isa = PBXBuildFile; fileRef = A65F00000000000000000005; };
+        A65F00000000000000000002 /* Figtree font in Resources */ = {isa = PBXBuildFile; fileRef = A65F00000000000000000005; };
+        A65F00000000000000000003 /* Figtree OFL in Resources */ = {isa = PBXBuildFile; fileRef = A65F00000000000000000006; };
+        A65F00000000000000000004 /* Figtree OFL in Resources */ = {isa = PBXBuildFile; fileRef = A65F00000000000000000006; };
+        A65F00000000000000000007 /* Assets.xcassets in macOS Resources */ = {isa = PBXBuildFile; fileRef = AA11BB22CC33DD44EE55FF02; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -250,6 +255,8 @@
 		CF2026112700000000000001 /* Churchfront-Apache-2.0.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Churchfront-Apache-2.0.txt"; sourceTree = "<group>"; };
 		CF2026112700000000000002 /* Churchfront-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Churchfront-NOTICE.txt"; sourceTree = "<group>"; };
 		CF2026112700000000000003 /* Psalm-Stage-BSD-3-Clause.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Psalm-Stage-BSD-3-Clause.txt"; sourceTree = "<group>"; };
+        A65F00000000000000000005 /* Figtree-VariableFont_wght.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Figtree-VariableFont_wght.ttf"; sourceTree = "<group>"; };
+        A65F00000000000000000006 /* Figtree-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Figtree-OFL.txt"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -339,6 +346,8 @@
 				A1A45EC813D367F33C720602 /* IBMPlexSans-Bold.ttf */,
 				6A40448B54801085C9ABFA93 /* IBMPlexSans-Regular.ttf */,
 				C5A92EE64D708FD2F3756A43 /* IBMPlexSans-SemiBold.ttf */,
+                A65F00000000000000000005,
+                A65F00000000000000000006,
 				732E94F6D60EC34BCACE07C1 /* OFL.txt */,
 			);
 			name = Fonts;
@@ -506,6 +515,9 @@
 				29A0434794956478ED9DF52F /* IBMPlexSans-SemiBold.ttf in Resources */,
 				5AFB084798E82A8E800854DB /* OFL.txt in Resources */,
 				4C5AA93AE12DB2A8234B7BAA /* StageKeys.icns in Resources */,
+                A65F00000000000000000001,
+                A65F00000000000000000003,
+                A65F00000000000000000007,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -514,6 +526,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA11BB22CC33DD44EE55FF01 /* Assets.xcassets in Resources */,
+                A65F00000000000000000002,
+                A65F00000000000000000004,
 				4D4954000000000000000002 /* StageKeys-MIT.txt in Resources */,
 				C676D610CDA685ABB7E711AC /* Airwindows-MIT.txt in Resources */,
 				E896DBFDA10D53C590280E7F /* StageKeys-Dense-Reverb-MIT.txt in Resources */,
@@ -746,7 +760,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 67;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -861,7 +875,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 67;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

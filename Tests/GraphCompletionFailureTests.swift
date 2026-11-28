@@ -65,7 +65,7 @@ import AVFoundation
         store.start()
         assert(store.started && store.audio.running, "Manual retry must recover without relaunch")
         assert(rack.unit(channel: 0) !== oldUnit, "Retry must rebuild the saved instrument rather than trust stale caches")
-        assert(rack.debugActiveNoteCount(15) > 0 && store.metronome, "Retry must resume the selected pad and click policy")
+        assert(rack.debugTonicPitches.count == 3 && store.metronome, "Retry must resume the selected pad and click policy")
 
         func verifyFreshNotes() throws {
             for i in 1..<16 { store.audio.gain(i, 0, seconds: 0) }
@@ -190,7 +190,7 @@ import AVFoundation
         assert(try! Data(contentsOf: root.appendingPathComponent("setlist.json")) == saved)
         assert(try! Data(contentsOf: root.appendingPathComponent("settings.json")) == settings)
         rack.debugGraphFault = nil; store.start()
-        assert(store.started && store.audio.running && rack.debugActiveNoteCount(15) > 0)
+        assert(store.started && store.audio.running && rack.debugTonicPitches.count == 3)
         try verifyFreshNotes()
 
         // A rejected device/route transaction (manual rendering cannot change a
@@ -207,7 +207,7 @@ import AVFoundation
             "A failed device change must retain the pad and click choices")
         assert(store.message?.contains("audio device") == true && store.message?.contains("PRIVATE") != true)
         assert(store.message?.contains("couldn’t") != true && store.message?.contains("The operation") != true)
-        assert(rack.debugActiveNoteCount(15) > 0, "The pad must be retriggered after the rejected transaction")
+        assert(rack.debugTonicPitches.count == 3, "The pad must be retriggered after the rejected transaction")
         store.setAudioBuffer(128)
         assert(store.audio.lastChangeFailure?.phase == .audioDevice)
         assert(store.metronome && store.tonic == 0 && store.tonicSound == pad)

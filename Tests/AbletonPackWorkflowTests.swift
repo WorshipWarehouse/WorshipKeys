@@ -76,6 +76,19 @@ import zlib
             assert(energy>0.00001,"Both selected instrument strips must render through the native engine");store.panic()
         }
         store.stopAudio()
+        let single = root.appendingPathComponent("Automatic.alp")
+        _ = try pack([("Automatic.adg",preset),("Wave.wav",wave)],to:single)
+        setenv("STAGEKEYS_DATA_DIR",root.appendingPathComponent("automatic-ableton").path,1)
+        let automatic = PerformanceStore()
+        let automaticCount = automatic.setlist.patches.count
+        automatic.inspectAbletonPack(single,createPatch:true)
+        for _ in 0..<1500 {
+            if !automatic.libraryImportBusy && automatic.setlist.patches.count == automaticCount + 1 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        assert(!automatic.libraryImportBusy && automatic.setlist.patches.count == automaticCount + 1, automatic.libraryImportProgress ?? "Automatic pack did not add a patch")
+        assert(automatic.patch.layers.filter(\.loaded).count == 2 && automatic.message == nil)
+        setenv("STAGEKEYS_DATA_DIR",root.path,1)
         // Same selected XML in a different parent pack must never reuse these sounds.
         var changed=wave;changed[changed.count-1] ^= 1
         let otherFile=root.appendingPathComponent("Other.alp");_ = try pack([("First.adg",preset),("Wave.wav",changed)],to:otherFile)

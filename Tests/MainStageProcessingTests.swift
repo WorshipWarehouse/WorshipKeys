@@ -51,6 +51,13 @@ import Foundation
             let curve=try MainStagePatch.amplitudeVelocityCurve(real,devices:MainStagePatch.devices(real))
             assert(curve == -10,"Modern reference channel must retain its observed host curve")
         }
+        var automaticDraft = MainStageProcessing.Draft()
+        automaticDraft.effects = [3, 4, 5, 6, 7].map { AudioEffect.factoryDefault(kind: $0) }
+        automaticDraft.effects[1].enabled = false
+        let automatic = try automaticDraft.applyingAutomatically(to: Layer.empty()).layer
+        assert(automatic.importedRack?.effects == automaticDraft.effects)
+        assert(automatic.effects.allSatisfy { $0.kind == 0 })
+        assert(automatic.mainStageSource?.nativeRackStart == 0)
         print("PASS: bounded host curve decoding, duplicate agreement, conflict rejection and channel persistence")
         var source=Data(repeating:0,count:36);source.replaceSubrange(0..<4,with:Data("OCuA".utf8))
         source.append(device("Gain",[-6,0,0,0,0,0,0]))

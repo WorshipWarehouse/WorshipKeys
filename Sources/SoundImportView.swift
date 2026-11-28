@@ -31,7 +31,7 @@ struct SoundImportView:View {
                         Text(entry.name+": "+(entry.issue ?? "Unavailable alternative")).font(.caption).foregroundStyle(.secondary)
                     }
                     Text("The complete original concert is retained. Review instruments and processing before conversion; selecting a performance does not change the current patch.").font(.caption)
-                    Button("Review Selected Performance") {store.prepareMainStageConcert(concertSelection)}.buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy || !preview.inventory.performances.contains{$0.id==concertSelection})
+                    Button("Review Selected Performance") {store.prepareMainStageConcert(concertSelection,convertAfterDiscovery:true,createPatch:true)}.buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy || !preview.inventory.performances.contains{$0.id==concertSelection})
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
         }.onChange(of:store.mainStageConcertPreview?.id){_ in concertSelection=""}
@@ -48,7 +48,7 @@ struct SoundImportView:View {
                     }
                     ForEach(draft.inventory.members.filter{$0.issue != nil}) {member in Text(member.name+": "+(member.issue ?? "Unavailable")).font(.caption).foregroundStyle(.secondary)}
                     Text("The complete original pack is retained with your import. Missing, ambiguous or unsupported sounds stay visible. Audio and effects translations are selective.").font(.caption)
-                    Button("Review Selected Ableton Sources") {store.prepareAbletonPack(abletonPackSelection);abletonSelection=nil;status=nil}.buttonStyle(StageButtonStyle()).disabled(!draft.inventory.choices.contains{$0.id==abletonPackSelection && $0.selectable})
+                    Button("Review Selected Ableton Sources") {store.prepareAbletonPack(abletonPackSelection,createPatch:true);abletonSelection=nil;status=nil}.buttonStyle(StageButtonStyle()).disabled(!draft.inventory.choices.contains{$0.id==abletonPackSelection && $0.selectable})
                     Button("Discard Pack Selection") {store.discardAbletonPack()}.buttonStyle(StageButtonStyle())
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
@@ -141,11 +141,11 @@ struct SoundImportView:View {
 
                 Text("IMPORT FROM").font(StageTheme.font(11,weight:.bold)).tracking(1.2).foregroundStyle(.secondary)
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:12) {
-                    ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Concert, patch or channel strip · choose the effects that fill StageKeys’ visible slots",accent:StageTheme.selected){choice = .mainStage;choosing=true}
+                    ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Concert, patch or channel strip · automatically match supported effects",accent:StageTheme.selected){choice = .mainStage;choosing=true}
                     ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle or decoded UWKNORD program, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
                     ImportSourceCard(icon:"folder.badge.plus",title:"Sampler Folder",detail:"Scan a folder for EXS and AUPRESET instruments with their original samples",accent:StageTheme.colors[2]){choice = .library;choosing=true}
                     ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton",detail:"ALP pack, ALS, ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
-                    ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 section report · review sources and choose authorized replacement sounds",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
+                    ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 program · apply known effects and retain missing instruments in the report",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
                     ImportSourceCard(icon:"shippingbox.fill",title:"Sound Pack",detail:"Install a personal StageKeys pack or a separately downloaded sound library",accent:StageTheme.colors[3]){choice = .backup;choosing=true}
                 }
                 concertCard
@@ -259,15 +259,15 @@ struct SoundImportView:View {
                 guard let url=urls.first else {status="Choose at least one file or folder.";return}
                 switch choice {
                 case .ableton:
-                    if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url);abletonSelection=nil;status=nil}
+                    if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url,createPatch:true);abletonSelection=nil;status=nil}
                     else {
-                        pending=url;status="Choose the collected sample folder for this preset. Ambiguous or unavailable sample references stay unresolved."
-                        DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
+                        store.prepareAbletonSources(url,samples:url.deletingLastPathComponent(),createPatch:true)
+                        status=nil
                     }
                 case .abletonSamples:
                     if let pending {store.prepareAbletonSources(pending,samples:url);abletonSelection=nil;status=nil};pending=nil
                 case .nordProgram:
-                    store.inspectNordProgram(url);nordStripSelection=nil;status=nil
+                    store.inspectNordProgram(url,automaticEffects:true,createPatch:true);nordStripSelection=nil;status=nil
                 case .file where urls.count > 1:
                     // One transaction, so a failure or cancellation leaves the catalog unchanged.
                     // Sampler instruments need their own sample folder, so those stay one at a time.
@@ -275,18 +275,16 @@ struct SoundImportView:View {
                     else {status="Import Nord pianos/bundles, MainStage patches, sound packs, EXS and AUPRESET one at a time. Select audio or sound-bank files together."}
                 case .file:
                     if url.pathExtension.lowercased()=="stagekeyspack" {store.importLibraryBackup(url);status=nil}
-                    else if url.pathExtension.lowercased()=="uwknord" {store.inspectNordProgram(url);nordStripSelection=nil;status=nil}
-                    else if url.pathExtension.lowercased()=="npno" {store.inspectNordSound(url);status=nil}
+                    else if url.pathExtension.lowercased()=="uwknord" {store.inspectNordProgram(url,automaticEffects:true,createPatch:true);nordStripSelection=nil;status=nil}
+                    else if url.pathExtension.lowercased()=="npno" {store.inspectNordSound(url,convert:true);status=nil}
                     else if url.pathExtension.lowercased()=="ns4pbundle" {store.inspectNordBundle(url);status=nil}
-                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,convertAfterDiscovery:false);status=nil}
+                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,createPatch:true);status=nil}
                     else if ["exs","aupreset"].contains(url.pathExtension.lowercased()) {
-                        pending=url;status="Choose the folder containing this instrument’s samples. Imports preserve sample maps and translated rack effects, macros and MIDI settings. Conversion notes describe remaining approximations."
-                        // Present the second picker after the first has dismissed.
-                        DispatchQueue.main.async {choice = .samples;choosing=true}
+                        importFile(url,samples:url.deletingLastPathComponent())
                     } else if ["als","adg","adv"].contains(url.pathExtension.lowercased()) {
-                        pending=url;status="Choose the collected sample folder. Supported sampler sources will be prepared independently."
-                        DispatchQueue.main.async {choice = .abletonSamples;choosing=true}
-                    } else if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url);abletonSelection=nil;status=nil}
+                        store.prepareAbletonSources(url,samples:url.deletingLastPathComponent(),createPatch:true)
+                        status=nil
+                    } else if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url,createPatch:true);abletonSelection=nil;status=nil}
                     else {importFile(url)}
                 case .samples:
                     if let pending {importFile(pending,samples:url)}
@@ -295,7 +293,7 @@ struct SoundImportView:View {
                 case .mainStageSamples:
                     store.rememberMainStageSampleFolder(url);store.importMainStageSamplers(url);status=nil
                 case .mainStage:
-                    store.importMainStageAutomatically(url,convertAfterDiscovery:false);status=nil
+                    store.importMainStageAutomatically(url,createPatch:true);status=nil
                 case .library:
                     store.importSamplerLibrary(url);status=store.message;store.message=nil
                 }
@@ -303,7 +301,7 @@ struct SoundImportView:View {
             }
         }.onDrop(of:[UTType.fileURL],isTargeted:nil){providers in
             guard let provider=providers.first else{return false}
-            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url,["concert","patch","cst"].contains(url.pathExtension.lowercased()) else{return};DispatchQueue.main.async{store.importMainStageAutomatically(url,convertAfterDiscovery:false)}}
+            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url,["concert","patch","cst"].contains(url.pathExtension.lowercased()) else{return};DispatchQueue.main.async{store.importMainStageAutomatically(url,createPatch:true)}}
             return true
         }.onDisappear {store.discardNordImport()}.sheet(item:$effectRequest){request in MainStageEffectSelectionSheet(request:request).environmentObject(store)}
     }

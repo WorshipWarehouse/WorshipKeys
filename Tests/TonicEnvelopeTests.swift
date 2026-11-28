@@ -19,7 +19,20 @@ import Foundation
   store.tonicCrossover=0.05;store.toggleTonic(0)
   let branches=rack.debugBranchStates(15);assert(branches.count==2)
   assert(branches.allSatisfy{times($0).contains{$0.0==1 && abs($0.1-0.02)<0.00001}})
-  for _ in 0..<100 {_ = try store.audio.offlineBlock()}
+  var chord:[Float]=[]
+  for _ in 0..<40 {_ = try store.audio.offlineBlock()}
+  for _ in 0..<80 {
+   let block = try store.audio.offlineBlock()
+   chord.append(contentsOf: UnsafeBufferPointer(start:block.floatChannelData![0], count:Int(block.frameLength)))
+  }
+  for frequency in [65.4065,97.9989,130.813] {
+   var real=0.0,imag=0.0
+   for (frame,value) in chord.enumerated() {
+    let phase=Double(frame)*2*Double.pi*frequency/48000
+    real += Double(value)*cos(phase);imag += Double(value)*sin(phase)
+   }
+   assert(hypot(real,imag)/Double(chord.count)>0.00005,"Expected an audible chord tone at \(frequency) Hz")
+  }
   store.selectTonicRoot(7);for _ in 0..<100 {_ = try store.audio.offlineBlock()}
   assert(tryEqualFile(file,bytes));store.panic()
   print("PASS tonic envelopes: transient short attack/release, two prepared sampler banks, unchanged source preset and references, malformed envelope refusal")

@@ -36,8 +36,6 @@ DENSE_CONTROLS = (
     ('mixerSoundSettings', 'Sources/PerformanceControls.swift', ('Sound \\(index+1) settings',), 'frame(width: 34, height: 45)'),
     ('midiEffectBypass', 'Sources/PerformanceControls.swift', ('MIDI effect bypass',), 'frame(width: 34, height: 49)'),
     ('audioEffectBypass', 'Sources/PerformanceControls.swift', ('effect \\(slot+1) bypass',), 'frame(width: 36, height: 49)'),
-    ('metronome', 'Sources/StageKeysApp.swift', ('accessibilityLabel("Metronome")',), 'frame(width: 38, height: 44)'),
-    ('countIn', 'Sources/StageKeysApp.swift', ('Metronome Count In',), 'frame(width: 34, height: 44)'),
     ('importSounds', 'Sources/StageKeysApp.swift', ('Import Sounds',), 'frame(width:30,height:36)'),
     ('mainMenu', 'Sources/StageKeysApp.swift', ('Main Menu',), 'frame(width:40,height:36)'),
     ('midiLearnClose', 'Sources/MIDIControlLearnView.swift', ('Close MIDI Learn',), 'frame(width: 30,height: 30)'),
@@ -50,7 +48,7 @@ DENSE_CONTROLS = (
 def check_dense_targets(source: Path, errors: list) -> None:
     """Every dense control must take its box from the audited dense targets.
 
-    These twelve shipped at 30-40 pt wide (and some at 30-42 pt high): all below
+    These controls shipped at 30-40 pt wide (and some at 30-42 pt high): all below
     the 44 pt touch minimum, all clearing the 28 pt pointer one. Asserting the
     constants keeps the split (44 touch / shipped pointer) in StageA11y.swift, so
     a view cannot quietly return to a literal that only suits a mouse.

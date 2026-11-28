@@ -1,4 +1,4 @@
-StageKeys adapts the neutral dark surface and accent values from SignalColor.Hex. No Churchfront brand assets, NDI runtime, or Figtree font are included. Original upstream notice follows.
+Worship Keys adapts the neutral dark surface, typography, and accent values from Churchfront Kit. Figtree is bundled under its separate SIL Open Font License in Figtree-OFL.txt. Churchfront brand assets and the NDI runtime are excluded. The original upstream notice follows.
 
 Churchfront Kit
 Copyright 2026 Churchfront LLC

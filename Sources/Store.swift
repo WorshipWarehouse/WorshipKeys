@@ -183,11 +183,12 @@ final class PerformanceStore: ObservableObject {
     var tonicLocked:Bool {patch.tonicState != nil}
     func toggleTonicPatchLock() {
         if tonicLocked {setlist.patches[selected].tonicState=nil}
-        else {setlist.patches[selected].tonicState=TonicPatchState(enabled:tonic != nil,root:tonicLastRoot,timbre:tonicTimbre,sound:tonicSound,velocitySelector:tonicVelocitySelector,gain:tonicGain,brightness:tonicBrightness,shimmer:tonicShimmer)}
+        else {setlist.patches[selected].tonicState=TonicPatchState(enabled:tonic != nil,root:tonicLastRoot,timbre:tonicTimbre,sound:tonicSound,velocitySelector:tonicVelocitySelector,gain:tonicGain,brightness:tonicBrightness,shimmer:tonicShimmer,voicing:tonicVoicing)}
         save()
     }
     private func recallTonicPatch() {
         guard let state=patch.tonicState,state.valid else{return}
+        tonicVoicing = state.voicing ?? .open
         tonicVelocitySelector=state.velocitySelector;tonicTimbre=state.timbre;tonicSound=state.sound
         tonicGain=state.gain;tonicBrightness=state.brightness;tonicShimmer=state.shimmer
         tonicLastRoot=state.root
@@ -195,6 +196,11 @@ final class PerformanceStore: ObservableObject {
         else if let previous=tonic {stopTonicNotes(previous);tonic=nil}
     }
     @Published var tonicCrossover:Float=4
+    @Published var tonicVoicing: TonicVoicing = .open {
+        didSet {
+            if oldValue != tonicVoicing, started, let root = tonic { playTonicNotes(root) }
+        }
+    }
     private var tonicSampleLayers:[Int]=[]
     private var tonicSourceNames:[String]=[]
     private func refreshTonicSourceNames() {
@@ -303,12 +309,10 @@ final class PerformanceStore: ObservableObject {
     }
     private func stopTonicNotes(_ root:Int) {
         audio.externalRack?.stopTonic(root:root,seconds:Double(tonicCrossover))
-        audio.noteOff(key:9000+root,channel:15)
-        for interval in [0,7,12] {audio.noteOff(key:9100+root+interval,channel:15)}
     }
     private func playTonicNotes(_ root:Int) {
         configureTonic()
-        if tonicSound != nil {audio.externalRack?.crossfadeTonic(root:root,velocity:tonicVelocitySelector ? Float(tonicTimbre+1)/127:0.65,seconds:Double(tonicCrossover))}
+        if tonicSound != nil {audio.externalRack?.crossfadeTonic(root:root,velocity:tonicVelocitySelector ? Float(tonicTimbre+1)/127:0.65,seconds:Double(tonicCrossover),voicing:tonicVoicing)}
 
     }
     private func restartTonic() {
@@ -757,13 +761,13 @@ final class PerformanceStore: ObservableObject {
     /// Retain and inspect a MainStage source, then discover its dependencies.
     /// UI callers stop after discovery so channel/effect choices can be reviewed;
     /// the default keeps the programmatic one-shot import used by automation and tests.
-    func importMainStageAutomatically(_ url:URL,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=true) {
+    func importMainStageAutomatically(_ url:URL,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=true,createPatch:Bool=false) {
         guard !libraryImportBusy else{return}
-        if url.pathExtension.lowercased()=="concert" {inspectMainStageConcert(url);return}
+        if url.pathExtension.lowercased()=="concert" {inspectMainStageConcert(url,createPatch:createPatch);return}
         importMainStagePatch(url)
-        discoverMainStageSources(url,locations:locations,installedAudioUnits:installedAudioUnits,convertAfterDiscovery:convertAfterDiscovery)
+        discoverMainStageSources(url,locations:locations,installedAudioUnits:installedAudioUnits,convertAfterDiscovery:convertAfterDiscovery,createPatch:createPatch)
     }
-    private func discoverMainStageSources(_ url:URL,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=false) {
+    private func discoverMainStageSources(_ url:URL,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=false,createPatch:Bool=false) {
         guard !libraryImportBusy,let report=mainStageImportReport,let archive=report.sourceArchiveID else{return}
         let retained=saveURL.deletingLastPathComponent().appendingPathComponent("MainStage Sources/"+archive+"/Source.patch")
         let retainedSamples=report.concertSelection==nil ? retained:retained.appendingPathComponent("Original.concert",isDirectory:true)
@@ -815,7 +819,7 @@ final class PerformanceStore: ObservableObject {
                 libraryImportProgress="Preflight complete · \(located) channel(s) ready to verify · \(missing) need original instruments or samples. Review channels and effects before converting. No sounds were added."
                 return
             }
-            importMainStageSamplers(retainedSamples,installedAudioUnits:installedAudioUnits,allowPartial:true)
+            importMainStageSamplers(retainedSamples,installedAudioUnits:installedAudioUnits,allowPartial:true,automaticEffects:createPatch,createPatch:createPatch)
         }
     }
     var selectedMainStageChannels:Set<Int> {
@@ -933,7 +937,9 @@ final class PerformanceStore: ObservableObject {
             secondaryChannel = settings.secondaryChannel ?? -1
             velocityMinimum = settings.velocityMinimum ?? 0; velocityMaximum = settings.velocityMaximum ?? 127
             midiSourceNames = settings.sourceNames ?? [:]
-            metronome = settings.metronomeEnabled ?? false
+            // The click was removed from the performance UI. Keep legacy
+            // settings decodable and retain external tempo tracking.
+            metronome = false
             metronomeSettings = settings.metronomeSettings ?? MetronomeSettings()
             liveTempo = settings.liveTempo ?? patch.tempo
             preferredBufferFrames = settings.audioBufferFrames.map { UInt32(max(0, min(8192, $0))) }
@@ -944,6 +950,7 @@ final class PerformanceStore: ObservableObject {
             showSoundMeters = settings.showSoundMeters ?? false
             tonicVelocitySelector=settings.tonicVelocitySelector ?? false;tonicTimbre=settings.tonicTimbre ?? 0;tonicLastRoot=settings.tonicLastRoot ?? 0;tonicSound=settings.tonicSound
             tonicCrossover=settings.tonicCrossover ?? 4
+            tonicVoicing = settings.tonicVoicing ?? .open
             tonicGain = settings.tonicGain; tonicBrightness = settings.tonicBrightness; tonicShimmer = settings.tonicShimmer
         }
         recentSetlistIDs = SetlistRecents.read(base.appendingPathComponent("setlist-recents.json")).ids
@@ -2307,10 +2314,10 @@ final class PerformanceStore: ObservableObject {
         if nordInspecting {nordImportCancellation?.cancel();libraryImportCancelRequested=true}
         nordImportPreview=nil;nordImportBytes=nil;nordBundlePreview=nil;nordBundleURL=nil
     }
-    func inspectNordSound(_ url:URL) {
+    func inspectNordSound(_ url:URL,convert:Bool=false) {
         guard !libraryImportBusy else{return}
         discardNordImport()
-        inspectNordCandidate(url) { cancellation in
+        inspectNordCandidate(url,convert:convert) { cancellation in
             let bytes=try NordPiano.read(url)
             if cancellation.requested {throw CancellationError()}
             return (bytes,try NordNative.preview(bytes))
@@ -2375,7 +2382,7 @@ final class PerformanceStore: ObservableObject {
         do {try SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json")).commitImport(updated,replacing:original);librarySounds=updated}
         catch {message="Imported sound names could not be updated; existing library retained. "+error.localizedDescription}
     }
-    func inspectAbletonPack(_ source:URL) {
+    func inspectAbletonPack(_ source:URL,createPatch:Bool=false) {
         guard !libraryImportBusy else{return}
         if let old=abletonPackPreview {try? FileManager.default.removeItem(at:old.root)}
         abletonPackPreview=nil;abletonDeconstruction=nil;abletonReviewedEntries=[]
@@ -2387,6 +2394,14 @@ final class PerformanceStore: ObservableObject {
                 let draft=try await AbletonPack.stage(source,to:root,cancelled:{self.libraryImportCancelRequested})
                 if libraryImportCancelRequested {try? FileManager.default.removeItem(at:draft.root);throw CancellationError()}
                 abletonPackPreview=draft
+                let candidates = draft.inventory.choices.filter(\.selectable)
+                if createPatch, candidates.count == 1, let member = candidates.first {
+                    // Let the staging task release its busy flag before conversion.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.abletonPackPreview?.id == draft.id else { return }
+                        self.prepareAbletonPack(member.id, createPatch: true)
+                    }
+                }
                 libraryImportProgress="Choose one contained preset or set. Alternatives are not automatically layered."
             } catch {libraryImportProgress=libraryImportCancelRequested ? "Pack inspection cancelled; current performance retained.":error.localizedDescription}
         }
@@ -2396,11 +2411,11 @@ final class PerformanceStore: ObservableObject {
         if let old=abletonPackPreview {try? FileManager.default.removeItem(at:old.root)}
         abletonPackPreview=nil
     }
-    func prepareAbletonPack(_ memberID:String) {
+    func prepareAbletonPack(_ memberID:String,createPatch:Bool=false) {
         guard let draft=abletonPackPreview,!libraryImportBusy,draft.inventory.choices.contains(where:{$0.id==memberID && $0.selectable}) else{return}
-        prepareAbletonSources(draft.original,samples:draft.root,pack:draft,memberID:memberID)
+        prepareAbletonSources(draft.original,samples:draft.root,pack:draft,memberID:memberID,createPatch:createPatch)
     }
-    func prepareAbletonSources(_ sourceURL:URL,samples:URL,pack:AbletonPack.Draft?=nil,memberID:String?=nil) {
+    func prepareAbletonSources(_ sourceURL:URL,samples:URL,pack:AbletonPack.Draft?=nil,memberID:String?=nil,createPatch:Bool=false) {
         guard !libraryImportBusy,let rack=audio.externalRack else{return}
         libraryImportBusy=true;libraryImportCancelRequested=false;abletonDeconstruction=nil;abletonReviewedEntries=[]
         libraryImportProgress="Preparing independent Ableton sources…"
@@ -2473,6 +2488,13 @@ final class PerformanceStore: ObservableObject {
                 abletonReviewedEntries=entries.filter{ids.contains($0.id)};abletonDeconstruction=candidate.plan
                 let ready=candidate.plan.document.sources.filter{$0.status == .translated}.count
                 libraryImportProgress="Prepared \(ready) playable instruments; unresolved sources remain visible. Review independent strips before creating a patch."
+                if createPatch, ready > 0 {
+                    let document = candidate.plan.document
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.abletonDeconstruction?.document == document else { return }
+                        self.assembleAbletonStrips(showConfirmation: false)
+                    }
+                }
             } catch {
                 libraryImportProgress=libraryImportCancelRequested ? "Ableton preparation cancelled; existing library and performance retained.":error.localizedDescription
             }
@@ -2523,7 +2545,7 @@ final class PerformanceStore: ObservableObject {
             publishSharedHallReview(try plan.removingSharedHallReview(),source:source)
         } catch {message=error.localizedDescription}
     }
-    func assembleAbletonStrips(including selection:Set<String>?=nil) {
+    func assembleAbletonStrips(including selection:Set<String>?=nil,showConfirmation:Bool=true) {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let plan=abletonDeconstruction else{return}
         if plan.document.sourceFiles["source.alp"] != nil {
             libraryImportBusy=true;libraryImportCancelRequested=false;libraryImportProgress="Verifying retained Ableton pack…"
@@ -2534,12 +2556,12 @@ final class PerformanceStore: ObservableObject {
                     try await AbletonPack.verifyArchive(plan.document.sourceFiles,at:root,cancelled:{self.libraryImportCancelRequested})
                     guard abletonDeconstruction?.document==plan.document else{throw AbletonPack.Failure(detail:"Reviewed sources changed. Prepare and review again.")}
                     try checkLibraryImportCancellation()
-                    finishAbletonStrips(plan,including:selection)
+                    finishAbletonStrips(plan,including:selection,showConfirmation:showConfirmation)
                 } catch {message=error.localizedDescription;libraryImportProgress=error.localizedDescription}
             }
-        } else {finishAbletonStrips(plan,including:selection)}
+        } else {finishAbletonStrips(plan,including:selection,showConfirmation:showConfirmation)}
     }
-    private func finishAbletonStrips(_ plan:PerformanceDeconstruction.Plan,including selection:Set<String>?) {
+    private func finishAbletonStrips(_ plan:PerformanceDeconstruction.Plan,including selection:Set<String>?,showConfirmation:Bool) {
         guard !patchLock,setlist.patches.count<128,let rack=audio.externalRack else{return}
         do {
             let current=try SoundLibrary(url:saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json")).read()
@@ -2554,17 +2576,32 @@ final class PerformanceStore: ObservableObject {
             let candidate=try plan.assemble(including:selection)
             message=nil;setlist.patches.append(candidate);choose(setlist.patches.count-1);save()
             abletonDeconstruction=nil;abletonReviewedEntries=[]
-            if message==nil {message="Created independent Ableton strips. Review the retained source report for missing instruments and untranslated behavior."}
+            libraryImportProgress="Added Ableton patch. Compatibility details are available in Patch Settings."
+            if showConfirmation && message==nil {message="Created independent Ableton strips. Review the retained source report for missing instruments and untranslated behavior."}
         } catch {message=error.localizedDescription}
     }
-    func inspectNordProgram(_ url:URL) {
+    func inspectNordProgram(_ url:URL,automaticEffects:Bool=false,createPatch:Bool=false) {
         guard !libraryImportBusy else{return}
         let access=url.startAccessingSecurityScopedResource()
         defer {if access{url.stopAccessingSecurityScopedResource()}}
         do {
-            let candidate=try NordProgram.preview(NordProgram.read(url),archiveID:UUID().uuidString)
-            nordProgramPreview=candidate;nordProgramReplacements=[:];nordProgramEffects=[:]
-            libraryImportProgress="Nord sections decoded. Review missing sounds, split limitations and shared processing before importing."
+            let bytes = try NordProgram.read(url)
+            let archiveID = UUID().uuidString
+            let initial = try NordProgram.preview(bytes, archiveID: archiveID)
+            var effects: [String: Set<String>] = [:]
+            if automaticEffects {
+                for source in initial.plan.document.sources where source.role == .instrument {
+                    let mapped = (source.components ?? []).filter { $0.kind == .processor && $0.effect?.enabled == true }
+                    let slots = mapped.filter { $0.effect?.kind != 7 }.prefix(3)
+                    let eq = mapped.filter { $0.effect?.kind == 7 }.prefix(1)
+                    effects[source.id] = Set(slots.map(\.id) + eq.map(\.id))
+                }
+            }
+            nordProgramPreview = effects.isEmpty ? initial : try NordProgram.preview(bytes, archiveID: archiveID, effects: effects)
+            nordProgramReplacements = [:]
+            nordProgramEffects = effects
+            libraryImportProgress="Nord sections decoded. Missing source instruments and unsupported processing are listed in the report."
+            if createPatch { assembleNordProgram(showConfirmation:false) }
         } catch {nordProgramPreview=nil;nordProgramReplacements=[:];nordProgramEffects=[:];message=error.localizedDescription}
     }
     func setNordProgramReplacement(_ sourceID:String,_ entryID:String?) {
@@ -2587,7 +2624,7 @@ final class PerformanceStore: ObservableObject {
             nordProgramPreview=updated;nordProgramEffects=selections
         } catch {message=error.localizedDescription}
     }
-    func assembleNordProgram(including selection:Set<String>?=nil) {
+    func assembleNordProgram(including selection:Set<String>?=nil,showConfirmation:Bool=true) {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=nordProgramPreview else{return}
         do {
             let current=try NordProgram.preview(reviewed.bytes,archiveID:reviewed.plan.document.sourceArchiveID,replacements:nordProgramReplacements,entries:librarySounds,effects:nordProgramEffects)
@@ -2599,9 +2636,14 @@ final class PerformanceStore: ObservableObject {
             let candidate=try reviewed.plan.assemble(including:selection)
             let archive=saveURL.deletingLastPathComponent().appendingPathComponent("Nord Program Sources",isDirectory:true).appendingPathComponent(current.plan.document.sourceArchiveID,isDirectory:true)
             try NordProgram.retain(current,to:archive)
-            setlist.patches.append(candidate);choose(setlist.patches.count-1);save()
+            setlist.patches.append(candidate)
+            if showConfirmation || candidate.layers.contains(where: { $0.loaded }) {
+                choose(setlist.patches.count - 1)
+            }
+            save()
             nordProgramPreview=nil;nordProgramReplacements=[:];nordProgramEffects=[:]
-            message="Imported Nord sections. Original engines/assets and source effects remain unresolved unless explicitly replaced; review the saved source report."
+            libraryImportProgress = "Added Nord patch to this show. Missing source instruments remain silent and are listed in Patch Settings."
+            if showConfirmation && message == nil { message = libraryImportProgress }
         } catch {message=error.localizedDescription}
     }
     func inspectNordBundle(_ url:URL) {
@@ -2631,7 +2673,7 @@ final class PerformanceStore: ObservableObject {
             return (bytes,NordNative.Preview(name:piano.name,identity:piano.identity,index:piano.index,zones:piano.zones,notes:notes))
         }
     }
-    private func inspectNordCandidate(_ url:URL,prepare:@escaping (NordNative.Cancellation)throws->(Data,NordNative.Preview)) {
+    private func inspectNordCandidate(_ url:URL,convert:Bool=false,prepare:@escaping (NordNative.Cancellation)throws->(Data,NordNative.Preview)) {
         libraryImportBusy=true;libraryImportCancelRequested=false
         let cancellation=NordNative.Cancellation();nordImportCancellation=cancellation
         nordInspecting=true
@@ -2643,7 +2685,13 @@ final class PerformanceStore: ObservableObject {
                 let candidate=try await Task.detached {try prepare(cancellation)}.value
                 try checkLibraryImportCancellation()
                 nordImportBytes=candidate.0;nordImportPreview=candidate.1
-                libraryImportProgress="Review the supported features and differences before converting."
+                libraryImportProgress="Nord piano prepared for attack-sample conversion."
+                if convert {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.nordImportPreview?.identity == candidate.1.identity else { return }
+                        self.importNordSound()
+                    }
+                }
             }catch{libraryImportProgress="Nord inspection failed: "+error.localizedDescription}
         }
     }
@@ -2983,6 +3031,10 @@ final class PerformanceStore: ObservableObject {
                             if let file=sound.fileName {installedPresets[file]=installed}
                         }
                         installed.name=sound.name
+                        if let originalName = sound.fileName, LibrarySound.validPortablePresetAlias(originalName) {
+                            let inherited = (entry.portablePresetAliases ?? []).filter { $0 != originalName }
+                            entry.portablePresetAliases = Array(inherited.suffix(31)) + [originalName]
+                        }
                         entry.sound=installed;entry.hostPath=nil
                         entry.managedFileSHA256 = try installed.fileName.map { try AssetDigest.sha256(rack.libraryURL.appendingPathComponent($0)) }
                         if entry.layer != nil {entry.layer?.external=installed;entry.layer?.pluginState=nil}
@@ -3069,7 +3121,7 @@ final class PerformanceStore: ObservableObject {
     /// Convert the selected channels: sampler channels from the chosen EXS folder, and
     /// channels whose saved third-party Audio Unit is installed here. `installedAudioUnits`
     /// exists so a conversion can be verified without third-party plug-ins present.
-    func importMainStageSamplers(_ folder:URL,installedAudioUnits:[ExternalAUIdentity]?=nil,allowPartial:Bool=false) {
+    func importMainStageSamplers(_ folder:URL,installedAudioUnits:[ExternalAUIdentity]?=nil,allowPartial:Bool=false,automaticEffects:Bool=false,createPatch:Bool=false) {
         guard !libraryImportBusy,let report=mainStageImportReport else{return}
         let selection=selectedMainStageChannels
         let names=Set(report.channels.enumerated().filter{selection.contains($0.offset)}.flatMap{$0.element.instruments})
@@ -3164,7 +3216,7 @@ final class PerformanceStore: ObservableObject {
                         createdSound=sound
                         var layer=template ?? Layer(name:channel.name,instrument:-1,gain:1)
                         layer.name=ImportedSoundNames.text(sound.name) ?? channel.soundName;layer.external=sound
-                        let applied=try processing.applying(to:layer,selection:mainStageSelection(channelIndex))
+                        let applied=try automaticEffects ? processing.applyingAutomatically(to: layer) : processing.applying(to: layer, selection: mainStageSelection(channelIndex))
                         layer=applied.layer
                         let original=try StageKeysSampler.retainOriginal(importedCandidate.file,library:saveURL.deletingLastPathComponent())
                         createdOriginal=original
@@ -3203,7 +3255,7 @@ final class PerformanceStore: ObservableObject {
                                 outcome(channelIndex,committedIDs.contains(id) ? .duplicate:.prepared,committedIDs.contains(id) ? "Already installed; personal edits retained.":"Shares a conversion with an earlier channel in this import.",id)
                                 skipped+=1;continue
                             }
-                            let applied=try processing.applying(to:hosted.layer,selection:mainStageSelection(channelIndex))
+                            let applied=try automaticEffects ? processing.applyingAutomatically(to: hosted.layer) : processing.applying(to: hosted.layer, selection: mainStageSelection(channelIndex))
                             entries.append(LibrarySound(id:id,name:applied.layer.name,collection:"MainStage Patches",sound:applied.layer.external,layer:applied.layer,sourceArchiveID:archiveID,conversionNotes:MainStageProcessing.conversionNotes(hosted.notes+processing.issues+applied.notes+applied.omitted)))
                             outcome(channelIndex,.prepared,"Hosted instrument requires its installed Audio Unit.",id)
                             imported+=1
@@ -3216,6 +3268,13 @@ final class PerformanceStore: ObservableObject {
                 committed=true
                 for index in mainStageOutcomes.indices where mainStageOutcomes[index].state == .prepared {mainStageOutcomes[index].state = .converted}
                 libraryImportProgress="Added \(imported) sounds · \(skipped) already installed · \(failures.count) need attention. Review conversion notes for unsupported routing and processing. "+failures.joined(separator:"; ")
+                if createPatch, imported + skipped > 0 {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.mainStageImportReport?.sourceArchiveID == report.sourceArchiveID else { return }
+                        self.previewMainStageStrips()
+                        self.assembleMainStageStrips(showConfirmation: false)
+                    }
+                }
             }catch{
                 for index in mainStageOutcomes.indices where mainStageOutcomes[index].state.awaitingCommit {mainStageOutcomes[index].state = libraryImportCancelRequested ? .cancelled:.failed;mainStageOutcomes[index].detail=error.localizedDescription}
                 libraryImportProgress=error.localizedDescription
@@ -3248,7 +3307,7 @@ final class PerformanceStore: ObservableObject {
         mainStageChannelSelection=Set(report.channels.indices.filter{report.channels[$0].isConvertible})
         libraryImportProgress=progress
     }
-    func inspectMainStageConcert(_ url:URL) {
+    func inspectMainStageConcert(_ url:URL,createPatch:Bool=false) {
         guard !libraryImportBusy else{return}
         libraryImportBusy=true;libraryImportCancelRequested=false;mainStageConcertPreview=nil
         libraryImportProgress="Inspecting concert alternatives…"
@@ -3258,12 +3317,19 @@ final class PerformanceStore: ObservableObject {
             do {
                 let inventory=try await Task.detached {try MainStageConcert.inspect(url)}.value
                 try checkLibraryImportCancellation()
-                mainStageConcertPreview=ConcertPreview(source:url,inventory:inventory)
+                let preview = ConcertPreview(source: url, inventory: inventory)
+                mainStageConcertPreview = preview
+                if createPatch, inventory.performances.count == 1, let performance = inventory.performances.first {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.mainStageConcertPreview?.id == preview.id else { return }
+                        self.prepareMainStageConcert(performance.id, convertAfterDiscovery: true, createPatch: true)
+                    }
+                }
                 libraryImportProgress="Choose one concert performance. Other patches remain alternatives; parent channels are reviewed separately. No sounds were added."
             } catch {libraryImportProgress=error.localizedDescription}
         }
     }
-    func prepareMainStageConcert(_ selection:String,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=false) {
+    func prepareMainStageConcert(_ selection:String,locations:[MainStageDiscovery.Location]?=nil,installedAudioUnits:[ExternalAUIdentity]?=nil,convertAfterDiscovery:Bool=false,createPatch:Bool=false) {
         guard !libraryImportBusy,let preview=mainStageConcertPreview else{return}
         libraryImportBusy=true;libraryImportCancelRequested=false;mainStageDeconstruction=nil
         libraryImportProgress="Retaining concert and selected performance…"
@@ -3282,7 +3348,7 @@ final class PerformanceStore: ObservableObject {
                 try publishMainStageReport(prepared.report,retainedRoot:prepared.source)
                 published=true;mainStageConcertPreview=nil
                 libraryImportBusy=false;handedOff=true
-                discoverMainStageSources(preview.source,locations:locations,installedAudioUnits:installedAudioUnits,convertAfterDiscovery:convertAfterDiscovery)
+                discoverMainStageSources(preview.source,locations:locations,installedAudioUnits:installedAudioUnits,convertAfterDiscovery:convertAfterDiscovery,createPatch:createPatch)
             } catch {libraryImportProgress=error.localizedDescription}
         }
     }
@@ -3295,7 +3361,7 @@ final class PerformanceStore: ObservableObject {
         do {mainStageDeconstruction=try prepareMainStagePlan()}
         catch {mainStageDeconstruction=nil;message=error.localizedDescription}
     }
-    func assembleMainStageStrips(including selection:Set<String>?=nil) {
+    func assembleMainStageStrips(including selection:Set<String>?=nil,showConfirmation:Bool=true) {
         guard !patchLock,!libraryImportBusy,setlist.patches.count<128,let reviewed=mainStageDeconstruction else{return}
         do {
             let current=try prepareMainStagePlan()
@@ -3306,7 +3372,9 @@ final class PerformanceStore: ObservableObject {
             }
             let assembled=try reviewed.assemble(including:selection)
             setlist.patches.append(assembled);choose(setlist.patches.count-1);save()
-            message="Imported independent strips. Unresolved instruments are silent placeholders; review the source report before performing."
+            if showConfirmation && message == nil {
+                message = "Imported independent strips. Unresolved instruments are silent placeholders."
+            }
         } catch {message=error.localizedDescription}
     }
     var unresolvedImportedSources:[PerformanceDeconstruction.Source] {
@@ -3462,7 +3530,7 @@ final class PerformanceStore: ObservableObject {
             try RecoverableSessionFile.write(data, to: saveURL) { _ = try JSONDecoder().decode(Setlist.self, from: $0).upgraded() }
             currentSetlistID = try localSetlistLibrary().save(setlist,id:currentSetlistID).id
             refreshSetlists()
-            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, sharedHallReturn:sharedHallReturn, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,tonicCrossover:tonicCrossover,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters)
+            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, sharedHallReturn:sharedHallReturn, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,tonicCrossover:tonicCrossover,tonicVoicing:tonicVoicing,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters)
             guard settings.validate() else { throw SetlistError.invalid }
             try RecoverableSessionFile.write(encoder.encode(settings), to: saveURL.deletingLastPathComponent().appendingPathComponent("settings.json")) {
                 guard try JSONDecoder().decode(SessionSettings.self, from: $0).validate() else { throw SetlistError.invalid }
@@ -3732,8 +3800,19 @@ final class PerformanceStore: ObservableObject {
             pendingSetlistShare = nil
         } catch { message = "Could not import this setlist share: \(error.localizedDescription)" }
     }
+    private func relocatedShowPreset(_ source: ExternalSound) -> ExternalSound? {
+        guard source.kind == .samplerPreset, let key = source.fileName,
+              LibrarySound.validPortablePresetAlias(key), let rack = audio.externalRack else { return nil }
+        var matches: [String: ExternalSound] = [:]
+        for entry in librarySounds where entry.portablePresetAliases?.contains(key) == true {
+            guard let sound = entry.sound ?? entry.layer?.external, let name = sound.fileName,
+                  sound.kind == .samplerPreset, rack.contentIssue(for: sound) == nil else { continue }
+            matches[name] = sound
+        }
+        return matches.count == 1 ? matches.values.first : nil
+    }
     private func presentSetlistShare(_ package: SetlistSharePackage) throws {
-        let plan = try SetlistShare.preview(package, library: try localSetlistLibrary()) { [weak self] sound in
+        let plan = try SetlistShare.preview(package, library: try localSetlistLibrary(), relocate: relocatedShowPreset) { [weak self] sound in
             guard let self else { return "StageKeys is not available." }
             if let rack = self.audio.externalRack {
                 do { try rack.validateSound(sound); return nil }

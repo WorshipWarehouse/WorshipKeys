@@ -41,6 +41,17 @@ import Foundation
         assert(layer.effects==entry.layer?.effects && layer.importedRack==entry.layer?.importedRack && layer.gain==0.41 && layer.pan==0.2 && layer.blockSustain)
         let installedFile=destination.audio.externalRack!.libraryURL.appendingPathComponent(installed.sound!.fileName!)
         assert(installed.managedFileSHA256 == (try! AssetDigest.sha256(installedFile)), "Relocation must capture the actual installed bytes")
+        assert(installed.portablePresetAliases == [entry.sound!.fileName!])
+        var show = Setlist()
+        show.patches = [Patch(name: "Portable converted sound", layers: [entry.layer!], snapshots: [])]
+        let showURL = root.appendingPathComponent("Converted.stagekeyssetlist")
+        try SetlistShare.write(show, to: showURL)
+        destination.previewSetlistShare(showURL)
+        guard let preview = destination.pendingSetlistShare else { fatalError(destination.message ?? "Show preview failed") }
+        assert(preview.canActivate)
+        assert(preview.setlist.patches[0].layers[0].external?.fileName == installed.sound?.fileName)
+        assert(preview.setlist.patches[0].layers[0].effects == entry.layer?.effects)
+        destination.dismissSetlistShare()
         let sessionAfter=try encoder.encode(destination.setlist);assert(sessionBefore==sessionAfter)
         func render(_ layer:Layer,in data:URL)throws->Double {
             setenv("STAGEKEYS_DATA_DIR",data.path,1)

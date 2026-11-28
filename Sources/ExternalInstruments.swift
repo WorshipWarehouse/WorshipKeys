@@ -321,18 +321,36 @@ final class ExternalInstrumentRack {
     private var tonicLevels:[Float]=[0,0]
     private var tonicBank:Int? = nil
     private var tonicRoot:Int? = nil
+    private var activeTonicVoicing: TonicVoicing?
     private var tonicFade:(start:Double,duration:Double,from:[Float],to:[Float])?
-    private var tonicPending:(root:Int,velocity:Float,seconds:Double)?
+    private struct TonicNoteIntent {
+        let root: Int
+        let velocity: Float
+        let voicing: TonicVoicing
+
+        func trigger(in voice: ImportedBranchVoice) {
+            for interval in voicing.intervals {
+                let pitch = 36 + root + interval
+                voice.noteOn(9000 + pitch, pitch, velocity, nil)
+            }
+        }
+    }
+    private var tonicIntents: [TonicNoteIntent?] = [nil, nil]
+    private var tonicPending: (intent: TonicNoteIntent, seconds: Double)?
     private var tonicTimer:Timer?
     deinit {tonicTimer?.invalidate()}
-    func crossfadeTonic(root:Int,velocity:Float,seconds:Double) {
+    func crossfadeTonic(root:Int,velocity:Float,seconds:Double,voicing:TonicVoicing) {
         guard let banks=voices[15]?.parallel,banks.count==2,(0..<12).contains(root),seconds.isFinite else{return}
-        if tonicFade != nil {tonicPending=(root,velocity,seconds);return}
-        guard tonicRoot != root else{return}
+        let intent = TonicNoteIntent(root: root, velocity: velocity, voicing: voicing)
+        if tonicFade != nil { tonicPending = (intent, seconds); return }
+        guard tonicRoot != root || activeTonicVoicing != voicing else{return}
         let bank=tonicBank==0 ? 1:0
         banks[bank].panic();banks[bank].output.outputVolume=0
-        banks[bank].noteOn(9000+root,36+root,velocity,nil)
-        tonicBank=bank;tonicRoot=root
+        tonicIntents[bank] = intent
+        intent.trigger(in: banks[bank])
+        tonicBank = bank
+        tonicRoot = root
+        activeTonicVoicing = voicing
         var target:[Float]=[0,0];target[bank]=1
         beginTonicFade(target,seconds:seconds)
     }
@@ -355,19 +373,32 @@ final class ExternalInstrumentRack {
         restoreTonicLevels()
         if t>=1 {
             tonicFade=nil;tonicTimer?.invalidate();tonicTimer=nil
-            for (i,bank) in (voices[15]?.parallel ?? []).enumerated() where tonicLevels[i]==0 {bank.panic()}
-            if let pending=tonicPending {tonicPending=nil;crossfadeTonic(root:pending.root,velocity:pending.velocity,seconds:pending.seconds)}
+            if let banks = voices[15]?.parallel, banks.count == 2 {
+                for i in banks.indices where tonicLevels[i] == 0 {
+                    banks[i].panic()
+                    tonicIntents[i] = nil
+                }
+            }
+            if let pending = tonicPending {
+                tonicPending = nil
+                let intent = pending.intent
+                crossfadeTonic(root: intent.root, velocity: intent.velocity, seconds: pending.seconds, voicing: intent.voicing)
+            }
         }
     }
     func advanceTonicOffline(seconds:Double){if var fade=tonicFade {fade.start-=seconds;tonicFade=fade;advanceTonicFade(to:ProcessInfo.processInfo.systemUptime)}}
     private func restoreTonicLevels(){
         guard let banks=voices[15]?.parallel,banks.count==2 else{return}
-        for i in 0..<2 {banks[i].output.outputVolume=tonicLevels[i]}
+        for i in 0..<2 {banks[i].output.outputVolume = tonicLevels[i] * 0.4}
     }
-    private func resetTonicFade(){tonicTimer?.invalidate();tonicTimer=nil;tonicFade=nil;tonicPending=nil;tonicBank=nil;tonicRoot=nil;tonicLevels=[0,0];restoreTonicLevels()}
+    private func resetTonicFade(){tonicTimer?.invalidate();tonicTimer=nil;tonicFade=nil;tonicPending=nil;tonicBank=nil;tonicRoot=nil;activeTonicVoicing=nil;tonicIntents=[nil,nil];tonicLevels=[0,0];restoreTonicLevels()}
     #if DEBUG
     var debugTonicLevels:[Float]{tonicLevels}
     var debugTonicRoot:Int?{tonicRoot}
+    var debugTonicPitches: [Int] {
+        guard let bank = tonicBank, let voices = voices[15]?.parallel, voices.indices.contains(bank) else { return [] }
+        return voices[bank].pitches.values.map(Int.init).sorted()
+    }
     #endif
     #if DEBUG
     func advanceBranches(to time:Double){for voice in voices.values {voice.parallel.forEach{$0.advance(time)}}}
@@ -1332,6 +1363,13 @@ final class ExternalInstrumentRack {
     /// Reloaded samplers have lost their voices. Replay only intent still owned
     /// by the same unit; a successful replacement must not inherit old notes.
     private func replayNotes() {
+        if let banks = voices[15]?.parallel, banks.count == 2 {
+            for index in banks.indices {
+                banks[index].panic()
+                tonicIntents[index]?.trigger(in: banks[index])
+            }
+            restoreTonicLevels()
+        }
         let saved = noteIntents
         for (channel, notes) in saved {
             voices[channel]?.pitches.removeAll()
@@ -1947,7 +1985,10 @@ final class ExternalInstrumentRack {
         #endif
     }
     #if DEBUG
-    func debugNoteIntentCount(_ channel: Int) -> Int { noteIntents[channel]?.count ?? 0 }
+    func debugNoteIntentCount(_ channel: Int) -> Int {
+        if channel == 15 { return tonicIntents.compactMap { $0 }.reduce(0) { $0 + $1.voicing.intervals.count } }
+        return noteIntents[channel]?.count ?? 0
+    }
     var debugSamplerTeardownRecords: [SamplerTeardownRecord] { samplerRegistry.debugRecords }
     var debugOwnedNodeCount: Int { graphNodes().count }
     var debugRetiredTailCount:Int {retiredTails.count}

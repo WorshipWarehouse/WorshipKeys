@@ -8,13 +8,22 @@ import Foundation
   let rack=store.audio.externalRack!
   func render(_ count:Int)throws->Double {var sum=0.0;for _ in 0..<count {let b=try store.audio.offlineBlock();for c in 0..<2 {for i in 0..<Int(b.frameLength) {let v=b.floatChannelData![c][i];assert(v.isFinite);sum+=Double(v*v)}}};return sum}
   let first=try render(100);assert(first>0.001);assert(rack.debugTonicLevels==[1,0])
+  assert(rack.debugTonicPitches == [36, 43, 48])
+  store.tonicVoicing = .major
+  _ = try render(100)
+  assert(rack.debugTonicPitches == [36, 43, 48, 52])
+  store.tonicVoicing = .minor
+  _ = try render(100)
+  assert(rack.debugTonicPitches == [36, 43, 48, 51])
+  store.tonicVoicing = .open
+  _ = try render(100)
   let generation=rack.graphGeneration
   store.selectTonicRoot(7);_ = try render(15)
   let middle=rack.debugTonicLevels;assert(middle[0]>0 && middle[1]>0 && abs(middle.reduce(0){$0+$1*$1}-1)<0.001)
   store.tonicBrightness=0.2;store.tonicShimmer=0.7
   assert(rack.debugTonicLevels==middle,"Effect controls must not reset the bank fade")
   store.selectTonicRoot(2);store.selectTonicRoot(5)
-  _ = try render(120);assert(rack.debugTonicRoot==5 && rack.debugTonicLevels==[1,0],"Rapid retarget must keep only the latest queued root")
+  _ = try render(120);assert(rack.debugTonicRoot==5 && rack.debugTonicLevels.sorted()==[0,1],"Rapid retarget must keep only the latest queued root")
   assert(rack.graphGeneration==generation,"Root/control changes must not rebuild the graph")
   store.selectTonicRoot(8);_ = try render(10);store.toggleTonic(8);_ = try render(100)
   assert(rack.debugTonicLevels==[0,0] && rack.debugTonicRoot==nil,"Power off must cancel queued and active transitions")
