@@ -70,10 +70,26 @@ struct StageButtonStyle: ButtonStyle {
     var horizontalPadding:CGFloat = 12
     var verticalPadding:CGFloat = 10
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(StageTheme.font(12, weight: .semibold))
+        configuration.label
             .padding(.horizontal, horizontalPadding).padding(.vertical, verticalPadding)
-            .background(selected ? StageTheme.selected : StageTheme.raised.opacity(configuration.isPressed ? 0.9 : 0.65), in: RoundedRectangle(cornerRadius: 6))
-            .foregroundStyle(selected ? StageTheme.base : StageTheme.ink).opacity(isEnabled ? 1 : 0.4)
+            .modifier(StageControlSurface(selected: selected))
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+struct StageControlSurface: ViewModifier {
+    var selected = false
+
+    func body(content: Content) -> some View {
+        content.font(StageTheme.font(12, weight: .semibold))
+            .foregroundStyle(selected ? StageTheme.base : StageTheme.ink)
+            .background(selected ? StageTheme.selected : StageTheme.raised, in: RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(StageTheme.line, lineWidth: selected ? 0 : 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
 enum StageSheet: Identifiable {
@@ -94,7 +110,7 @@ struct PerformanceView: View {
     var body: some View {
         GeometryReader { g in
             let wide = g.size.width >= 850
-            let separateTonicPanel = g.size.width >= 1050
+            let stageWidth = min(g.size.width, 1580)
             VStack(spacing: 8) {
                 toolbar
                 if learningMode {
@@ -117,6 +133,12 @@ struct PerformanceView: View {
                             .help("Stop audio and cancel pending startup or patch loading")
                     }.padding(.horizontal, 4)
                 }
+                if let notice = store.outputRoutingNotice {
+                    Label(notice, systemImage: "speaker.badge.exclamationmark")
+                        .font(StageTheme.font(12)).foregroundStyle(.orange)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8).background(StageTheme.panel, in: RoundedRectangle(cornerRadius: 6))
+                }
                 if store.audioFailed, let failure = store.audioFailureMessage {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -134,24 +156,21 @@ struct PerformanceView: View {
                 if store.hasUnavailableLegacyVoices {Text("This patch contains unavailable legacy voices. Add replacement sounds; saved settings are retained.").font(.caption)}
                 if !wide { compactNavigation }
                 if store.editRanges { LayerRangeEditor() } else { HStack(spacing: 10) {
-                    if wide { sidebar(showTonic: !separateTonicPanel).frame(width: separateTonicPanel ? 220 : 299) }
+                    if wide { sidebar.frame(width: 299) }
                     VStack(spacing: 8) {
                         rack
                         if store.notesMode { snapshotNotes.frame(height: max(75, g.size.height * 0.15)) }
-                        HStack(spacing: 7) { snapshotStrip; workspaceButtons }
+                        HStack(spacing: 8) { snapshotStrip; workspaceButtons }.padding(5)
+                            .background(StageTheme.toolbar, in: RoundedRectangle(cornerRadius: 9))
                     }
-                    if separateTonicPanel {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("TONIC").font(StageTheme.font(11, weight: .bold)).tracking(1.4)
-                                .foregroundStyle(StageTheme.muted).padding(.horizontal, 8)
-                            TonicPanel(onSettings: { sheet = .tonic }).frame(height: 288)
-                            Spacer(minLength: 0)
-                        }.frame(width: 282)
-                    }
+
                 }
                 }
                 if !store.editRanges { KeyboardWorkspace().frame(height: wide ? 160 : 140) }
-            }.padding(8).background(StageTheme.base)
+            }.padding(wide ? 12 : 8)
+                .frame(width: stageWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(StageTheme.base)
         }
         .onAppear { store.startAutomatically() }
         .tint(StageTheme.selected)
@@ -193,13 +212,19 @@ struct PerformanceView: View {
             else if url.pathExtension.lowercased()=="stagekeyspack" {store.importLibraryBackup(url);sheet = .importSounds}
             else if ["als","adg","adv"].contains(url.pathExtension.lowercased()) {store.prepareAbletonSources(url,samples:url.deletingLastPathComponent(),createPatch:true);sheet = .importSounds}
             else if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url,createPatch:true);sheet = .importSounds}
-            else if url.pathExtension.lowercased()=="npno" {store.inspectNordSound(url,convert:true);sheet = .importSounds}
-            else if url.pathExtension.lowercased()=="uwknord" {store.inspectNordProgram(url,automaticEffects:true,createPatch:true);sheet = .importSounds}
+            else if store.importNordFile(url) { sheet = .importSounds }
             else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,createPatch:true);sheet = .importSounds}
         }
         .onDrop(of:[UTType.fileURL],isTargeted:nil){providers in
             guard !store.libraryImportBusy,let provider=providers.first else{return false}
-            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url,["concert","patch","cst"].contains(url.pathExtension.lowercased()) else{return};DispatchQueue.main.async{store.importMainStageAutomatically(url,createPatch:true);sheet = .importSounds}}
+            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url else { return }
+                DispatchQueue.main.async {
+                    if store.importNordFile(url) { sheet = .importSounds }
+                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {
+                        store.importMainStageAutomatically(url,createPatch:true)
+                        sheet = .importSounds
+                    } else { sheet = .importSounds }
+                }}
             return true
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .stageKeysSetlistShare]) { result in
@@ -208,7 +233,9 @@ struct PerformanceView: View {
                 if url.pathExtension.lowercased()=="stagekeyssetlist" {
                     store.previewSetlistShare(url)
                     if store.pendingSetlistShare != nil { sheet = .setlists }
-                } else { store.load(url) }
+                } else if store.importNordFile(url) { sheet = .importSounds }
+                else if url.pathExtension.lowercased() == "json" { store.load(url) }
+                else { store.message = "Choose a Worship Keys show (.stagekeyssetlist or .json). Use Import Sounds for instrument files." }
             case .failure(let error): store.message = error.localizedDescription
             }
         }
@@ -230,8 +257,14 @@ struct PerformanceView: View {
         }
     }
     private var toolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+        GeometryReader { geometry in
+            ScrollView(.horizontal, showsIndicators: false) {
+                toolbarControls.frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
+            }
+        }.frame(height: 58).background(StageTheme.toolbar, in: RoundedRectangle(cornerRadius: 10))
+    }
+    private var toolbarControls: some View {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Worship Keys").font(StageTheme.font(16, weight: .bold))
                     Text(store.setlist.name).font(StageTheme.font(11)).foregroundStyle(StageTheme.muted).lineLimit(1)
@@ -239,10 +272,10 @@ struct PerformanceView: View {
                 Button { sheet = .transpose } label: {
                     HStack(spacing: 0) {
                         VStack(spacing: 3) { Text("Play In").font(StageTheme.font(11)); Text(StageTheme.notes[store.patch.playIn]) }.frame(width: 49)
-                        Divider().frame(height: 38)
+                        Divider().frame(height: 24)
                         VStack(spacing: 3) { Text("Hear In").font(StageTheme.font(11)); Text(StageTheme.notes[store.patch.hearIn]) }.frame(width: 49)
-                    }.frame(height: 44)
-                }.buttonStyle(.plain).background(StageTheme.panel, in: RoundedRectangle(cornerRadius: 6)).midiLearnControl(nil)
+                    }.frame(height: 40)
+                }.buttonStyle(StageButtonStyle(horizontalPadding: 0, verticalPadding: 0)).midiLearnControl(nil)
                 Button { sheet = .tempo } label: {
                     Label("\(Int(store.performedTempo)) BPM", systemImage: "timer")
                 }.buttonStyle(StageButtonStyle()).accessibilityLabel("Tempo, \(Int(store.performedTempo)) BPM").midiLearnControl(nil)
@@ -253,12 +286,13 @@ struct PerformanceView: View {
                     Button("Effects") { store.notesMode = false }.buttonStyle(StageButtonStyle(selected: !store.notesMode)).midiLearnControl(nil)
                     Button("Notes") { store.notesMode = true }.buttonStyle(StageButtonStyle(selected: store.notesMode)).midiLearnControl(nil)
                 }.padding(3).background(StageTheme.panel.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
-                Button { store.panic() } label: { Label("Panic", systemImage: "speaker.slash").frame(width: 59, height: 24) }.buttonStyle(StageButtonStyle()).midiLearnControl(.panic)
+                Button { store.panic() } label: { Label("Panic", systemImage: "speaker.slash").frame(height: 20) }.buttonStyle(StageButtonStyle()).midiLearnControl(.panic)
                 HStack(spacing: 9) {
                     VStack(alignment: .leading, spacing: 2) { Text("Master").foregroundStyle(.secondary); Text(StageTheme.db(store.master)).monospacedDigit() }.font(StageTheme.font(12, weight: .semibold))
                     MasterFader(gain: $store.master).frame(width: 144, height: 38).midiLearnControl(.master)
                 }
-                Button { sheet = .importSounds } label: { Image(systemName:"plus.circle.fill").frame(width: CGFloat(StageA11y.denseWidth(.importSounds)), height: CGFloat(StageA11y.denseHeight(.importSounds))).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Import Sounds")
+                Spacer(minLength: 8)
+                Button { sheet = .importSounds } label: { Image(systemName:"plus.circle.fill").frame(width: CGFloat(StageA11y.denseWidth(.importSounds)), height: CGFloat(StageA11y.denseHeight(.importSounds))).contentShape(Rectangle()) }.buttonStyle(StageButtonStyle(horizontalPadding: 0, verticalPadding: 0)).accessibilityLabel("Import Sounds")
                 Button { if store.started { sheet = .settings } else { store.start() } } label: {
                     Group { if store.audioIsStarting { ProgressView().controlSize(.small) } else { Image(systemName: store.started ? "speaker.wave.2" : "power") } }.frame(width: 24, height: 24)
                 }.buttonStyle(StageButtonStyle()).accessibilityLabel(store.started ? "Audio Settings" : store.audioIsStarting ? "Starting Audio" : "Start Audio").disabled(store.audioIsStarting)
@@ -284,9 +318,8 @@ struct PerformanceView: View {
                     Button("Save Show") { store.save() }
                 } label: {
                     Image("WorshipKeysMark").resizable().interpolation(.high).frame(width: 34, height: 34).frame(width: CGFloat(StageA11y.denseWidth(.mainMenu)), height: CGFloat(StageA11y.denseHeight(.mainMenu))).accessibilityLabel("Main Menu")
-                }.menuStyle(.borderlessButton).fixedSize()
-            }.foregroundStyle(StageTheme.ink).padding(.horizontal, 12).padding(.vertical, 4)
-        }.frame(height: 56).background(StageTheme.toolbar, in: RoundedRectangle(cornerRadius: 10))
+                }.menuStyle(.borderlessButton).fixedSize().modifier(StageControlSurface())
+            }.foregroundStyle(StageTheme.ink).padding(.horizontal, 8)
     }
     /// The target includes the complete styled footprint. These labels already
     /// own their audited box, so the style adds no further padding or fill size.
@@ -302,7 +335,7 @@ struct PerformanceView: View {
             Button { store.setSustain(!store.sustain) } label: { Image(systemName: "pedal.accelerator").frame(width: workspaceButtonBox, height: workspaceButtonBox) }.buttonStyle(StageButtonStyle(selected: store.sustain, horizontalPadding:0, verticalPadding:0)).accessibilityLabel("Sustain pedal").midiLearnControl(.sustain)
             Button { store.editRanges.toggle() } label: { Image(systemName: "rectangle.split.3x1").frame(width: workspaceButtonBox, height: workspaceButtonBox) }.buttonStyle(StageButtonStyle(selected: store.editRanges, horizontalPadding:0, verticalPadding:0)).accessibilityLabel("Edit keyboard layers").midiLearnControl(nil)
             Button { store.showRanges.toggle() } label: { Image(systemName: "pianokeys").frame(width: workspaceButtonBox, height: workspaceButtonBox) }.buttonStyle(StageButtonStyle(selected: store.showRanges, horizontalPadding:0, verticalPadding:0)).accessibilityLabel("Show keyboard ranges").midiLearnControl(nil)
-        }.padding(4).background(StageTheme.panel, in: RoundedRectangle(cornerRadius: 8))
+        }
     }
     private var compactNavigation: some View {
         HStack {
@@ -312,7 +345,7 @@ struct PerformanceView: View {
             Button { sheet = .tonic } label: { Image(systemName: "waveform") }.buttonStyle(StageButtonStyle()).accessibilityLabel("Tonic Pad")
         }
     }
-    private func sidebar(showTonic: Bool) -> some View {
+    private var sidebar: some View {
         VStack(spacing: 10) {
             VStack(spacing: 0) {
                 Button { sheet = .setlists } label: { HStack { Text(store.setlist.name); Spacer(); Image(systemName: "chevron.right") }.padding(14) }.buttonStyle(.plain).font(.subheadline.bold()).background(StageTheme.raised.opacity(0.4))
@@ -345,7 +378,7 @@ struct PerformanceView: View {
                     Button("Next") { store.choose(store.selected + 1) }.disabled(store.patchLock || store.selected == store.setlist.patches.count - 1).midiLearnControl(.nextPatch)
                 }.font(.system(size: 13, weight: .semibold)).padding(13).background(StageTheme.raised.opacity(0.4))
             }.background(StageTheme.panel, in: RoundedRectangle(cornerRadius: 9)).clipShape(RoundedRectangle(cornerRadius: 9))
-            if showTonic { TonicPanel(onSettings:{sheet = .tonic}).frame(height: 288) }
+            TonicPanel(onSettings:{sheet = .tonic}).frame(height: 288)
         }
     }
     private func endMIDILearn() {
@@ -364,11 +397,13 @@ struct PerformanceView: View {
     }
     private var rack: some View {
         GeometryReader { g in
+            let columns = max(1, Int((g.size.width + 8) / 166))
+            let columnWidth = min(190, max(158, (g.size.width - CGFloat(columns - 1) * 8) / CGFloat(columns)))
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(0..<15) { i in
                         SoundModule(index: i, open: { sheet = $0 })
-                            .frame(width: max(158, (g.size.width - 32) / 5))
+                            .frame(width: columnWidth)
                     }
                 }.padding(.bottom, 8)
             }
@@ -386,8 +421,8 @@ struct PerformanceView: View {
                         VStack(spacing: 4) {
                             Text(populated ? snapshot!.name : "Snapshot").lineLimit(1)
                             Text(populated ? (snapshot!.beats.map { String(format: "%.1f beats", $0) } ?? "Default") : "\(i + 1)").font(.system(size: 11)).opacity(0.65)
-                        }.frame(width: 100, height: 34)
-                    }.buttonStyle(StageButtonStyle(selected: populated && store.activeSnapshot == snapshot?.id))
+                        }.frame(width: 96, height: 32)
+                    }.buttonStyle(StageButtonStyle(selected: populated && store.activeSnapshot == snapshot?.id, horizontalPadding: 8, verticalPadding: 5))
                         .accessibilityLabel(populated ? "Snapshot \(i + 1), \(snapshot!.name)" : "Snapshot \(i + 1), empty")
                         .midiLearnControl(populated ? .snapshot(i) : nil)
                         .help(populated ? "Recall snapshot. Use the context menu to edit or clear." : "Empty slot. Use Capture Snapshot to save the current mix here.")
@@ -403,14 +438,16 @@ struct PerformanceView: View {
                 Menu {
                     ForEach(0..<max(5, store.patch.snapshots.count), id: \.self) { i in Button("Capture into Slot \(i + 1)") { store.captureSnapshot(i) } }
                     Button("Next Empty Slot") { store.saveSnapshot() }
-                } label: { Image(systemName: "square.and.arrow.down").padding(10) }.accessibilityLabel("Capture Snapshot")
+                } label: { Image(systemName: "plus").frame(width: 34, height: 42) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .frame(minWidth: 40, minHeight: 42).modifier(StageControlSurface()).accessibilityLabel("Capture Snapshot")
                 if let undo = store.snapshotUndo {
                     Button("Undo \(undo.action)") { store.undoSnapshotChange() }.buttonStyle(StageButtonStyle())
                         .accessibilityLabel("Undo \(undo.action)")
                         .help("Restore the snapshot that the last capture or clear replaced.")
                 }
             }
-        }.frame(height: 54)
+        }.frame(height: 44)
     }
     private var snapshotNotes: some View {
         Group {

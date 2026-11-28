@@ -84,7 +84,6 @@ enum NordNative {
             try wav(pcm,channels:preview.index.report.channels).write(to:file,options:.atomic)
             references["Sample:\(0x10000000+i)"]=file.path
         }
-        guard var instrument=template["Instrument"] as? [String:Any],var layer=(instrument["Layers"] as? [[String:Any]])?.first else { throw ExternalInstrumentError.unsupportedFormat }
         let zones:[[String:Any]]=preview.zones.enumerated().map { n,zone in
             let stroke=preview.index.strokes[zone.stroke]
             var value:[String:Any]=["ID":n,"name":"Key \(zone.key)","enabled":true,"waveform":0x10000000+zone.stroke,
@@ -93,34 +92,53 @@ enum NordNative {
             if stroke.loopEnd>stroke.loopStart {value["loop start"]=stroke.loopStart;value["loop end"]=stroke.loopEnd-1}
             return value
         }
-        layer["ID"]=0;layer["name"]=preview.name;layer["Zones"]=zones;layer["gain"]=0;layer["pan"]=0;layer["min vel"]=1;layer["max vel"]=127
+        let prepared = try makePreset(name: preview.name, identity: preview.identity, notes: preview.notes,
+            zones: zones, references: references, template: template, preset: preset, samples: samples, cancelled: cancelled)
+        complete = true
+        return prepared
+    }
+
+    static func makePreset(name: String, identity: String, notes: [String], zones: [[String:Any]],
+                           references: [String:String], template: [String:Any], preset: URL, samples: URL,
+                           cancelled: () -> Bool) throws -> Prepared {
+        guard var instrument=template["Instrument"] as? [String:Any],var layer=(instrument["Layers"] as? [[String:Any]])?.first else { throw ExternalInstrumentError.unsupportedFormat }
+        layer["ID"]=0;layer["name"]=name;layer["Zones"]=zones;layer["gain"]=0;layer["pan"]=0;layer["min vel"]=1;layer["max vel"]=127
         layer["Filters"]=["ID":0,"enabled":false,"cutoff":20000.0,"resonance":0.0]
         if var lfos=layer["LFOs"] as? [[String:Any]] {for i in lfos.indices {lfos[i]["enabled"]=false};layer["LFOs"]=lfos}
         let envelope=EXSNative.Envelope(attack:0.001,lowVelocityAttack:0.001,decay:0.001,sustain:1,release:0.1)
         EXSNative.applyEnvelope(envelope,group:[UInt8](repeating:0,count:120),to:&layer)
         instrument["Layers"]=[layer];instrument["voice count"]=64
-        var state=template;state["Instrument"]=instrument;state["file-references"]=references;state["gain"]=0;state["name"]=preview.name
-        let program=NativeSamplerProgram(groups:[.init(name:preview.name,layer:0,low:0,high:127,velocityLow:1,velocityHigh:127,controller:nil)],notes:preview.notes,compactGroups:true,conversionVersion:6,amplitudeEnvelope:envelope)
+        var state=template;state["Instrument"]=instrument;state["file-references"]=references;state["gain"]=0;state["name"]=name
+        let program=NativeSamplerProgram(groups:[.init(name:name,layer:0,low:0,high:127,velocityLow:1,velocityHigh:127,controller:nil)],notes:notes,compactGroups:true,conversionVersion:6,amplitudeEnvelope:envelope)
         guard program.valid else { throw ExternalInstrumentError.unsupportedFormat }
         state["StageKeys.NativeSampler"]=try JSONEncoder().encode(program)
         if cancelled() { throw CancellationError() }
         try PropertyListSerialization.data(fromPropertyList:state,format:.xml,options:0).write(to:preset,options:.atomic)
-        complete=true
-        return Prepared(sound:ExternalSound(kind:.samplerPreset,name:preview.name,fileName:preset.lastPathComponent,nativeSampler:program),identity:preview.identity,assets:[preset,samples])
+        return Prepared(sound:ExternalSound(kind:.samplerPreset,name:name,fileName:preset.lastPathComponent,nativeSampler:program),identity:identity,assets:[preset,samples])
     }
+
 }
 
 /// Consumes data exported by the separately installed OpenNord decoder. No Nord
 /// binary layout, lookup tables or synthesis implementation is embedded here.
 enum NordProgram {
     static let schema="org.universalworshipkeys.opennord.program.v1"
+    static let presetExtensions: Set<String> = ["ns4n", "ns4o", "ns4y"]
     struct Preview {
         let bytes:Data, original:Data, identity:String
         var plan:PerformanceDeconstruction.Plan
         let decoderRevision:String
     }
     private static func fail(_ message:String)throws->Never {throw NordBundle.Failure(reason:message)}
-    static func read(_ url:URL)throws->Data {try RecoverableSessionFile.read(url,limit:16_000_000)}
+    static func read(_ url:URL)throws->Data {
+        do {
+            return try RecoverableSessionFile.read(url,limit:16_000_000)
+        } catch SetlistLibraryError.unsafeFile {
+            try fail("Choose a downloaded .uwknord program report no larger than 16 MB.")
+        } catch SetlistLibraryError.oversized {
+            try fail("The Nord program report exceeds the 16 MB limit.")
+        }
+    }
     static func preview(_ bytes:Data,archiveID:String,replacements:[String:String]=[:],entries:[LibrarySound]=[],effects:[String:Set<String>]=[:])throws->Preview {
         guard bytes.count<=16_000_000,
               let envelope=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
@@ -132,11 +150,14 @@ enum NordProgram {
               encoded.count<=2_700_000,let original=Data(base64Encoded:encoded),(44...2_000_000).contains(original.count),original.prefix(4)==Data("CBIN".utf8),
               originalRecord["sha256"] as? String==AssetDigest.sha256(original),
               let program=envelope["program"] as? [String:Any],program["parsed"] as? Bool==true,
-              program["kind"] as? String=="program",let name=program["name"] as? String,!name.isEmpty,name.count<=180,
+              let kind=program["kind"] as? String,["program","preset"].contains(kind),let name=program["name"] as? String,!name.isEmpty,name.count<=180,
               let sectionRecords=program["layers"] as? [[String:Any]],(1...7).contains(sectionRecords.count),
               let parameters=envelope["parameters"] as? [[String:Any]],parameters.count<=8192 else {
             try fail("Invalid or unsupported OpenNord program envelope. Re-export with the local decoder tool.")
         }
+        let sourceExtension = URL(fileURLWithPath: originalRecord["fileName"] as? String ?? "").pathExtension.lowercased()
+        guard kind == "program" || presetExtensions.contains(sourceExtension) else { try fail("Invalid Nord preset source type.") }
+        let originalName = kind == "preset" ? "preset." + sourceExtension : "program.ns4p"
         let hash=AssetDigest.sha256(original),envelopeHash=AssetDigest.sha256(bytes)
         let scene=program["activeScene"] as? String ?? "I"
         guard ["I","II"].contains(scene) else{try fail("Unknown Nord scene; no activation state was guessed.")}
@@ -156,7 +177,7 @@ enum NordProgram {
             let token=String(id.prefix(32))
             let uuid=String(token.prefix(8))+"-"+String(token.dropFirst(8).prefix(4))+"-"+String(token.dropFirst(12).prefix(4))+"-"+String(token.dropFirst(16).prefix(4))+"-"+String(token.dropFirst(20))
             state.id=UUID(uuidString:uuid)!
-            var notes=["Nord \(kind) engine/assets are not bundled. This source is silent until an authorized replacement is explicitly chosen."]
+            var notes=["Nord \(kind) engine/assets are not bundled. Playback requires a compatible local library instrument."]
             var componentRecords:[PerformanceDeconstruction.Component]=[]
             func add(_ key:String,_ name:String,_ componentKind:PerformanceDeconstruction.ComponentKind,
                      _ classification:PerformanceDeconstruction.Classification,_ detail:String,
@@ -184,7 +205,7 @@ enum NordProgram {
             if kind=="piano",let model=section["pianoModelId"] as? NSNumber {refs=["Nord piano model "+model.stringValue+" · "+(section["pianoModelName"] as? String ?? "Unknown") ]}
             else if section["source"] as? String=="samples",let sample=section["sample"] as? [String:Any],let model=sample["id"] as? NSNumber {refs=["Nord sample "+model.stringValue+" · "+(sample["name"] as? String ?? "Unknown")]}
             else {refs=[]}
-            var source=PerformanceDeconstruction.Source(id:id,name:soundName,role:.instrument,file:"program.ns4p",sha256:hash,sampleReferences:refs,status:refs.isEmpty ? .unsupported:.missingAssets,findings:notes)
+            var source=PerformanceDeconstruction.Source(id:id,name:soundName,role:.instrument,file:originalName,sha256:hash,sampleReferences:refs,status:refs.isEmpty ? .unsupported:.missingAssets,findings:notes)
             var prepared=state
             if let entryID=replacements[id] {
                 guard let entry=entries.first(where:{$0.id==entryID}),let sound=entry.sound,
@@ -200,10 +221,10 @@ enum NordProgram {
                 let definitionID=AssetDigest.sha256(try encoder.encode(sound))
                 if !definitions.contains(where:{$0.id==definitionID}) {definitions.append(.init(id:definitionID,sound:sound))}
                 source.definitionID=definitionID;source.status = .translated
-                source.findings.append("Explicit replacement: \(entry.name). This is a user-selected substitute, not a reconstruction of the Nord engine or its timbre.")
+                source.findings.append("Local library instrument: \(entry.name). Nord synthesis and timbre remain unverified.")
             }
             try add("instrument",title+" instrument",.instrument,prepared.external == nil ? (refs.isEmpty ? .unsupported:.missingAssets):.approximated,
-                    prepared.external == nil ? "Original Nord engine/assets are unresolved; no fallback synthesizer or sample was generated.":"Explicit authorized library replacement. Nord timbre and synthesis behavior are not reproduced.",
+                    prepared.external == nil ? "Original Nord engine/assets are unresolved; no fallback synthesizer or sample was generated.":"Local library instrument. Nord timbre and synthesis behavior remain unverified.",
                     ["section":title,"displayNameIsSourceSound":"true","engine":kind,"source":section["source"] as? String ?? kind,"dependencies":refs.joined(separator:", ")],prepared.external == nil ? .sourceArchive:.instrumentDefinition)
             try add("settings","Section performance settings",.stripSettings,.approximated,
                     "Decoded base level, active-scene activation, octave and sustain policy are recorded. Split translation: "+geometry.note+" Morph assignments remain archive-only.",
@@ -254,19 +275,19 @@ enum NordProgram {
             if !chain.isEmpty {
                 let id=MainStagePatch.digest(Data((hash+"/shared-organ-effects").utf8));chainID=id
                 let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared organ processing",kind:.routing,scope:.sharedBus,classification:.unsupported,detail:"One shared organ chain is retained for the decoded organ sections. It is separate from the downstream rotary and is not duplicated onto instruments. Source topology follows the OpenNord model; native processing is not recreated.",parameters:try flattened(chain),destination:.sourceArchive)
-                sources.append(.init(upstreamSourceIDs:organInputs,id:id,name:"Organ shared effects",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]+(try sharedEffectComponents(chain,busID:id))))
+                sources.append(.init(upstreamSourceIDs:organInputs,id:id,name:"Organ shared effects",role:.sharedBus,file:originalName,sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]+(try sharedEffectComponents(chain,busID:id))))
             }
             if let rotary=effects["rotary"] as? [String:Any],!rotary.isEmpty {
                 let id=MainStagePatch.digest(Data((hash+"/shared-rotary").utf8))
                 let mapping=correlate("rotary",rotary)
                 let detail="The decoded organ chain and explicitly enabled piano/synth To Rotary assignments feed this separate retained rotary stage. Source topology is not executable native routing or measured hardware equivalence. "+(mapping.map{"Available native shared-stage control proposal; not selected for playback. "+$0.detail} ?? "Original rotary controls are retained; no complete saved-state control correlation is available.")
                 let component=PerformanceDeconstruction.Component(id:MainStagePatch.digest(Data((id+"/effects").utf8)),name:"Shared rotary processing",kind:.processor,scope:.sharedBus,classification:mapping==nil ? .unsupported:.approximated,detail:detail,parameters:try correlatedParameters(rotary,effect:mapping?.effect),effect:mapping?.effect,destination:.sourceArchive)
-                sources.append(.init(upstreamSourceIDs:(chainID.map{[$0]} ?? organInputs)+rotaryInputs,id:id,name:"Shared rotary",role:.sharedBus,file:"program.ns4p",sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
+                sources.append(.init(upstreamSourceIDs:(chainID.map{[$0]} ?? organInputs)+rotaryInputs,id:id,name:"Shared rotary",role:.sharedBus,file:originalName,sha256:hash,sampleReferences:[],status:.unsupported,findings:[component.detail],components:[component]))
             }
         }
         let warnings=program["warnings"] as? [String] ?? []
         let document=PerformanceDeconstruction(version:4,name:name,format:"Nord Stage 4 / OpenNord",sourceArchiveID:archiveID,
-            sourceFiles:["program.ns4p":hash,"program.uwknord":envelopeHash],sources:sources,definitions:definitions,
+            sourceFiles:[originalName:hash,"program.uwknord":envelopeHash],sources:sources,definitions:definitions,
             findings:["Decoder: WorshipWarehouse/opennord @ "+revision,"Retained decoded scene "+scene+". Other scenes, shared routing and source DSP remain unverified."]+warnings)
         guard document.valid else{try fail("Nord source report exceeds supported metadata bounds.")}
         return Preview(bytes:bytes,original:original,identity:envelopeHash,plan:.init(document:document,preparedLayers:layers),decoderRevision:revision)
@@ -348,7 +369,8 @@ enum NordProgram {
         guard !manager.fileExists(atPath:destination.path) else{try fail("Source archive already exists; nothing overwritten.")}
         try manager.createDirectory(at:destination,withIntermediateDirectories:true)
         do {
-            for (name,data) in [("program.ns4p",preview.original),("program.uwknord",preview.bytes)] {
+            for name in preview.plan.document.sourceFiles.keys {
+                let data = name == "program.uwknord" ? preview.bytes : preview.original
                 let target=destination.appendingPathComponent(name);try data.write(to:target,options:.atomic)
                 guard AssetDigest.sha256(try Data(contentsOf:target))==preview.plan.document.sourceFiles[name] else{try fail("Source archive hash verification failed.")}
             }
@@ -417,3 +439,143 @@ extension NordProgram {
         return .init(effect:effect,detail:detail)
     }
 }
+
+#if os(macOS)
+/// Opt-in bridge to a locally installed decoder. The app never downloads or
+/// bundles it, and an imported file cannot choose the executable.
+enum LocalNordProgramDecoder {
+    static let environmentKey = "WORSHIP_KEYS_NORD_DECODER"
+
+    static var executable: URL? {
+        guard let path = ProcessInfo.processInfo.environment[environmentKey], path.hasPrefix("/"),
+              FileManager.default.isExecutableFile(atPath: path) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    static func decode(_ source: URL, using executable: URL, cancelled: () -> Bool) throws -> Data {
+        let original: Data
+        do {
+            original = try RecoverableSessionFile.read(source, limit: 2_000_000)
+        } catch SetlistLibraryError.unsafeFile {
+            throw NordBundle.Failure(reason: "Choose a downloaded .ns4p program no larger than 2 MB.")
+        }
+        guard original.count >= 44, original.prefix(4) == Data("CBIN".utf8) else {
+            throw NordBundle.Failure(reason: "This file does not have a Nord Stage 4 program header.")
+        }
+        if cancelled() { throw CancellationError() }
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appendingPathComponent("uwk-nord-" + UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: folder) }
+        let input = folder.appendingPathComponent(source.lastPathComponent)
+        let output = folder.appendingPathComponent("Decoded.uwknord")
+        try original.write(to: input)
+        try run(executable, input: input, output: output, cancelled: cancelled)
+        let data = try NordProgram.read(output)
+        let preview = try NordProgram.preview(data, archiveID: UUID().uuidString)
+        guard preview.original == original else {
+            throw NordBundle.Failure(reason: "The decoder report did not match the selected program.")
+        }
+        return data
+    }
+
+    private static func run(_ executable: URL, input: URL, output: URL, cancelled: () -> Bool) throws {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = [input.path, output.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.currentDirectoryURL = input.deletingLastPathComponent()
+        try process.run()
+        let deadline = ProcessInfo.processInfo.systemUptime + 75
+        while process.isRunning {
+            if cancelled() || ProcessInfo.processInfo.systemUptime >= deadline {
+                process.terminate()
+                if cancelled() { throw CancellationError() }
+                throw NordBundle.Failure(reason: "The local OpenNord decoder did not finish. Try again with a valid Stage 4 program.")
+            }
+            Thread.sleep(forTimeInterval: 0.025)
+        }
+        guard process.terminationStatus == 0 else {
+            throw NordBundle.Failure(reason: "OpenNord could not decode this program. Check that the locally installed decoder supports the file.")
+        }
+    }
+
+    struct SampleReport: Decodable {
+        struct Stroke: Decodable { let index, frames, rate, loopStart, loopEnd: Int }
+        struct Zone: Decodable { let stroke, root, low, high, velocityLow, velocityHigh: Int }
+        let name, sha256: String
+        let strokes: [Stroke]
+        let zones: [Zone]
+    }
+
+    static func decodeSample(_ input: URL, using executable: URL, destination: URL, template: [String: Any],
+                             cancelled: () -> Bool) throws -> (NordNative.Prepared, [String]) {
+        let manager = FileManager.default
+        let original = try RecoverableSessionFile.read(input, limit: 128_000_000)
+        let hash = AssetDigest.sha256(original)
+        let token = UUID().uuidString
+        let folder = destination.appendingPathComponent(token + "-samples", isDirectory: true)
+        let preset = destination.appendingPathComponent(token + ".aupreset")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        var committed = false
+        defer {
+            if !committed {
+                try? manager.removeItem(at: folder)
+                try? manager.removeItem(at: preset)
+            }
+        }
+        let source = folder.appendingPathComponent("Input." + input.pathExtension.lowercased())
+        let manifest = folder.appendingPathComponent("Decoded.json")
+        try original.write(to: source)
+        try run(executable, input: source, output: manifest, cancelled: cancelled)
+        let report = try JSONDecoder().decode(SampleReport.self, from: RecoverableSessionFile.read(manifest, limit: 1_000_000))
+        let invalid = NordBundle.Failure(reason: "OpenNord returned incomplete or invalid sample zones.")
+        guard report.sha256 == hash, let name = ImportedSoundNames.text(report.name),
+              (1...512).contains(report.strokes.count), (1...4096).contains(report.zones.count) else { throw invalid }
+        var strokes: [Int: SampleReport.Stroke] = [:]
+        var references: [String: String] = [:]
+        for stroke in report.strokes {
+            if cancelled() { throw CancellationError() }
+            guard (0..<512).contains(stroke.index), strokes[stroke.index] == nil, stroke.frames > 0,
+                  (8000...96000).contains(stroke.rate), (0...stroke.frames).contains(stroke.loopEnd),
+                  (0...stroke.loopEnd).contains(stroke.loopStart) else { throw invalid }
+            let url = folder.appendingPathComponent("stroke-\(stroke.index).wav")
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else { throw invalid }
+            let file = try AVAudioFile(forReading: url)
+            guard file.length == Int64(stroke.frames), file.fileFormat.sampleRate == Double(stroke.rate),
+                  (1...2).contains(file.fileFormat.channelCount) else { throw invalid }
+            strokes[stroke.index] = stroke
+            references["Sample:\(0x10000000 + stroke.index)"] = url.path
+        }
+        let zones: [[String: Any]] = try report.zones.enumerated().map { index, zone in
+            guard let stroke = strokes[zone.stroke], (0...127).contains(zone.low),
+                  (zone.low...127).contains(zone.high), (0...127).contains(zone.root),
+                  (0...127).contains(zone.velocityLow), (max(1, zone.velocityLow)...127).contains(zone.velocityHigh) else { throw invalid }
+            var record: [String: Any] = ["ID": index, "name": "Zone \(index + 1)", "enabled": true,
+                "waveform": 0x10000000 + zone.stroke, "min key": zone.low, "max key": zone.high,
+                "root key": zone.root, "min vel": max(1, zone.velocityLow), "max vel": zone.velocityHigh,
+                "gain": 0.0, "fine tune": 0.0, "pan": 0.0, "sample start": 0, "sample end": stroke.frames - 1,
+                "loop enabled": stroke.loopEnd > stroke.loopStart]
+            if stroke.loopEnd > stroke.loopStart {
+                record["loop start"] = stroke.loopStart
+                record["loop end"] = stroke.loopEnd - 1
+            }
+            return record
+        }
+        try manager.removeItem(at: source)
+        try manager.removeItem(at: manifest)
+        let notes = [
+            "Converted with the local OpenNord decoder. Source SHA256: " + hash,
+            "Translated PCM, key and velocity zones, stroke pitch base and forward loops. One common gain preserves relative stroke levels.",
+            "Nord per-note voicing, loop decay, alternate starts, unison, synthesis and source effects are outside this sample translation."
+        ]
+        let prepared = try NordNative.makePreset(name: name, identity: "nord-sample-" + hash, notes: notes,
+            zones: zones, references: references, template: template, preset: preset, samples: folder, cancelled: cancelled)
+        committed = true
+        return (prepared, notes)
+    }
+
+}
+#endif

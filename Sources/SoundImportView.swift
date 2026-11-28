@@ -267,17 +267,16 @@ struct SoundImportView:View {
                 case .abletonSamples:
                     if let pending {store.prepareAbletonSources(pending,samples:url);abletonSelection=nil;status=nil};pending=nil
                 case .nordProgram:
-                    store.inspectNordProgram(url,automaticEffects:true,createPatch:true);nordStripSelection=nil;status=nil
+                    if store.importNordFile(url) { nordStripSelection=nil;status=nil }
+                    else { status="Choose a Nord Stage 4 program, .uwknord report, .npno piano, or Nord bundle." }
                 case .file where urls.count > 1:
                     // One transaction, so a failure or cancellation leaves the catalog unchanged.
                     // Sampler instruments need their own sample folder, so those stay one at a time.
                     if urls.allSatisfy({!LibraryBulkImport.needsSampleFolder($0)}) {store.importLibrarySounds(urls);status=nil}
                     else {status="Import Nord pianos/bundles, MainStage patches, sound packs, EXS and AUPRESET one at a time. Select audio or sound-bank files together."}
                 case .file:
-                    if url.pathExtension.lowercased()=="stagekeyspack" {store.importLibraryBackup(url);status=nil}
-                    else if url.pathExtension.lowercased()=="uwknord" {store.inspectNordProgram(url,automaticEffects:true,createPatch:true);nordStripSelection=nil;status=nil}
-                    else if url.pathExtension.lowercased()=="npno" {store.inspectNordSound(url,convert:true);status=nil}
-                    else if url.pathExtension.lowercased()=="ns4pbundle" {store.inspectNordBundle(url);status=nil}
+                    if store.importNordFile(url) {nordStripSelection=nil;status=nil}
+                    else if url.pathExtension.lowercased()=="stagekeyspack" {store.importLibraryBackup(url);status=nil}
                     else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,createPatch:true);status=nil}
                     else if ["exs","aupreset"].contains(url.pathExtension.lowercased()) {
                         importFile(url,samples:url.deletingLastPathComponent())
@@ -301,7 +300,13 @@ struct SoundImportView:View {
             }
         }.onDrop(of:[UTType.fileURL],isTargeted:nil){providers in
             guard let provider=providers.first else{return false}
-            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url,["concert","patch","cst"].contains(url.pathExtension.lowercased()) else{return};DispatchQueue.main.async{store.importMainStageAutomatically(url,createPatch:true)}}
+            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url else { return }
+                DispatchQueue.main.async {
+                    if store.importNordFile(url) { nordStripSelection = nil; status = nil }
+                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {
+                        store.importMainStageAutomatically(url,createPatch:true)
+                    } else { status = "Use Import Files to choose this file." }
+                }}
             return true
         }.onDisappear {store.discardNordImport()}.sheet(item:$effectRequest){request in MainStageEffectSelectionSheet(request:request).environmentObject(store)}
     }

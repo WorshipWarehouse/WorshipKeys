@@ -21,6 +21,17 @@ import Foundation
         let bytes=try encoded(envelope)
         let preview=try NordProgram.preview(bytes,archiveID:archive),plan=preview.plan
         assert(plan.document.valid && plan.document.sources.count==4 && plan.document.definitions.isEmpty)
+        var preset = envelope
+        preset["source"] = ["bytes": raw.base64EncodedString(), "sha256": AssetDigest.sha256(raw), "fileName": "Synthetic.ns4n"]
+        piano["kbZones"] = "1111"
+        preset["program"] = ["parsed": true, "kind": "preset", "name": "Generated Nord Preset", "layers": [piano]]
+        preset["parameters"] = []
+        let presetPreview = try NordProgram.preview(encoded(preset), archiveID: UUID().uuidString)
+        let presetArchive = root.appendingPathComponent("Preset Archive")
+        try NordProgram.retain(presetPreview, to: presetArchive)
+        let retainedPreset = try Data(contentsOf: presetArchive.appendingPathComponent("preset.ns4n"))
+        assert(retainedPreset == raw)
+        piano["kbZones"] = "11oo"
         let sources=plan.document.sources.filter{$0.role == .instrument}
         assert(sources.map(\.name)==["Synthetic dependency","Generated sample dependency","Synthetic"])
         assert(Set(sources.map(\.id)).count==3,"Section IDs include engine, not just A/B/C letter")

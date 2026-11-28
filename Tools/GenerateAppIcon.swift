@@ -20,19 +20,17 @@ func draw(_ ctx:CGContext,size:Int,fullBleed:Bool){
         ctx.setLineWidth(5)
         ctx.strokePath()
     }
-    // Original Worship Keys monogram. The same artwork appears in the toolbar.
-    let blue = NSColor(srgbRed:202.0/255,green:231.0/255,blue:249.0/255,alpha:1)
-    ctx.setStrokeColor(blue.cgColor)
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-    ctx.setLineWidth(66)
-    ctx.move(to:CGPoint(x:238,y:680))
-    for point in [CGPoint(x:362,y:377),CGPoint(x:512,y:576),CGPoint(x:662,y:377),CGPoint(x:786,y:680)] {
-        ctx.addLine(to:point)
+    // Three note heads form an ascending voicing inside one continuous ring.
+    let ink = NSColor(srgbRed: 0.79, green: 0.91, blue: 0.98, alpha: 1)
+    ctx.setStrokeColor(ink.withAlphaComponent(0.46).cgColor)
+    ctx.setLineWidth(38)
+    ctx.strokeEllipse(in: CGRect(x: 213, y: 213, width: 598, height: 598))
+    ctx.setFillColor(ink.cgColor)
+    for (x, y) in [(344, 347), (468, 461), (592, 575)] {
+        let capsule = CGRect(x: x, y: y, width: 88, height: 104)
+        ctx.addPath(CGPath(roundedRect: capsule, cornerWidth: 44, cornerHeight: 44, transform: nil))
+        ctx.fillPath()
     }
-    ctx.strokePath()
-    ctx.setFillColor(NSColor(srgbRed:124.0/255,green:194.0/255,blue:238.0/255,alpha:1).cgColor)
-    ctx.fillEllipse(in:CGRect(x:485,y:679,width:54,height:54))
 }
 func png(_ size:Int)throws->Data {
     // An explicit size×size bitmap follows the file name on any display, where lockFocus would

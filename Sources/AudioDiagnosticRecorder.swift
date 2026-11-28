@@ -73,7 +73,7 @@ final class OutputMeter {
     private let meterID = UUID()
     private let meter=sk_output_meter_create()!
     func append(_ buffer:AVAudioPCMBuffer) {
-        guard let channels=buffer.floatChannelData,buffer.format.channelCount==2 else{return}
+        guard let channels=buffer.floatChannelData,buffer.format.channelCount >= 2 else { return }
         sk_output_meter_process(meter,channels[0],channels[1],buffer.frameLength)
     }
     func read()->Reading {
@@ -202,7 +202,7 @@ final class AudioDiagnosticRecorder {
     private let completion:(Result<Summary,Error>)->Void
 
     init(url:URL,format:AVAudioFormat,seconds:Double=30,completion:@escaping(Result<Summary,Error>)->Void)throws {
-        guard seconds.isFinite,seconds>0,seconds<=30,format.commonFormat == .pcmFormatFloat32,!format.isInterleaved,format.channelCount==2 else{throw CocoaError(.fileWriteUnknown)}
+        guard seconds.isFinite,seconds>0,seconds<=30,format.commonFormat == .pcmFormatFloat32,!format.isInterleaved,(2...32).contains(format.channelCount) else{throw CocoaError(.fileWriteUnknown)}
         self.url=url;self.format=format;self.limit=AVAudioFramePosition((format.sampleRate*seconds).rounded());self.completion=completion
         // A diagnostic take preserves the engine's rate and floating-point output.
         file=try AVAudioFile(forWriting:url,settings:format.settings,commonFormat:.pcmFormatFloat32,interleaved:false)

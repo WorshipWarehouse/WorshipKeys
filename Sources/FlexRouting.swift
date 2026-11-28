@@ -2,10 +2,7 @@ import Foundation
 
 /// One stereo hardware output pair on the selected audio device.
 ///
-/// StageKeys mixes every sound, the Tonic Pad and the click to pair 0 (Output
-/// 1–2). The type exists so available pairs can be derived from the device's
-/// real channel count and reported truthfully before per-sound routing (#107)
-/// exists. A pair is never invented for a device that cannot carry it.
+/// Pairs are derived from the output channel count the audio device reports.
 struct FlexOutputPair: Hashable, Identifiable {
     /// Reporting bound. A device advertising more pairs than this is truncated
     /// rather than trusted, so a malformed driver cannot grow the UI or report.
@@ -36,7 +33,7 @@ enum FlexRouteState: Equatable {
     var message: String {
         switch self {
         case .available(let pair):
-            return "StageKeys mixes to \(pair.title)."
+            return "\(pair.title) is available."
         case .monoDevice:
             return "This device reports one output channel, so it has no stereo pair. StageKeys mixes to the system output."
         case .noOutputs:
@@ -85,3 +82,123 @@ enum FlexRouting {
             (unpaired == 1 ? " · 1 unpaired channel" : "")
     }
 }
+
+enum FlexRoutingMode: String, Codable, CaseIterable, Identifiable {
+    case mono, stereo, perSound
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .mono: return "Mono Keys · Mono Pad"
+        case .stereo: return "Stereo Keys · Stereo Pad"
+        case .perSound: return "Per-Sound Routing · Stereo Pad"
+        }
+    }
+}
+
+/// Bus 0 is the keys mix, bus 1 is the tonic pad, and additional buses
+/// correspond to stereo output pairs. Shared effect returns stay with keys.
+struct FlexOutputLayout: Equatable {
+    let mode: FlexRoutingMode
+    let channels: UInt32
+
+    init?(mode: FlexRoutingMode?, channels: UInt32?) {
+        guard let mode, let channels, channels >= (mode == .mono ? 2 : 4) else { return nil }
+        self.mode = mode
+        self.channels = min(channels, UInt32(FlexOutputPair.maximumPairs * 2))
+    }
+
+    var busCount: Int { mode == .perSound ? Int(channels / 2) : 2 }
+
+    var keysPairs: [FlexOutputPair] {
+        FlexRouting.pairs(channels: channels).prefix(busCount).filter { $0.index != 1 }
+    }
+
+    func bus(forSoundPair pair: Int?) -> Int {
+        guard let pair, mode == .perSound, pair >= 2, pair < busCount else { return 0 }
+        return pair
+    }
+
+    /// Crosspoint coordinates use zero-based, interleaved channel indices.
+    func crosspoints(_ visit: (Int, Int, Float) throws -> Void) rethrows {
+        if mode == .mono {
+            for input in 0..<4 { try visit(input, input / 2, 0.5) }
+        } else {
+            for channel in 0..<(busCount * 2) { try visit(channel, channel, 1) }
+        }
+    }
+}
+
+#if os(macOS)
+import AVFoundation
+import AudioToolbox
+
+enum FlexRoutingError: LocalizedError {
+    case componentUnavailable, status(OSStatus)
+
+    var errorDescription: String? {
+        switch self {
+        case .componentUnavailable: return "The Core Audio output router is unavailable."
+        case .status(let status): return "Core Audio could not configure the outputs (error \(status))."
+        }
+    }
+}
+
+final class FlexOutputMatrix {
+    let unit: AVAudioUnit
+    let layout: FlexOutputLayout
+
+    init(layout: FlexOutputLayout) throws {
+        self.layout = layout
+        let description = AudioComponentDescription(
+            componentType: kAudioUnitType_Mixer, componentSubType: kAudioUnitSubType_MatrixMixer,
+            componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0
+        )
+        // This is a system in-process unit, never a user-selected plug-in.
+        // Its completion is delivered off the audio and main threads.
+        let completed = DispatchSemaphore(value: 0)
+        var result: AVAudioUnit?
+        AVAudioUnit.instantiate(with: description, options: []) { unit, _ in
+            result = unit
+            completed.signal()
+        }
+        guard completed.wait(timeout: .now() + 2) == .success, let result else {
+            throw FlexRoutingError.componentUnavailable
+        }
+        unit = result
+        var buses = UInt32(layout.busCount)
+        try Self.check(AudioUnitSetProperty(unit.audioUnit, kAudioUnitProperty_ElementCount,
+            kAudioUnitScope_Input, 0, &buses, UInt32(MemoryLayout<UInt32>.size)))
+    }
+
+    static func format(sampleRate: Double, channels: UInt32) -> AVAudioFormat? {
+        if channels == 2 { return AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels) }
+        guard let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | channels) else { return nil }
+        return AVAudioFormat(standardFormatWithSampleRate: sampleRate, channelLayout: layout)
+    }
+
+    private static func check(_ status: OSStatus) throws {
+        guard status == noErr else { throw FlexRoutingError.status(status) }
+    }
+
+    /// The system unit clears levels when its render resources are reallocated.
+    /// Apply after engine.prepare() and before each engine.start().
+    func activate() throws {
+        let audioUnit = unit.audioUnit
+        func set(_ scope: AudioUnitScope, _ element: UInt32, _ value: Float,
+                 parameter: AudioUnitParameterID = kMatrixMixerParam_Volume) throws {
+            try Self.check(AudioUnitSetParameter(audioUnit, parameter, scope, element, value, 0))
+        }
+        try set(kAudioUnitScope_Global, UInt32.max, 1)
+        for bus in 0..<layout.busCount {
+            try set(kAudioUnitScope_Input, UInt32(bus), 1, parameter: kMatrixMixerParam_Enable)
+        }
+        for input in 0..<(layout.busCount * 2) { try set(kAudioUnitScope_Input, UInt32(input), 1) }
+        for output in 0..<layout.channels { try set(kAudioUnitScope_Output, output, 1) }
+        try layout.crosspoints { input, output, gain in
+            try set(kAudioUnitScope_Global, UInt32(input << 16 | output), gain)
+        }
+    }
+}
+#endif

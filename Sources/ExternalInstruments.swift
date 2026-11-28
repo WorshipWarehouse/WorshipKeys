@@ -545,6 +545,28 @@ final class ExternalInstrumentRack {
     private var voices: [Int: Voice] = [:]
     private var generations: [Int: UUID] = [:]
     private let soundMeters = SoundMeterBank()
+    var prepareOutput: (() throws -> Void)?
+    var outputDestination: ((Int) -> AVAudioMixerNode)?
+
+    func reconnectDryOutputs() {
+        precondition(!engine.isRunning)
+        for channel in voices.keys { connectDryOutput(channel) }
+    }
+
+    func updateDryOutput(_ channel: Int) throws {
+        guard let voice = voices[channel],
+              engine.outputConnectionPoints(for: voice.dryRoute, outputBus: 0).first?.node !== (outputDestination?(channel) ?? engine.mainMixerNode)
+        else { return }
+        try editGraph { connectDryOutput(channel) }
+    }
+
+    private func connectDryOutput(_ channel: Int) {
+        guard let voice = voices[channel] else { return }
+        let format = voice.meterMixer.outputFormat(forBus: 0)
+        engine.disconnectNodeOutput(voice.dryRoute)
+        engine.connect(voice.dryRoute, to: outputDestination?(channel) ?? engine.mainMixerNode, format: format)
+    }
+
     init(engine: AVAudioEngine, libraryURL: URL? = nil) throws {
         self.engine = engine
         let base=ProcessInfo.processInfo.environment["STAGEKEYS_DATA_DIR"].map{URL(fileURLWithPath:$0,isDirectory:true)} ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("StageKeys",isDirectory:true)
@@ -1350,7 +1372,7 @@ final class ExternalInstrumentRack {
             #if DEBUG
             try injectGraphFault(.restartEngine)
             #endif
-            engine.prepare(); try engine.start()
+            engine.prepare(); try prepareOutput?(); try engine.start()
         }
     }
     private func restoreControls(_ snapshot: Rollback) {
@@ -1489,7 +1511,7 @@ final class ExternalInstrumentRack {
                 #if DEBUG
                 try injectGraphFault(.restartEngine)
                 #endif
-                engine.prepare(); try engine.start()
+                engine.prepare(); try prepareOutput?(); try engine.start()
             } catch {
                 outcome.restart = error
                 engine.stop() // A throwing start must not leave a partial-running state.
@@ -1697,7 +1719,7 @@ final class ExternalInstrumentRack {
             connectEffects(voice)
             engine.connect(mixer, to: meterMixer, format: nil)
             engine.connect(meterMixer,to:[AVAudioConnectionPoint(node:dryRoute,bus:0),AVAudioConnectionPoint(node:hallSend,bus:0)],fromBus:0,format:processingFormat)
-            engine.connect(dryRoute,to:engine.mainMixerNode,format:processingFormat)
+            engine.connect(dryRoute,to:outputDestination?(channel) ?? engine.mainMixerNode,format:processingFormat)
             engine.connect(hallSend,to:sharedHallInput,format:processingFormat)
             // Mixer parameters set before attachment/connection may be replaced
             // by AU initialization. Direct rack loads must also default dry.

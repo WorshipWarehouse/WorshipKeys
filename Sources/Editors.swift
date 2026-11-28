@@ -17,7 +17,7 @@ struct EditorFrame<Content: View>: View {
                     Spacer()
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").frame(width: 44, height: 44)
-                    }.buttonStyle(.plain).accessibilityLabel("Close")
+                    }.buttonStyle(StageButtonStyle(horizontalPadding: 0, verticalPadding: 0)).accessibilityLabel("Close")
                 }.padding(.horizontal, 20).padding(.vertical, 4)
                     .background(StageTheme.header)
                 Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)

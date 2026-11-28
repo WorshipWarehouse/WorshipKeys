@@ -65,6 +65,7 @@ enum AudioDeviceError: LocalizedError {
 /// size belongs to the selected hardware device and can affect other clients.
 final class AudioDeviceController {
     private let engine: AVAudioEngine
+    var prepareOutput: (() throws -> Void)?
     #if DEBUG
     // Simulate accepted control-thread transactions without touching hardware.
     var debugSelect: ((UInt32) throws -> Void)?
@@ -283,13 +284,13 @@ final class AudioDeviceController {
         if wasRunning { engine.stop() }
         do {
             try change()
-            if wasRunning { engine.prepare(); try engine.start() }
+            if wasRunning { engine.prepare(); try prepareOutput?(); try engine.start() }
             engine.mainMixerNode.outputVolume = volume
         } catch {
             let originalError = error
             rollback()
             if wasRunning && !engine.isRunning {
-                do { engine.prepare(); try engine.start() }
+                do { engine.prepare(); try prepareOutput?(); try engine.start() }
                 catch { throw AudioDeviceError.resumeFailed(error) }
             }
             engine.mainMixerNode.outputVolume = volume

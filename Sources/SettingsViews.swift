@@ -23,10 +23,8 @@ struct SettingsEditor: View {
                                 Image(systemName: icons[item] ?? "gear").frame(width: 20)
                                 Text(item).font(StageTheme.font(13, weight: .semibold))
                                 Spacer()
-                            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                                .foregroundStyle(section == item ? StageTheme.selected : StageTheme.ink)
-                                .background(section == item ? StageTheme.active : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        }.buttonStyle(.plain).accessibilityAddTraits(section == item ? .isSelected : [])
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.buttonStyle(StageButtonStyle(selected: section == item)).accessibilityAddTraits(section == item ? .isSelected : [])
                     }
                     Spacer()
                 }.padding(12).frame(width: 196).background(StageTheme.panel)
@@ -145,33 +143,54 @@ struct SettingsEditor: View {
                     case "Flex Routing":
                         Section("Selected Output") {
                             Text(store.audioStatus?.name ?? "No audio output is selected.")
-                            Text(store.selectedOutputChannels.map { String($0) + " reported output channels" } ?? "Output channel count unavailable")
-                            Text(store.outputRoutingState.message).font(.caption)
-                                .foregroundStyle(store.outputRoutingState.isAvailable ? Color.secondary : Color.orange)
+                            Text(store.selectedOutputChannels.map { "\($0) reported output channels" } ?? "Output channel count unavailable")
+                            #if os(macOS)
+                            Text(store.runningOutputRoutingSummary).font(StageTheme.font(13)).foregroundStyle(StageTheme.muted)
+                            if let notice = store.outputRoutingNotice { Text(notice).foregroundStyle(.orange) }
+                            #else
+                            Text(store.outputRoutingState.message)
+                            #endif
                         }
-                        Section("Detected Pairs") {
-                            if store.availableOutputPairs.isEmpty {
-                                Text("No stereo pair is reported for the selected device.").foregroundStyle(Color.secondary)
-                            } else {
-                                ForEach(store.availableOutputPairs) { pair in
-                                    HStack {
-                                        Image(systemName: pair.index == 0 ? "checkmark.circle.fill" : "circle.dashed")
-                                            .foregroundStyle(pair.index == 0 ? Color.green : Color.secondary)
-                                        Text(pair.title)
-                                        Spacer()
-                                        Text(pair.index == 0 ? "Active" : "Detected").foregroundStyle(Color.secondary)
+                        #if os(macOS)
+                        Section("Routing Mode") {
+                            ForEach(FlexRoutingMode.allCases) { mode in
+                                Button { store.setOutputRoutingMode(mode) } label: {
+                                    Label(mode.title, systemImage: (store.outputRoutingMode ?? .stereo) == mode ? "largecircle.fill.circle" : "circle")
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }.buttonStyle(StageButtonStyle(selected: (store.outputRoutingMode ?? .stereo) == mode))
+                                    .disabled(store.audioOperationInProgress ||
+                                        (mode != .stereo && FlexOutputLayout(mode: mode, channels: store.selectedOutputChannels) == nil))
+                            }
+                            Text("Mono split uses outputs 1 and 2. Separate stereo uses 1–2 for keys and 3–4 for pad. A two-channel device shares a stereo mix in Stereo mode.")
+                                .font(StageTheme.font(12)).foregroundStyle(StageTheme.muted)
+                        }
+                        if store.outputRoutingMode == .perSound {
+                            Section("Current Patch") {
+                                ForEach(store.patch.layers.indices.filter { store.patch.layers[$0].external != nil && store.patch.layers[$0].midiDestinationID == nil }, id: \.self) { index in
+                                    let layer = store.patch.layers[index]
+                                    let saved = layer.channelSettings.hardwareOutputPair ?? 0
+                                    Picker(layer.name, selection: Binding(get: { saved }, set: { value in
+                                        var edited = store.patch.layers[index]
+                                        edited.channelSettings.hardwareOutputPair = value == 0 ? nil : value
+                                        store.commitLayer(index, edited)
+                                    })) {
+                                        ForEach(store.hardwareSoundPairs) { pair in
+                                            Text(pair.title).tag(pair.index)
+                                        }
+                                        if !store.hardwareSoundPairs.contains(where: { $0.index == saved }) {
+                                            Text(FlexOutputPair(index: saved).title + " unavailable").tag(saved)
+                                        }
+                                    }.disabled(store.patchLock || store.audioOperationInProgress || store.hardwareSoundPairs.isEmpty)
+                                    if saved > 0 && !store.hardwareSoundPairs.contains(where: { $0.index == saved }) {
+                                        Text("This assignment is saved. Playback uses the keys mix until the assigned output is available.")
+                                            .font(StageTheme.font(12)).foregroundStyle(.orange)
                                     }
                                 }
+                                Text("Shared effect returns use the main keys mix. Interfaces with six or more outputs provide additional pairs for individual sounds.")
+                                    .font(StageTheme.font(12)).foregroundStyle(StageTheme.muted)
                             }
-                            if let count=store.selectedOutputChannels,FlexRouting.unpairedChannels(count)>0 {
-                                Text("1 unpaired channel").foregroundStyle(Color.secondary)
-                            }
-                            Text("Derived from the device's reported output channel count. A leftover unpaired channel is not a stereo destination, and a device that reports no channels shows none.").font(.caption).foregroundStyle(Color.secondary)
                         }
-                        Section("Routing") {
-                            Text("Every sound, the Tonic Pad and the click are mixed to Output 1–2.").foregroundStyle(Color.secondary)
-                            Text("Per-sound pan and gain remain in Sound Settings. Category defaults, per-sound destinations and mixing to an extra detected pair are not implemented yet (#107), so StageKeys never sends audio to a pair it only reports.").font(.caption).foregroundStyle(Color.secondary)
-                        }
+                        #endif
                     case "Tempo":
                         Section("Effect Tempo") {
                             Toggle("Follow external MIDI clock", isOn: $store.metronomeSettings.followsMIDIClock)
@@ -237,7 +256,7 @@ struct SettingsEditor: View {
                         Section("Default Transition") { Slider(value: $store.transition, in: 0...15, step: 0.1); Text("\(store.transition, specifier: "%.1f") seconds") }
                         Text("Right-click a snapshot to customize, capture into it, reorder, or clear it. Touch devices use a long press.").font(.caption).foregroundStyle(.secondary)
                     }
-                }.formStyle(.grouped)
+                }.buttonStyle(StageButtonStyle()).formStyle(.grouped)
             }.onAppear { store.refreshAudioDevices(); store.refreshBlockedAudioUnits(); store.refreshUnavailablePatchInstruments() }
                 .onChange(of: store.patch.id) { _ in store.refreshUnavailablePatchInstruments() }
                 .onDisappear { store.save() }

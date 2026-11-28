@@ -24,6 +24,8 @@ final class PerformanceStore: ObservableObject {
     private var automaticAudioStartAllowed = true
     @Published var audioOutputs: [AudioOutputDevice] = []
     @Published var audioStatus: AudioDeviceStatus?
+    @Published private(set) var outputRoutingMode: FlexRoutingMode?
+    @Published private(set) var outputRoutingNotice: String?
     @Published var message: String?
     struct UnavailablePatchInstrument: Identifiable {
         let id: UUID
@@ -930,6 +932,7 @@ final class PerformanceStore: ObservableObject {
             activeSnapshot=patch.snapshots.contains(where:{$0.id==settings.activeSnapshotID}) ? settings.activeSnapshotID : nil
             notesMode=settings.notesMode ?? false;modWheel=settings.modWheel ?? 1
             preferredAudioOutputUID = settings.audioOutputUID
+            outputRoutingMode = settings.outputRoutingMode
             currentSetlistID = settings.activeSetlistID
             master = settings.master; reverb = settings.reverb; sharedHallReturn = settings.sharedHallReturn ?? 1; transition = settings.transition
             midiChannel = settings.midiChannel
@@ -1059,6 +1062,9 @@ final class PerformanceStore: ObservableObject {
                 restoredAudioOutput = true
                 if let uid = preferredAudioOutputUID { try? audio.deviceController.select(uid: uid) }
             }
+            #if os(macOS)
+            if !audio.offline { try prepareSavedOutputRouting() }
+            #endif
             try audio.start()
         } catch {
             handleAudioStartFailure(error, generation: generation)
@@ -1170,8 +1176,7 @@ final class PerformanceStore: ObservableObject {
     var selectedOutputChannels: UInt32? {
         AudioOutputDevice.selectedChannels(in:audioOutputs,id:audioStatus?.deviceID,name:audioStatus?.name)
     }
-    /// Stereo pairs the selected device reports. Pair 0 is the only one that is
-    /// mixed to today; the rest are reported, not routed.
+    /// Stereo pairs the selected device reports.
     var availableOutputPairs: [FlexOutputPair] {
         FlexRouting.pairs(channels: selectedOutputChannels ?? 0)
     }
@@ -1181,6 +1186,69 @@ final class PerformanceStore: ObservableObject {
     var usableOutputPairCount: Int? {
         selectedOutputChannels.map { FlexRouting.pairs(channels: $0).count }
     }
+    var hardwareSoundPairs: [FlexOutputPair] {
+        FlexOutputLayout(mode: .perSound, channels: selectedOutputChannels)?.keysPairs ?? []
+    }
+
+    #if os(macOS)
+    var runningOutputRoutingSummary: String {
+        guard let layout = audio.activeOutputLayout else {
+            return "Keys and pad share the system output."
+        }
+        switch layout.mode {
+        case .mono: return "Keys → Output 1 · Tonic Pad → Output 2"
+        case .stereo: return "Keys → Output 1–2 · Tonic Pad → Output 3–4"
+        case .perSound: return "Keys use each patch’s assignments · Tonic Pad → Output 3–4"
+        }
+    }
+
+    private func prepareSavedOutputRouting() throws {
+        let channels = try? audio.deviceController.outputChannelCount()
+        let layout = FlexOutputLayout(mode: outputRoutingMode, channels: channels)
+        do {
+            try audio.configureOutput(layout)
+            if layout == nil, let mode = outputRoutingMode, mode != .stereo {
+                outputRoutingNotice = "This device cannot supply the saved routing. Keys and pad share the system output until a compatible device is selected."
+            } else { outputRoutingNotice = nil }
+        } catch {
+            try audio.configureOutput(nil)
+            outputRoutingNotice = error.localizedDescription + " Keys and pad share the system output."
+        }
+    }
+
+    func setOutputRoutingMode(_ mode: FlexRoutingMode) {
+        let channels = selectedOutputChannels
+        let layout = FlexOutputLayout(mode: mode, channels: channels)
+        guard mode == .stereo || layout != nil else { return }
+        guard mode != outputRoutingMode || layout != audio.activeOutputLayout else { return }
+        let previous = audio.activeOutputLayout
+        let wasRunning = audio.running
+        let click = suspendPerformanceForAudioDeviceChange()
+        audio.pauseForOutputChange()
+        do {
+            try audio.configureOutput(layout)
+            if wasRunning { try audio.start() }
+            outputRoutingMode = mode
+            outputRoutingNotice = nil
+            save()
+        } catch {
+            outputRoutingNotice = error.localizedDescription
+            audio.pauseForOutputChange()
+            do {
+                try audio.configureOutput(previous)
+                if wasRunning { try audio.start() }
+            } catch {
+                let diagnostic = audio.recordAudioDeviceFailure(error)
+                message = diagnostic.localizedDescription
+                started = false
+                audioStartup = .stopped
+                start()
+            }
+        }
+        if audio.running { resumePerformanceAfterAudioDeviceChange(click: click) }
+    }
+    #endif
+
     func refreshAudioDevices() {
         guard !audio.offline else { return }
         do {
@@ -1198,6 +1266,31 @@ final class PerformanceStore: ObservableObject {
         // or an attempted retry succeeded.
         defer { if audio.running || (!wasRunning && !retryStart) { resumePerformanceAfterAudioDeviceChange(click: clickEnabled) } }
         do {
+            #if os(macOS)
+            let routingNeedsRebuild = audio.activeOutputLayout != nil || outputRoutingMode != nil
+            defer {
+                if routingNeedsRebuild && !retryStart && !audio.offline {
+                    do {
+                        try prepareSavedOutputRouting()
+                        if wasRunning { try audio.start() }
+                    } catch {
+                        audio.pauseForOutputChange()
+                        try? audio.configureOutput(nil)
+                        if wasRunning { try? audio.start() }
+                        outputRoutingNotice = error.localizedDescription
+                        if wasRunning && !audio.running {
+                            started = false
+                            audioStartup = .stopped
+                            start()
+                        }
+                    }
+                }
+            }
+            if routingNeedsRebuild && !audio.offline {
+                audio.pauseForOutputChange()
+                try audio.configureOutput(nil)
+            }
+            #endif
             try audio.deviceController.select(deviceID:id); preferredAudioOutputUID = try audio.deviceController.outputUID(); restoredAudioOutput = true; refreshAudioDevices(); save()
             if retryStart { start() }
         }
@@ -2314,6 +2407,36 @@ final class PerformanceStore: ObservableObject {
         if nordInspecting {nordImportCancellation?.cancel();libraryImportCancelRequested=true}
         nordImportPreview=nil;nordImportBytes=nil;nordBundlePreview=nil;nordBundleURL=nil
     }
+    /// Shared by the sound picker, show picker, file open and drag-and-drop.
+    @discardableResult
+    func importNordFile(_ url: URL) -> Bool {
+        switch url.pathExtension.lowercased() {
+        case "npno": inspectNordSound(url, convert: true)
+        case "uwknord": inspectNordProgram(url, automaticEffects: true, createPatch: true)
+        case "ns4pbundle": inspectNordBundle(url)
+        case "ns4p", "ns4n", "ns4o", "ns4y":
+            #if os(macOS)
+            if let decoder = LocalNordProgramDecoder.executable {
+                decodeNordProgram(url, using: decoder)
+                return true
+            }
+            #endif
+            message = "This is a Nord Stage 4 binary program or preset. Decode it with the local OpenNord tool (Tools/decode-nord-program.py), then import the resulting .uwknord report."
+        case "nsmp", "nsmp3", "nsmp4":
+            #if os(macOS)
+            if let decoder = LocalNordProgramDecoder.executable {
+                importNordSample(url, using: decoder)
+                return true
+            }
+            #endif
+            message = "This Nord sample needs the configured local OpenNord decoder on macOS."
+        case let ext where ext.hasPrefix("ns") && (ext.hasSuffix("p") || ext.hasSuffix("pbundle")):
+            message = "Worship Keys cannot decode this Nord program format (.\(ext))."
+        default: return false
+        }
+        return true
+    }
+
     func inspectNordSound(_ url:URL,convert:Bool=false) {
         guard !libraryImportBusy else{return}
         discardNordImport()
@@ -2580,30 +2703,128 @@ final class PerformanceStore: ObservableObject {
             if showConfirmation && message==nil {message="Created independent Ableton strips. Review the retained source report for missing instruments and untranslated behavior."}
         } catch {message=error.localizedDescription}
     }
+    #if os(macOS)
+    private func importNordSample(_ url: URL, using decoder: URL) {
+        guard !libraryImportBusy, let rack = audio.externalRack else { return }
+        let destination = rack.libraryURL
+        libraryImportBusy = true
+        libraryImportCancelRequested = false
+        let cancellation = NordNative.Cancellation()
+        nordImportCancellation = cancellation
+        libraryImportProgress = "Decoding Nord sample zones…"
+        Task { @MainActor in
+            let access = url.startAccessingSecurityScopedResource()
+            var prepared: NordNative.Prepared?
+            var committed = false
+            defer {
+                if access { url.stopAccessingSecurityScopedResource() }
+                if !committed, let prepared {
+                    for asset in prepared.assets { try? FileManager.default.removeItem(at: asset) }
+                }
+                libraryImportBusy = false
+                nordImportCancellation = nil
+            }
+            do {
+                let library = SoundLibrary(url: saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json"))
+                let original = try library.read()
+                let template = try NordNative.template()
+                let (candidate, notes) = try await Task.detached {
+                    try LocalNordProgramDecoder.decodeSample(url, using: decoder, destination: destination,
+                        template: template, cancelled: { cancellation.requested })
+                }.value
+                prepared = candidate
+                try checkLibraryImportCancellation()
+                guard !original.contains(where: { $0.id == candidate.identity }) else {
+                    libraryImportProgress = "This Nord sample is already in My Sounds."
+                    return
+                }
+                try commitNordSound(candidate, notes: notes, library: library, original: original, destination: destination)
+                committed = true
+                libraryImportProgress = "Added " + candidate.sound.name + " to My Sounds."
+            } catch {
+                libraryImportProgress = "Nord sample import failed: " + error.localizedDescription
+            }
+        }
+    }
+
+    private func decodeNordProgram(_ url: URL, using decoder: URL) {
+        guard !libraryImportBusy else { return }
+        libraryImportBusy = true
+        libraryImportCancelRequested = false
+        libraryImportProgress = "Decoding Nord Stage 4 program…"
+        nordProgramPreview = nil
+        nordInspecting = true
+        let cancellation = NordNative.Cancellation()
+        nordImportCancellation = cancellation
+        Task { @MainActor in
+            let access = url.startAccessingSecurityScopedResource()
+            defer {
+                if access { url.stopAccessingSecurityScopedResource() }
+                libraryImportBusy = false
+                nordInspecting = false
+                nordImportCancellation = nil
+            }
+            do {
+                let data = try await Task.detached {
+                    try LocalNordProgramDecoder.decode(url, using: decoder, cancelled: { cancellation.requested })
+                }.value
+                try checkLibraryImportCancellation()
+                libraryImportBusy = false
+                try prepareNordProgram(data, automaticEffects: true, createPatch: true)
+            } catch {
+                libraryImportProgress = error is CancellationError ? "Nord import cancelled." : error.localizedDescription
+            }
+        }
+    }
+    #endif
+
     func inspectNordProgram(_ url:URL,automaticEffects:Bool=false,createPatch:Bool=false) {
         guard !libraryImportBusy else{return}
         let access=url.startAccessingSecurityScopedResource()
         defer {if access{url.stopAccessingSecurityScopedResource()}}
-        do {
-            let bytes = try NordProgram.read(url)
-            let archiveID = UUID().uuidString
-            let initial = try NordProgram.preview(bytes, archiveID: archiveID)
-            var effects: [String: Set<String>] = [:]
-            if automaticEffects {
-                for source in initial.plan.document.sources where source.role == .instrument {
-                    let mapped = (source.components ?? []).filter { $0.kind == .processor && $0.effect?.enabled == true }
-                    let slots = mapped.filter { $0.effect?.kind != 7 }.prefix(3)
-                    let eq = mapped.filter { $0.effect?.kind == 7 }.prefix(1)
-                    effects[source.id] = Set(slots.map(\.id) + eq.map(\.id))
+        do { try prepareNordProgram(NordProgram.read(url), automaticEffects: automaticEffects, createPatch: createPatch) }
+        catch { nordProgramPreview = nil; nordProgramReplacements = [:]; nordProgramEffects = [:]; message = error.localizedDescription }
+    }
+
+    private func prepareNordProgram(_ bytes: Data, automaticEffects: Bool, createPatch: Bool) throws {
+        let archiveID = UUID().uuidString
+        let initial = try NordProgram.preview(bytes, archiveID: archiveID)
+        var effects: [String: Set<String>] = [:]
+        if automaticEffects {
+            for source in initial.plan.document.sources where source.role == .instrument {
+                let mapped = (source.components ?? []).filter { $0.kind == .processor && $0.effect?.enabled == true }
+                let slots = mapped.filter { $0.effect?.kind != 7 }.prefix(3)
+                let eq = mapped.filter { $0.effect?.kind == 7 }.prefix(1)
+                effects[source.id] = Set(slots.map(\.id) + eq.map(\.id))
+            }
+        }
+        var replacements: [String: String] = [:]
+        if automaticEffects {
+            for source in initial.plan.document.sources where source.role == .instrument {
+                guard let reference = source.sampleReferences.first, source.sampleReferences.count == 1,
+                      let separator = reference.range(of: " · ") else { continue }
+                let modelName = String(reference[separator.upperBound...])
+                guard !modelName.isEmpty, modelName.lowercased() != "unknown" else { continue }
+                let sample = reference.hasPrefix("Nord sample ")
+                let candidates = librarySounds.filter { entry in
+                    entry.id.hasPrefix("nord-") && entry.id.hasPrefix("nord-sample-") == sample &&
+                        entry.sound?.name == modelName && libraryContentIssues[entry.id] == nil
+                }
+                guard candidates.count == 1, let candidate = candidates.first else { continue }
+                if (try? NordProgram.preview(bytes, archiveID: archiveID,
+                    replacements: [source.id: candidate.id], entries: [candidate])) != nil {
+                    replacements[source.id] = candidate.id
                 }
             }
-            nordProgramPreview = effects.isEmpty ? initial : try NordProgram.preview(bytes, archiveID: archiveID, effects: effects)
-            nordProgramReplacements = [:]
-            nordProgramEffects = effects
-            libraryImportProgress="Nord sections decoded. Missing source instruments and unsupported processing are listed in the report."
-            if createPatch { assembleNordProgram(showConfirmation:false) }
-        } catch {nordProgramPreview=nil;nordProgramReplacements=[:];nordProgramEffects=[:];message=error.localizedDescription}
+        }
+        nordProgramPreview = effects.isEmpty && replacements.isEmpty ? initial : try NordProgram.preview(bytes, archiveID: archiveID,
+            replacements: replacements, entries: librarySounds, effects: effects)
+        nordProgramReplacements = replacements
+        nordProgramEffects = effects
+        libraryImportProgress = "Nord sections decoded. Missing source instruments and unsupported processing are listed in the report."
+        if createPatch { assembleNordProgram(showConfirmation: false) }
     }
+
     func setNordProgramReplacement(_ sourceID:String,_ entryID:String?) {
         guard !libraryImportBusy,let reviewed=nordProgramPreview else{return}
         guard reviewed.plan.document.reviewedSharedHall==nil && reviewed.plan.document.reviewedSharedGraph==nil else{message="Remove the reviewed shared-processing replacement before changing Nord instruments or effects.";return}
@@ -2722,17 +2943,28 @@ final class PerformanceStore: ObservableObject {
                 try debugNordImportBeforeCommit?()
                 #endif
                 try checkLibraryImportCancellation()
-                var layer=Layer(name:candidate.sound.name,instrument:-1,gain:0.65)
-                layer.external=candidate.sound;layer.importedRack=candidate.sound.nativeSampler?.rack
-                var entry=LibrarySound(id:candidate.identity,name:candidate.sound.name,collection:"My Sounds",sound:candidate.sound,layer:layer,conversionNotes:preview.notes)
-                if let file=candidate.sound.fileName {entry.managedFileSHA256=try AssetDigest.sha256(destination.appendingPathComponent(file))}
-                let entries=original+[entry]
-                try library.commitImport(entries,replacing:original)
-                committed=true;librarySounds=entries;refreshLibraryContent()
+                try commitNordSound(candidate, notes: preview.notes, library: library, original: original, destination: destination)
+                committed = true
                 libraryImportProgress="Added "+preview.name+" to My Sounds as an experimental attack-only instrument. Review Conversion Notes before performing."
             }catch{libraryImportProgress="Nord import not committed: "+error.localizedDescription}
         }
     }
+    private func commitNordSound(_ candidate: NordNative.Prepared, notes: [String], library: SoundLibrary,
+                                 original: [LibrarySound], destination: URL) throws {
+        var layer = Layer(name: candidate.sound.name, instrument: -1, gain: 0.65)
+        layer.external = candidate.sound
+        layer.importedRack = candidate.sound.nativeSampler?.rack
+        var entry = LibrarySound(id: candidate.identity, name: candidate.sound.name, collection: "My Sounds",
+            sound: candidate.sound, layer: layer, conversionNotes: notes)
+        if let file = candidate.sound.fileName {
+            entry.managedFileSHA256 = try AssetDigest.sha256(destination.appendingPathComponent(file))
+        }
+        let entries = original + [entry]
+        try library.commitImport(entries, replacing: original)
+        librarySounds = entries
+        refreshLibraryContent()
+    }
+
     private func prepareLibrarySound(_ url:URL,sampleRoot:URL?)throws->(ExternalSound,[String]?,Layer?) {
         guard let rack=audio.externalRack else{throw ExternalInstrumentError.missingFile}
         guard !["adg","adv","alp"].contains(url.pathExtension.lowercased()) else{throw MainStagePatch.Failure.invalid("Import the original MainStage patch or EXS instrument instead.")}
@@ -3530,7 +3762,7 @@ final class PerformanceStore: ObservableObject {
             try RecoverableSessionFile.write(data, to: saveURL) { _ = try JSONDecoder().decode(Setlist.self, from: $0).upgraded() }
             currentSetlistID = try localSetlistLibrary().save(setlist,id:currentSetlistID).id
             refreshSetlists()
-            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, sharedHallReturn:sharedHallReturn, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,tonicCrossover:tonicCrossover,tonicVoicing:tonicVoicing,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters)
+            let settings = SessionSettings(selectedPatchID:patch.id,activeSnapshotID:activeSnapshot,notesMode:notesMode,modWheel:modWheel,master: master, reverb: reverb, sharedHallReturn:sharedHallReturn, transition: transition, midiChannel: midiChannel, primarySourceID: primarySourceID, secondarySourceID: secondarySourceID, secondaryChannel: secondaryChannel, velocityMinimum: velocityMinimum, velocityMaximum: velocityMaximum, sourceNames: midiSourceNames, disableSilent: disableSilent, showRanges: showRanges, tonicGain: tonicGain, tonicBrightness: tonicBrightness, tonicShimmer: tonicShimmer, audioOutputUID: preferredAudioOutputUID, activeSetlistID: currentSetlistID,tonicSound:tonicSound,tonicVelocitySelector:tonicVelocitySelector,tonicTimbre:tonicTimbre,tonicLastRoot:tonicLastRoot,tonicCrossover:tonicCrossover,tonicVoicing:tonicVoicing,metronomeEnabled:metronome,audioBufferFrames:preferredBufferFrames.map{Int($0)},metronomeSettings:metronomeSettings,liveTempo:liveTempo,keyboardPlayable:keyboardPlayable,showPlayedNotes:showPlayedNotes,dynamicMIDIRanges:dynamicMIDIRanges,showSoundMeters:showSoundMeters,outputRoutingMode:outputRoutingMode)
             guard settings.validate() else { throw SetlistError.invalid }
             try RecoverableSessionFile.write(encoder.encode(settings), to: saveURL.deletingLastPathComponent().appendingPathComponent("settings.json")) {
                 guard try JSONDecoder().decode(SessionSettings.self, from: $0).validate() else { throw SetlistError.invalid }

@@ -3,8 +3,7 @@
 The application consumes a data envelope (`.uwknord`) produced using a separately
 installed WorshipWarehouse OpenNord checkout. It does not contain an additional
 Nord binary parser or any OpenNord runtime code/tables. The current adapter is
-limited to the fork's Stage 4 program model. Other Nord models, presets, Live-slot
-variations and direct bundle-program import are not qualified by this work.
+uses the fork's Stage 4 program and organ, piano and synth preset readers. Other Nord models, Live-slot variations and direct bundle-program conversion remain outside this adapter.
 
 Prepare a report locally (no download, install, network or upload is performed):
 
@@ -26,6 +25,19 @@ section and its compatibility details. An unresolved section stays silent. An
 explicit library replacement is a substitute, not Nord synthesis or sound parity.
 Supported base controls are retained separately from the source instrument identity.
 The saved patch keeps omitted-source metadata and original bytes/hashes.
+
+On macOS the app can also open an `.ns4p`, `.ns4n`, `.ns4o` or `.ns4y` directly when its launcher sets
+`WORSHIP_KEYS_NORD_DECODER` to an absolute path to a trusted local executable.
+The executable takes two arguments: the staged `.ns4p` input and a new
+`.uwknord` output. A local wrapper can call the command above with the trusted
+checkout. Worship Keys checks the report against the selected source bytes and
+uses the same import flow as a manually prepared report. The same executable
+can handle `.nsmp`, `.nsmp3` and `.nsmp4` selected in Import Sounds. For a sample,
+it writes a JSON manifest to the supplied output path and WAV strokes alongside
+it. The app validates the manifest, sample dimensions, key and velocity ranges,
+and source hash before committing a sampler instrument. Conversion preserves the
+source key ranges and forward loop markers, with one common sample gain. Nord
+voicing and hardware synthesis controls remain in the original user file.
 
 ## Source and licensing boundary
 

@@ -242,7 +242,37 @@ final class AudioController {
     private let outputLimiter=AVAudioUnitEffect(audioComponentDescription:AudioComponentDescription(componentType:kAudioUnitType_Effect,componentSubType:kAudioUnitSubType_PeakLimiter,componentManufacturer:kAudioUnitManufacturer_Apple,componentFlags:0,componentFlagsMask:0))
     private let protectedOutput=AVAudioMixerNode()
     private var source: AVAudioSourceNode!
-    lazy var deviceController = AudioDeviceController(engine: engine)
+    lazy var deviceController: AudioDeviceController = {
+        let controller = AudioDeviceController(engine: engine)
+        controller.prepareOutput = { [weak self] in try self?.prepareOutputMatrix() }
+        return controller
+    }()
+    private var soundOutputPairs: [Int: Int] = [:]
+    #if os(macOS)
+    private struct OutputStem {
+        let input: AVAudioMixerNode
+        let limiter: AVAudioUnitEffect
+        let output: AVAudioMixerNode
+    }
+    private var outputMatrix: FlexOutputMatrix?
+    private var outputStems: [OutputStem] = []
+    #endif
+
+    private func prepareOutputMatrix() throws {
+        #if os(macOS)
+        try outputMatrix?.activate()
+        #endif
+    }
+
+    private func outputDestination(_ channel: Int) -> AVAudioMixerNode {
+        #if os(macOS)
+        if let layout = outputMatrix?.layout {
+            let bus = channel == 15 ? 1 : layout.bus(forSoundPair: soundOutputPairs[channel])
+            if bus > 0 { return outputStems[bus - 1].input }
+        }
+        #endif
+        return engine.mainMixerNode
+    }
     private var externalRackStorage: ExternalInstrumentRack?
     private var externalRackLoaded = false
     private var soundMeteringEnabled = false
@@ -251,6 +281,8 @@ final class AudioController {
             externalRackLoaded = true
             externalRackStorage = try? ExternalInstrumentRack(engine: engine)
             externalRackStorage?.setMeteringEnabled(soundMeteringEnabled)
+            externalRackStorage?.outputDestination = { [unowned self] channel in self.outputDestination(channel) }
+            externalRackStorage?.prepareOutput = { [weak self] in try self?.prepareOutputMatrix() }
         }
         return externalRackStorage
     }
@@ -272,7 +304,7 @@ final class AudioController {
     private var levels: [Int: Float] = [:]
     private var diagnosticRecorder:AudioDiagnosticRecorder?
     private let outputMeter=OutputMeter()
-    private var outputTapInstalled=false
+    private var outputTapNode: AVAudioNode?
     var outputMetrics:OutputMeter.Reading {outputMeter.read()}
     /// Optional per-sound taps are installed on demand and removed when off.
     /// This does not create the rack or edit the audio graph.
@@ -284,23 +316,43 @@ final class AudioController {
         guard externalRackLoaded, (0..<16).contains(channel) else { return nil }
         return externalRackStorage?.soundMeter(channel: channel)
     }
-    private func installOutputTap(recorder:AudioDiagnosticRecorder?=nil) {
-        if outputTapInstalled {protectedOutput.removeTap(onBus:0)}
-        let meter=outputMeter
-        protectedOutput.installTap(onBus:0,bufferSize:512,format:protectedOutput.outputFormat(forBus:0)) { [weak recorder] buffer,_ in
-            meter.append(buffer);recorder?.append(buffer)
-        }
-        outputTapInstalled=true
+    private var monitoredOutput: AVAudioNode {
+        #if os(macOS)
+        if let outputMatrix { return outputMatrix.unit }
+        #endif
+        return protectedOutput
     }
-    func startAudioCheck(at url:URL,completion:@escaping(Result<AudioDiagnosticRecorder.Summary,Error>)->Void)throws {
-        guard engine.isRunning,diagnosticRecorder==nil else{throw NSError(domain:"StageKeysAudioCheck",code:2,userInfo:[NSLocalizedDescriptionKey:"Start audio playback and stop any existing audio check first."])}
-        let format=protectedOutput.outputFormat(forBus:0)
-        let recorder=try AudioDiagnosticRecorder(url:url,format:format) { [weak self] result in
-            self?.diagnosticRecorder=nil;self?.installOutputTap()
+
+    private func removeOutputTap() {
+        outputTapNode?.removeTap(onBus: 0)
+        outputTapNode = nil
+    }
+
+    private func installOutputTap(recorder: AudioDiagnosticRecorder? = nil) {
+        removeOutputTap()
+        let node = monitoredOutput
+        let meter = outputMeter
+        node.installTap(onBus: 0, bufferSize: 512, format: node.outputFormat(forBus: 0)) { [weak recorder] buffer, _ in
+            meter.append(buffer)
+            recorder?.append(buffer)
+        }
+        outputTapNode = node
+    }
+
+    func startAudioCheck(at url: URL, completion: @escaping (Result<AudioDiagnosticRecorder.Summary, Error>) -> Void) throws {
+        guard engine.isRunning, diagnosticRecorder == nil else {
+            throw NSError(domain: "StageKeysAudioCheck", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "Start audio playback and stop any existing audio check first."
+            ])
+        }
+        let format = monitoredOutput.outputFormat(forBus: 0)
+        let recorder = try AudioDiagnosticRecorder(url: url, format: format) { [weak self] result in
+            self?.diagnosticRecorder = nil
+            self?.installOutputTap()
             completion(result)
         }
-        diagnosticRecorder=recorder
-        installOutputTap(recorder:recorder)
+        diagnosticRecorder = recorder
+        installOutputTap(recorder: recorder)
     }
     func stopAudioCheck(){diagnosticRecorder?.finish()}
     // Session-only diagnostic switch. Keep the graph and 1 dB output headroom
@@ -448,9 +500,7 @@ final class AudioController {
         engine.connect(source, to: reverb, format: format)
         engine.connect(reverb, to: engine.mainMixerNode, format: format)
         engine.attach(outputLimiter);engine.attach(protectedOutput)
-        AudioUnitSetParameter(outputLimiter.audioUnit,kLimiterParam_AttackTime,kAudioUnitScope_Global,0,0.001,0)
-        AudioUnitSetParameter(outputLimiter.audioUnit,kLimiterParam_DecayTime,kAudioUnitScope_Global,0,0.06,0)
-        AudioUnitSetParameter(outputLimiter.audioUnit,kLimiterParam_PreGain,kAudioUnitScope_Global,0,0,0)
+        Self.configureLimiter(outputLimiter)
         engine.connect(engine.mainMixerNode,to:outputLimiter,format:format)
         engine.connect(outputLimiter,to:protectedOutput,format:format)
         engine.connect(protectedOutput,to:engine.outputNode,format:format)
@@ -460,6 +510,74 @@ final class AudioController {
         engine.mainMixerNode.outputVolume = 0.7
         installOutputTap()
     }
+    #if os(macOS)
+    var activeOutputLayout: FlexOutputLayout? { outputMatrix?.layout }
+
+    /// Hardware changes are handled on the control thread with a stopped graph.
+    /// Build the new matrix before removing the previous graph.
+    func configureOutput(_ layout: FlexOutputLayout?) throws {
+        precondition(!engine.isRunning)
+        guard layout != activeOutputLayout else { return }
+        let stereo = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        let hardwareChannels = engine.isInManualRenderingMode
+            ? engine.manualRenderingFormat.channelCount : engine.outputNode.outputFormat(forBus: 0).channelCount
+        let nextMatrix = try layout.map(FlexOutputMatrix.init)
+        let outputFormat = layout.flatMap {
+            FlexOutputMatrix.format(sampleRate: stereo.sampleRate, channels: $0.channels)
+        }
+        if let layout, (hardwareChannels < layout.channels || outputFormat == nil) {
+            throw AudioDeviceError.unavailable
+        }
+
+        removeOutputTap()
+        engine.disconnectNodeOutput(protectedOutput)
+        let previousStems = outputStems
+        let previousMatrix = outputMatrix
+        outputMatrix = nextMatrix
+        outputStems = []
+        if let matrix = nextMatrix, let format = outputFormat {
+            engine.attach(matrix.unit)
+            engine.connect(protectedOutput, to: matrix.unit, fromBus: 0, toBus: 0, format: stereo)
+            for bus in 1..<matrix.layout.busCount {
+                let stem = OutputStem(input: AVAudioMixerNode(),
+                    limiter: AVAudioUnitEffect(audioComponentDescription: outputLimiter.auAudioUnit.componentDescription),
+                    output: AVAudioMixerNode())
+                engine.attach(stem.input); engine.attach(stem.limiter); engine.attach(stem.output)
+                Self.configureLimiter(stem.limiter)
+                engine.connect(stem.input, to: stem.limiter, format: stereo)
+                engine.connect(stem.limiter, to: stem.output, format: stereo)
+                engine.connect(stem.output, to: matrix.unit, fromBus: 0, toBus: bus, format: stereo)
+                stem.input.outputVolume = masterVolume
+                stem.output.outputVolume = protectedOutput.outputVolume
+                outputStems.append(stem)
+            }
+            if let previousMatrix { engine.disconnectNodeOutput(previousMatrix.unit) }
+            engine.connect(matrix.unit, to: engine.outputNode, format: format)
+        } else {
+            if let previousMatrix { engine.disconnectNodeOutput(previousMatrix.unit) }
+            engine.connect(protectedOutput, to: engine.outputNode, format: stereo)
+        }
+        externalRackStorage?.reconnectDryOutputs()
+        for stem in previousStems {
+            engine.detach(stem.input); engine.detach(stem.limiter); engine.detach(stem.output)
+        }
+        if let previousMatrix { engine.detach(previousMatrix.unit) }
+        installOutputTap()
+    }
+    #endif
+
+    /// Leave the instrument graph intact for a route change.
+    func pauseForOutputChange() {
+        stopAudioCheck()
+        engine.stop()
+    }
+
+    private static func configureLimiter(_ unit: AVAudioUnitEffect) {
+        AudioUnitSetParameter(unit.audioUnit,kLimiterParam_AttackTime,kAudioUnitScope_Global,0,0.001,0)
+        AudioUnitSetParameter(unit.audioUnit,kLimiterParam_DecayTime,kAudioUnitScope_Global,0,0.06,0)
+        AudioUnitSetParameter(unit.audioUnit,kLimiterParam_PreGain,kAudioUnitScope_Global,0,0,0)
+    }
+
     func start() throws {
         #if DEBUG
         if let failure = debugStartFailure?() { throw failure }
@@ -478,7 +596,7 @@ final class AudioController {
         #endif
         if !engine.isRunning {
             try externalRackStorage?.validateSamplerDisposals()
-            engine.prepare(); try engine.start()
+            engine.prepare(); try prepareOutputMatrix(); try engine.start()
         }
         #if DEBUG
         if let failure = debugFailureAfterEngineStart?() { throw failure }
@@ -708,6 +826,15 @@ final class AudioController {
     private func configurePrepared(_ index: Int, _ layer: Layer, forceReload: Bool, shouldInstall: (() -> Bool)?, completion: ((Bool) -> Void)?) -> Bool {
         do { try prepareSoundChange(index, layer) }
         catch { onError?(error.localizedDescription); completion?(false); return false }
+        let previousPair = soundOutputPairs[index]
+        soundOutputPairs[index] = layer.channelSettings.hardwareOutputPair
+        do { try externalRackStorage?.updateDryOutput(index) }
+        catch {
+            soundOutputPairs[index] = previousPair
+            onError?(error.localizedDescription)
+            completion?(false)
+            return false
+        }
         let request = UUID()
         configurationRequests[index] = request
         externalRack?.cancelPendingLoad(index)
@@ -753,6 +880,8 @@ final class AudioController {
                     }
                     completion?(true)
                 case .failure(let error):
+                    self.soundOutputPairs[index] = previousPair
+                    try? self.externalRackStorage?.updateDryOutput(index)
                     rejected = true
                     if let e = error as? ExternalInstrumentError, case .superseded = e {
                         self.unavailableConfigurations.remove(index)
@@ -943,7 +1072,14 @@ final class AudioController {
     /// Reported output latency for the published device/buffer matrix. Never
     /// called from the render callback.
     func latencyChain() throws -> AudioLatencyChain { try deviceController.latency() }
-    func master(_ volume: Float) { masterVolume = volume; engine.mainMixerNode.outputVolume = volume; sk_metronome_master(metronomeEngine, volume, metronomeFollowsMaster ? 1 : 0) }
+    func master(_ volume: Float) {
+        masterVolume = volume
+        engine.mainMixerNode.outputVolume = volume
+        #if os(macOS)
+        for stem in outputStems { stem.input.outputVolume = volume }
+        #endif
+        sk_metronome_master(metronomeEngine, volume, metronomeFollowsMaster ? 1 : 0)
+    }
     /// Applies persisted click controls. The engine keeps its own sample-accurate
     /// clock; no audio-thread allocation or locking is involved.
     func metronome(_ enabled: Bool, settings: MetronomeSettings) {
@@ -972,11 +1108,21 @@ final class AudioController {
     func sharedHallLevel(_ level:Float) {externalRack?.sharedHallLevel(level)}
     func clearSharedHall() {externalRackStorage?.clearSharedHall()}
     // Runs an isolated production graph without sending sound to the device.
-    func prepareOffline() throws {
-        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+    func prepareOffline(routing: FlexOutputLayout? = nil) throws {
+        let stereo = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        #if os(macOS)
+        let format = routing.flatMap { FlexOutputMatrix.format(sampleRate: 48_000, channels: $0.channels) } ?? stereo
+        #else
+        let format = stereo
+        #endif
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
+        #if os(macOS)
+        try configureOutput(routing)
+        #endif
         try externalRack?.prepareOfflineSamples()
         try externalRackStorage?.validateSamplerDisposals()
+        engine.prepare()
+        try prepareOutputMatrix()
         try engine.start()
     }
     func offlineBlock() throws -> AVAudioPCMBuffer {
@@ -986,5 +1132,20 @@ final class AudioController {
         guard status == .success else { throw NSError(domain: "StageKeysOffline", code: Int(status.rawValue)) }
         return buffer
     }
-    deinit { engine.stop(); sk_destroy(synth); sk_metronome_destroy(metronomeEngine) }
+    deinit {
+        engine.stop()
+        removeOutputTap()
+        #if os(macOS)
+        if let matrix = outputMatrix {
+            // Tear down the matrix inputs before AVAudioEngine starts detaching
+            // mixers in an unspecified order.
+            for stem in outputStems { engine.disconnectNodeOutput(stem.output) }
+            engine.disconnectNodeOutput(protectedOutput)
+            engine.disconnectNodeOutput(matrix.unit)
+            engine.detach(matrix.unit)
+        }
+        #endif
+        sk_destroy(synth)
+        sk_metronome_destroy(metronomeEngine)
+    }
 }
