@@ -149,7 +149,7 @@ struct PerformanceView: View {
                     }.padding(10).background(StageTheme.panel, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if store.patch.layers.allSatisfy({!$0.loaded}) {
-                    HStack {Text("StageKeys ships without sounds. Add your samples, Audio Units or external MIDI.").font(.caption)
+                    HStack {Text("Add a sample instrument, an Audio Unit, or an external MIDI destination.").font(.caption)
                         Button("Import Samples"){sheet = .importSounds}.buttonStyle(StageButtonStyle())
                         Button("Add Sound"){sheet = .browser(0)}.buttonStyle(StageButtonStyle())}
                 }

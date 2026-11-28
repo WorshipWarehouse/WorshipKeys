@@ -516,8 +516,8 @@ final class AudioController {
     /// Hardware changes are handled on the control thread with a stopped graph.
     /// Build the new matrix before removing the previous graph.
     func configureOutput(_ layout: FlexOutputLayout?) throws {
-        precondition(!engine.isRunning)
         guard layout != activeOutputLayout else { return }
+        precondition(!engine.isRunning)
         let stereo = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
         let hardwareChannels = engine.isInManualRenderingMode
             ? engine.manualRenderingFormat.channelCount : engine.outputNode.outputFormat(forBus: 0).channelCount

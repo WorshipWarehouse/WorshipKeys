@@ -512,7 +512,14 @@ enum LocalNordProgramDecoder {
     static func decodeSample(_ input: URL, using executable: URL, destination: URL, template: [String: Any],
                              cancelled: () -> Bool) throws -> (NordNative.Prepared, [String]) {
         let manager = FileManager.default
-        let original = try RecoverableSessionFile.read(input, limit: 128_000_000)
+        let original: Data
+        do {
+            original = try RecoverableSessionFile.read(input, limit: 128_000_000)
+        } catch SetlistLibraryError.unsafeFile {
+            throw NordBundle.Failure(reason: "Choose a downloaded Nord sample file no larger than 128 MB.")
+        } catch SetlistLibraryError.oversized {
+            throw NordBundle.Failure(reason: "This Nord sample exceeds the 128 MB conversion limit.")
+        }
         let hash = AssetDigest.sha256(original)
         let token = UUID().uuidString
         let folder = destination.appendingPathComponent(token + "-samples", isDirectory: true)

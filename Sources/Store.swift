@@ -1063,7 +1063,7 @@ final class PerformanceStore: ObservableObject {
                 if let uid = preferredAudioOutputUID { try? audio.deviceController.select(uid: uid) }
             }
             #if os(macOS)
-            if !audio.offline { try prepareSavedOutputRouting() }
+            if !audio.offline && !audio.running { try prepareSavedOutputRouting() }
             #endif
             try audio.start()
         } catch {
