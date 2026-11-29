@@ -107,7 +107,7 @@ struct TonicSettingsEditor:View {
                     Slider(value:$store.tonicGain,in:0...1).accessibilityLabel("Tonic volume")
                 }
                 Toggle("Patch Lock — recall these settings when this patch is selected",isOn:Binding(get:{store.tonicLocked},set:{_ in store.toggleTonicPatchLock()}))
-                Text("Brightness filters the pad. Shimmer adds pitch-shifted reverb without restarting its held note. Crossover Time blends your samples between two pad banks with an equal-power fade. Rapid root changes keep the latest request until the current fade completes. Power remembers the last key.").font(.caption).foregroundStyle(.secondary)
+                Text("Use Root Only for samples that already contain harmony. Crossover Time controls the blend when changing roots, voicings, or timbres. Brightness and Shimmer shape the held pad. Power remembers the last key.").font(.caption).foregroundStyle(.secondary)
             }.padding(28)}
         }.task{await refreshChoices()}.onDisappear{store.save()}
         .sheet(isPresented:$selectingSound) {

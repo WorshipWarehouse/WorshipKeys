@@ -1,5 +1,8 @@
 # Sample-based tonic engine — 0.55.0 (62)
 
+Build 71 changed the transition behavior described below. See the
+[MainStage reference and current design](../SOURCE-EFFECTS-AND-TONIC.md#mainstage-tonic-player-reference).
+
 The owner selected existing sample sounds rather than a new synth drone.
 This change addresses the build60 physical soundcheck report of rough root
 transitions and hard-to-use pad selection/brightness/shimmer controls.

@@ -16,8 +16,8 @@ import Foundation
   var malformed=state;malformed["Instrument"]=["Layers":[]]
   do {_ = try SamplerEnvelopeEdit.tonicPlayback(malformed);fatalError("Empty envelopes accepted")}catch{}
   store.setlist=TestFixtures.setlist();try store.audio.prepareOffline();store.start();store.setTonicInstrument(original)
-  store.tonicCrossover=0.05;store.toggleTonic(0)
-  let branches=rack.debugBranchStates(15);assert(branches.count==2)
+  store.tonicVoicing = .open;store.tonicCrossover=0.05;store.toggleTonic(0)
+  let branches=rack.debugBranchStates(15);assert(branches.count==ExternalInstrumentRack.tonicBankCount)
   assert(branches.allSatisfy{times($0).contains{$0.0==1 && abs($0.1-0.02)<0.00001}})
   var chord:[Float]=[]
   for _ in 0..<40 {_ = try store.audio.offlineBlock()}
@@ -35,7 +35,7 @@ import Foundation
   }
   store.selectTonicRoot(7);for _ in 0..<100 {_ = try store.audio.offlineBlock()}
   assert(tryEqualFile(file,bytes));store.panic()
-  print("PASS tonic envelopes: transient short attack/release, two prepared sampler banks, unchanged source preset and references, malformed envelope refusal")
+  print("PASS tonic envelopes: transient short attack/release, three prepared sampler banks, unchanged source preset and references, malformed envelope refusal")
  }
  static func tryEqualFile(_ url:URL,_ bytes:Data)->Bool {(try? Data(contentsOf:url))==bytes}
 }

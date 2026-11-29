@@ -263,7 +263,7 @@ extension AbletonPack {
         var seen=Set<String>()
         for ref in refs where seen.insert(ref.path).inserted {
             if cancelled(){throw CancellationError()}
-            let name=ref.string("Name"),candidates=draft.inventory.audioCandidates(for:name)
+            let name = AbletonImport.sampleReferenceName(ref) ?? "", candidates = draft.inventory.audioCandidates(for: name)
             var candidate:Member?,artifact:AbletonPackAudio.Artifact?,derivedHash:String?,issue:String?
             do {
                 guard safeName(name) else{throw Failure(detail:"Unsafe pack sample name; source reference retained.")}

@@ -20,24 +20,26 @@ The recovery check on 22 November 2026 tested fork revision
 0.25.5 installation. The earlier development record used
 `a4ee7d847fefcb93361f6dae56025e11da41adf6`.
 
-Open Import Sounds → Nord Program and select the `.uwknord` file. Review each
-section and its compatibility details. An unresolved section stays silent. An
-explicit library replacement is a substitute, not Nord synthesis or sound parity.
-Supported base controls are retained separately from the source instrument identity.
-The saved patch keeps omitted-source metadata and original bytes/hashes.
+Open **Import Sounds → Nord** and select one or more programs, presets, sample
+files or bundles. The Mac launcher can set `WORSHIP_KEYS_NORD_DECODER` to the
+absolute path of a trusted local executable. It takes a staged input and a new
+output path. A local wrapper can run the command above. Program reports are
+verified against the selected bytes. Distinct Scene I and II layer activations
+become separate patches, sharing a single retained source. Bundle dependencies
+are converted before the enclosed programs.
 
-On macOS the app can also open an `.ns4p`, `.ns4n`, `.ns4o` or `.ns4y` directly when its launcher sets
-`WORSHIP_KEYS_NORD_DECODER` to an absolute path to a trusted local executable.
-The executable takes two arguments: the staged `.ns4p` input and a new
-`.uwknord` output. A local wrapper can call the command above with the trusted
-checkout. Worship Keys checks the report against the selected source bytes and
-uses the same import flow as a manually prepared report. The same executable
-can handle `.nsmp`, `.nsmp3` and `.nsmp4` selected in Import Sounds. For a sample,
-it writes a JSON manifest to the supplied output path and WAV strokes alongside
-it. The app validates the manifest, sample dimensions, key and velocity ranges,
-and source hash before committing a sampler instrument. Conversion preserves the
-source key ranges and forward loop markers, with one common sample gain. Nord
-voicing and hardware synthesis controls remain in the original user file.
+The local bridge can identify exact filenames in OpenNord's public Nord catalog.
+The app first checks the library and neighboring files. It can retrieve an exact
+catalog match directly from Nord, convert the file locally, and link its
+instrument where the decoded settings support playback. Failed downloads,
+missing engines and unsupported processing remain visible in the import report.
+
+The same executable can convert `.nsmp`, `.nsmp3` and `.nsmp4` inputs. It writes a
+JSON manifest and WAV strokes into the per-import destination. Worship Keys
+validates the source hash, audio format, dimensions, and key/velocity ranges
+before saving a native sampler. Forward loop markers and relative stroke levels
+are preserved. Per-note voicing, loop decay and hardware synthesis controls stay
+with the original file.
 
 ## Source and licensing boundary
 
@@ -63,8 +65,7 @@ bounded parameter preview. No proprietary sound dependencies are generated.
 
 One `(engine kind, section A/B/C)` is one source, including inactive sections.
 Samples, drawbars, oscillators and velocity zones do not create extra strips.
-Both scene activations and all morph records remain in the envelope. Only the
-saved scene's activation is applied; dynamic scene switching/morph routing is not.
+Both scene activations and all morph records remain in the envelope. A distinct alternate activation is imported into a separate patch. Dynamic scene switching and morph routing remain source metadata.
 Base dB levels at or below zero map to amplitude, supported octave shifts and
 sustain policy map to existing strip controls. Unverified pan scaling is retained.
 

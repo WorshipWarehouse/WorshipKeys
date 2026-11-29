@@ -59,3 +59,36 @@ The installed Sunday Keys Halo Shimmer dialog and the supplied [Halo walkthrough
 Halo Quality is a new appended parameter. Existing nine-value settings remain valid and supply full quality, preserving their previous sound. Lower Quality averages and holds only the wet path at successively halved processing rates; the dry signal remains sample-identical. The source video describes this stepped wet-clock behavior, but the exact source thresholds and complete shimmer algorithm are unverified. StageKeys uses five halving steps. Tone remains a native Hz control; Sunday's percentage taper has not been measured. Delay's source-style panel and additional ping-pong behavior remain unfinished.
 
 The modulation wheel now uses a recessed dark housing and moving, value-dependent rib shading, matching the observed low/high visual behavior more closely. The former floating position bar and visible High/Low/numeric labels are removed. Its held vertical-drag gesture, incoming MIDI CC1 binding and accessible 0–127 value are retained. Native inspection verified the wheel at zero/high/zero and the grouped Halo panel without confirming any personal patch edits.
+
+## MainStage Tonic Player reference
+
+Read-only inspection of the Tonic Sampler, Tonic Shimmer and Tonic Output
+strips in the [Sunday Keys MainStage concert](https://github.com/WorshipWarehouse/Sunday-Keys-Mainstage)
+at concert tree `5024802c62ee1325e1ac6d455b8ea107e0a2bfe6` confirmed the
+following saved behavior.
+
+- The player releases the previous notes and begins the new notes during the
+  same root, timbre or voicing change. The saved voicing triggers one root
+  note, with articulations selecting the sampled timbres. This establishes
+  the MIDI trigger count. The harmonic contents of the recordings are unknown.
+- The sampler's direct output and the separate shimmer return meet at the
+  tonic output bus. The stored output strip includes gain control and
+  multipressor presets. The source envelope curves and effect sound were
+  not measured. The script and its sample assets are not needed to run Worship Keys.
+
+Worship Keys keeps its open-fifth, major and minor voicings and adds Root
+Only for user samples that already contain harmony. Three preloaded sampler
+banks share one effects path. An idle bank begins the requested notes during
+the current fade. When all banks are active, the quietest fades out over
+50 ms before the newest pending request reuses it. Turning the pad on from
+silence uses an attack of at most 350 ms. The crossover control still sets
+the musical transition between active roots, voicings and timbres.
+
+This is an independent transition design. The third bank uses another
+sampler instance. The native shimmer processor remains shared across banks.
+
+Build 72 defaults to the observed root trigger for unset voicings: MIDI
+note 36 plus the selected semitone, at velocity 127. The reference chooses
+timbres by articulation ID. Worship Keys uses its existing velocity slots for
+legacy samplers that encode timbres that way. Saved voicings continue to
+recall, and the open-fifth, major and minor options keep their existing velocity.

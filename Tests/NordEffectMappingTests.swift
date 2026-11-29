@@ -70,7 +70,9 @@ import Foundation
         let sharedPatch=try shared.plan.assemble(),sharedDecoded=try JSONDecoder().decode(Patch.self,from:JSONEncoder().encode(sharedPatch))
         assert(sharedDecoded.deconstruction==sharedPatch.deconstruction)
         print("PASS shared source FX: six independent organ processor records, stable IDs/order, scoped native proposals, unknown compressor retention, rotor saved-state controls, native defaults, no hidden activation and exact report round trip")
-        do {_ = try NordProgram.preview(bytes,archiveID:archive,effects:[source.id:Set(processors.map(\.id))]);fatalError("Four audio slots admitted")}catch{}
+        let overflow = try NordProgram.preview(bytes, archiveID: archive, effects: [source.id: Set(processors.map(\.id))])
+        assert(overflow.plan.preparedLayers[source.id]?.importedRack?.effects.map(\.kind) == [13])
+        assert(overflow.plan.document.sources[0].components!.contains { $0.name == "reverb" && $0.destination == .rackEffect(0) })
         let store=PerformanceStore()
         let file=root.appendingPathComponent("Effects.uwknord");try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true);try bytes.write(to:file)
         let instrument=try TestFixtures.exs(in:root.appendingPathComponent("Generated FX instrument"))
@@ -82,7 +84,10 @@ import Foundation
         let accepted=store.nordProgramPreview!.plan
         let fourth=processors.first{$0.name=="fxMod1"}!.id
         store.selectNordProgramEffect(source.id,fourth,true)
-        assert(store.nordProgramEffects[source.id]==ids && store.nordProgramPreview!.plan.document==accepted.document,"Refused excess selection must retain reviewed state")
+        assert(store.nordProgramEffects[source.id] == ids.union([fourth]))
+        assert(store.nordProgramPreview!.plan.preparedLayers[source.id]?.importedRack?.effects.map(\.kind) == [13])
+        store.selectNordProgramEffect(source.id, fourth, false)
+        assert(store.nordProgramEffects[source.id] == ids && store.nordProgramPreview!.plan.document == accepted.document)
         let beforeHall=store.nordProgramPreview!.plan
         let busID=beforeHall.document.reviewableSharedBuses[0].id
         store.reviewImportedSharedHall(source:.nord,sourceBusID:busID,sends:[source.id:0.6],acknowledged:false)

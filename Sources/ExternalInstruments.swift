@@ -316,14 +316,13 @@ final class ExternalInstrumentRack {
         }
         for voice in voices.values {voice.parallel.forEach{$0.releaseSource(source)}}
     }
-    // Two fixed tonic banks share the channel's effects. Root changes only
-    // change bank gains/notes on the control thread; no graph edits or file I/O.
-    private var tonicLevels:[Float]=[0,0]
-    private var tonicBank:Int? = nil
-    private var tonicRoot:Int? = nil
-    private var activeTonicVoicing: TonicVoicing?
-    private var tonicFade:(start:Double,duration:Double,from:[Float],to:[Float])?
-    private struct TonicNoteIntent {
+    // Fixed sampler banks share the pad effects. Retargeting never edits the
+    // graph or loads a sample; one spare bank admits the next chord immediately.
+    static let tonicBankCount = 3
+    private var tonicLevels = Array(repeating: Float(0), count: tonicBankCount)
+    private var tonicBank: Int?
+    private var tonicFade: (start: Double, duration: Double, from: [Float], to: [Float])?
+    private struct TonicNoteIntent: Equatable {
         let root: Int
         let velocity: Float
         let voicing: TonicVoicing
@@ -335,66 +334,124 @@ final class ExternalInstrumentRack {
             }
         }
     }
-    private var tonicIntents: [TonicNoteIntent?] = [nil, nil]
+    private var tonicIntents = Array<TonicNoteIntent?>(repeating: nil, count: tonicBankCount)
     private var tonicPending: (intent: TonicNoteIntent, seconds: Double)?
-    private var tonicTimer:Timer?
-    deinit {tonicTimer?.invalidate()}
-    func crossfadeTonic(root:Int,velocity:Float,seconds:Double,voicing:TonicVoicing) {
-        guard let banks=voices[15]?.parallel,banks.count==2,(0..<12).contains(root),seconds.isFinite else{return}
+    private var tonicTimer: Timer?
+    deinit { tonicTimer?.invalidate() }
+
+    func crossfadeTonic(root: Int, velocity: Float, seconds: Double, voicing: TonicVoicing) {
+        guard let banks = voices[15]?.parallel, banks.count == Self.tonicBankCount,
+              (0..<12).contains(root), seconds.isFinite, velocity.isFinite else { return }
         let intent = TonicNoteIntent(root: root, velocity: velocity, voicing: voicing)
-        if tonicFade != nil { tonicPending = (intent, seconds); return }
-        guard tonicRoot != root || activeTonicVoicing != voicing else{return}
-        let bank=tonicBank==0 ? 1:0
-        banks[bank].panic();banks[bank].output.outputVolume=0
-        tonicIntents[bank] = intent
-        intent.trigger(in: banks[bank])
+        if let playing = tonicIntents.firstIndex(of: intent) {
+            let targetChanged = tonicBank != playing || tonicPending != nil
+            tonicPending = nil
+            if targetChanged { selectTonicBank(playing, seconds: seconds) }
+            return
+        }
+        if let idle = tonicLevels.firstIndex(of: 0) {
+            tonicPending = nil
+            let starting = tonicLevels.allSatisfy { $0 == 0 }
+            banks[idle].panic()
+            banks[idle].output.outputVolume = 0
+            tonicIntents[idle] = intent
+            intent.trigger(in: banks[idle])
+            selectTonicBank(idle, seconds: starting ? min(seconds, 0.35) : seconds)
+            return
+        }
+        // A fourth request during an overlap gets the quietest bank. Release
+        // that bank briefly before reuse so no audible notes are cut mid-wave.
+        let alreadyReclaiming = tonicPending != nil
+        tonicPending = (intent, seconds)
+        if alreadyReclaiming { return }
+        let quietest = tonicLevels.indices.min { tonicLevels[$0] < tonicLevels[$1] }!
+        var target = tonicLevels
+        target[quietest] = 0
+        let currentPower = tonicLevels.reduce(0) { $0 + $1 * $1 }
+        let remainingPower = target.reduce(0) { $0 + $1 * $1 }
+        let normalization = remainingPower > 0 ? sqrt(currentPower / remainingPower) : 1
+        target = target.map { $0 * normalization }
+        beginTonicFade(target, seconds: 0.05)
+    }
+
+    private func selectTonicBank(_ bank: Int, seconds: Double) {
         tonicBank = bank
-        tonicRoot = root
-        activeTonicVoicing = voicing
-        var target:[Float]=[0,0];target[bank]=1
-        beginTonicFade(target,seconds:seconds)
+        var target = Array(repeating: Float(0), count: Self.tonicBankCount)
+        target[bank] = 1
+        beginTonicFade(target, seconds: seconds)
     }
-    private func beginTonicFade(_ target:[Float],seconds:Double) {
-        tonicFade=(ProcessInfo.processInfo.systemUptime,max(0.05,min(20,seconds)),tonicLevels,target)
-        if tonicTimer==nil {
-            let timer=Timer(timeInterval:1.0/120,repeats:true){[weak self] _ in self?.advanceTonicFade(to:ProcessInfo.processInfo.systemUptime)}
-            RunLoop.main.add(timer,forMode:.common);tonicTimer=timer
+
+    private func beginTonicFade(_ target: [Float], seconds: Double) {
+        let duration = seconds.isFinite ? max(0.05, min(20, seconds)) : 0.35
+        tonicFade = (ProcessInfo.processInfo.systemUptime, duration, tonicLevels, target)
+        if tonicTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+                self?.advanceTonicFade(to: ProcessInfo.processInfo.systemUptime)
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            tonicTimer = timer
         }
     }
-    func stopTonic(root:Int,seconds:Double) {
-        tonicPending=nil;tonicRoot=nil;tonicBank=nil;beginTonicFade([0,0],seconds:seconds)
+
+    func stopTonic(seconds: Double) {
+        tonicPending = nil
+        tonicBank = nil
+        beginTonicFade(Array(repeating: 0, count: Self.tonicBankCount), seconds: seconds)
     }
-    func advanceTonicFade(to time:Double) {
-        guard let fade=tonicFade else{return}
-        let t=Float(max(0,min(1,(time-fade.start)/fade.duration)))
-        // Smoothstep blends powers before conversion to equal-power bank gains.
-        let f=t*t*(3-2*t)
-        tonicLevels=zip(fade.from,fade.to).map{sqrt(max(0,$0*$0*(1-f)+$1*$1*f))}
+
+    func advanceTonicFade(to time: Double) {
+        guard let fade = tonicFade else { return }
+        let t = Float(max(0, min(1, (time - fade.start) / fade.duration)))
+        let f = t * t * (3 - 2 * t)
+        tonicLevels = zip(fade.from, fade.to).map { sqrt(max(0, $0 * $0 * (1 - f) + $1 * $1 * f)) }
         restoreTonicLevels()
-        if t>=1 {
-            tonicFade=nil;tonicTimer?.invalidate();tonicTimer=nil
-            if let banks = voices[15]?.parallel, banks.count == 2 {
-                for i in banks.indices where tonicLevels[i] == 0 {
-                    banks[i].panic()
-                    tonicIntents[i] = nil
-                }
-            }
-            if let pending = tonicPending {
-                tonicPending = nil
-                let intent = pending.intent
-                crossfadeTonic(root: intent.root, velocity: intent.velocity, seconds: pending.seconds, voicing: intent.voicing)
+        guard t >= 1 else { return }
+        tonicFade = nil
+        tonicTimer?.invalidate()
+        tonicTimer = nil
+        if let banks = voices[15]?.parallel, banks.count == Self.tonicBankCount {
+            for i in banks.indices where tonicLevels[i] == 0 {
+                banks[i].panic()
+                tonicIntents[i] = nil
             }
         }
+        if let pending = tonicPending {
+            tonicPending = nil
+            let intent = pending.intent
+            crossfadeTonic(root: intent.root, velocity: intent.velocity, seconds: pending.seconds, voicing: intent.voicing)
+        }
     }
-    func advanceTonicOffline(seconds:Double){if var fade=tonicFade {fade.start-=seconds;tonicFade=fade;advanceTonicFade(to:ProcessInfo.processInfo.systemUptime)}}
-    private func restoreTonicLevels(){
-        guard let banks=voices[15]?.parallel,banks.count==2 else{return}
-        for i in 0..<2 {banks[i].output.outputVolume = tonicLevels[i] * 0.4}
+
+    func advanceTonicOffline(seconds: Double) {
+        if var fade = tonicFade {
+            fade.start -= seconds
+            tonicFade = fade
+            advanceTonicFade(to: ProcessInfo.processInfo.systemUptime)
+        }
     }
-    private func resetTonicFade(){tonicTimer?.invalidate();tonicTimer=nil;tonicFade=nil;tonicPending=nil;tonicBank=nil;tonicRoot=nil;activeTonicVoicing=nil;tonicIntents=[nil,nil];tonicLevels=[0,0];restoreTonicLevels()}
+
+    private func restoreTonicLevels() {
+        guard let banks = voices[15]?.parallel, banks.count == Self.tonicBankCount else { return }
+        for i in banks.indices { banks[i].output.outputVolume = tonicLevels[i] * 0.4 }
+    }
+
+    private func resetTonicFade() {
+        tonicTimer?.invalidate()
+        tonicTimer = nil
+        tonicFade = nil
+        tonicPending = nil
+        tonicBank = nil
+        tonicIntents = Array(repeating: nil, count: Self.tonicBankCount)
+        tonicLevels = Array(repeating: 0, count: Self.tonicBankCount)
+        restoreTonicLevels()
+    }
     #if DEBUG
     var debugTonicLevels:[Float]{tonicLevels}
-    var debugTonicRoot:Int?{tonicRoot}
+    var debugTonicRoot: Int? { tonicBank.flatMap { tonicIntents[$0]?.root } }
+    var debugTonicVelocity: Int? {
+        guard let bank = tonicBank, let intent = tonicIntents[bank] else { return nil }
+        return Int((intent.velocity * 127).rounded())
+    }
     var debugTonicPitches: [Int] {
         guard let bank = tonicBank, let voices = voices[15]?.parallel, voices.indices.contains(bank) else { return [] }
         return voices[bank].pitches.values.map(Int.init).sorted()
@@ -1385,7 +1442,7 @@ final class ExternalInstrumentRack {
     /// Reloaded samplers have lost their voices. Replay only intent still owned
     /// by the same unit; a successful replacement must not inherit old notes.
     private func replayNotes() {
-        if let banks = voices[15]?.parallel, banks.count == 2 {
+        if let banks = voices[15]?.parallel, banks.count == Self.tonicBankCount {
             for index in banks.indices {
                 banks[index].panic()
                 tonicIntents[index]?.trigger(in: banks[index])

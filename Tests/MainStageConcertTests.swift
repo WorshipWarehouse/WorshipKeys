@@ -170,6 +170,15 @@ import Foundation
         assert(inheritedPlan.document.sources.map(\.role)==[.instrument,.sharedBus,.master,.instrument,.instrument])
         assert(inheritedPlan.document.sources[1].components!.allSatisfy{$0.scope == .sharedBus && $0.destination == .sourceArchive})
         let inheritedPatch=try inheritedPlan.assemble();assert(inheritedPatch.deconstruction!.sources.compactMap(\.destinationLayerID).count==3)
+        setenv("STAGEKEYS_DATA_DIR", root.appendingPathComponent("automatic-concert").path, 1)
+        let batch = PerformanceStore()
+        let count = batch.setlist.patches.count
+        batch.importSelectedSources([concert], as: .mainStage)
+        for _ in 0..<2000 where batch.isImportingSources { try await Task.sleep(nanoseconds: 10_000_000) }
+        let patches = Array(batch.setlist.patches.dropFirst(count))
+        assert(!batch.isImportingSources && patches.count == 2, batch.libraryImportProgress ?? "Concert batch did not complete")
+        assert(Set(patches.map(\.name)) == ["First · Imported", "Second · Imported"], "\(patches.map(\.name))")
+        setenv("STAGEKEYS_DATA_DIR", root.path, 1)
         print("PASS concert hierarchy: explicit alternatives, inherited scopes, master/bus exclusion, unchanged original CSTs/archive hashes, malformed alternative reporting, aliases, stale preview, copy limits, cancellation, depth refusal, partial missing-CST conversion/native audio, declaration hashes, persistence, unsafe-reference refusal and repair retry")
     }
 }

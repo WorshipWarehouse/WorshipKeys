@@ -45,8 +45,19 @@ import { buildParamMap } from %s;
 import { parseNs4Preset } from %s;
 import { readNsmp, readNsmpZones, decodeNsmp } from %s;
 import { encodeWav } from %s;
+import { resolveFactory } from %s;
 import { join } from 'node:path';
 const bytes = new Uint8Array(readFileSync(process.argv[2]));
+function dependencies(layers) {
+  const choices = new Map();
+  for (const layer of layers) {
+    const ext = layer.kind === 'piano' ? 'npno' : layer.kind === 'synth' && layer.source === 'samples' ? 'nsmp4' : null;
+    const name = ext === 'npno' ? layer.pianoModelName : layer.sample?.name;
+    const match = ext && name ? resolveFactory(name, ext) : null;
+    if (match) choices.set(ext + '/' + name, { name, filename: match.filename });
+  }
+  return [...choices.values()];
+}
 const sampleOutput = process.argv[4];
 const preset = sampleOutput ? null : parseNs4Preset(bytes);
 if (sampleOutput) {
@@ -87,16 +98,16 @@ if (sampleOutput) {
   }));
   if (!layers.length) throw new Error('The preset does not contain supported engine sections.');
   const program = { parsed: true, kind: 'preset', activeScene: 'I', layers, preset };
-  writeFileSync(process.argv[3], JSON.stringify({ program, parameters: [] }));
+  writeFileSync(process.argv[3], JSON.stringify({ program, parameters: [], factoryDependencies: dependencies(program.layers) }));
 } else {
   const { bytes: original, ...program } = ns4Codec.decode(bytes);
   if (!program.parsed || program.kind !== 'program' || !program.layers?.length)
     throw new Error('OpenNord did not recover independently controllable Stage 4 sections.');
   if (Buffer.compare(Buffer.from(original), Buffer.from(bytes))) throw new Error('Decoder changed source bytes.');
   const parameters = decodeAllParams(bytes, buildParamMap());
-  writeFileSync(process.argv[3], JSON.stringify({ program, parameters }));
+  writeFileSync(process.argv[3], JSON.stringify({ program, parameters, factoryDependencies: dependencies(program.layers) }));
 }
-''' % (module('codec.ts'), module('coverage.ts'), module('maps.ts'), module('preset.ts'), module('nsmp.ts'), module('wav.ts')))
+''' % (module('codec.ts'), module('coverage.ts'), module('maps.ts'), module('preset.ts'), module('nsmp.ts'), module('wav.ts'), json.dumps(str(fork / 'src/lib/device/factory.ts'))))
         subprocess.run([str(esbuild), str(entry), '--bundle', '--platform=node', '--format=esm',
                         '--log-level=warning', '--outfile=' + str(executable)], check=True)
         arguments = ['node', str(executable), str(source), str(decoded)]

@@ -139,7 +139,61 @@ enum NordProgram {
             try fail("The Nord program report exceeds the 16 MB limit.")
         }
     }
-    static func preview(_ bytes:Data,archiveID:String,replacements:[String:String]=[:],entries:[LibrarySound]=[],effects:[String:Set<String>]=[:])throws->Preview {
+    struct FactoryDependency: Equatable, Decodable {
+        let name: String
+        let filename: String
+    }
+
+    static func factoryDependencies(in bytes: Data) throws -> [FactoryDependency] {
+        struct Hints: Decodable { let factoryDependencies: [FactoryDependency]? }
+        let hints = try JSONDecoder().decode(Hints.self, from: bytes).factoryDependencies ?? []
+        return Array(hints.prefix(16)).filter { hint in
+            let file = URL(fileURLWithPath: hint.filename)
+            return !hint.name.isEmpty && hint.filename.utf8.count <= 200 && hint.filename == file.lastPathComponent &&
+                !hint.filename.contains("\\") && !hint.filename.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+                ["npno", "nsmp4"].contains(file.pathExtension.lowercased()) &&
+                normalizedAssetName(hint.name) == normalizedAssetName(file.deletingPathExtension().lastPathComponent)
+        }
+    }
+
+    static func matchBundleAsset(reference: String, installed: [String: String]) -> String? {
+        let piano = reference.hasPrefix("Nord piano model ")
+        guard (piano || reference.hasPrefix("Nord sample ")), let dot = reference.range(of: " · ") else { return nil }
+        let name = normalizedAssetName(String(reference[dot.upperBound...]))
+        func versionStem(_ name: String) -> String? {
+            guard let space = name.lastIndex(of: "_") else { return nil }
+            let version = name[name.index(after: space)...].split(separator: ".", omittingEmptySubsequences: false)
+            guard version.count == 2, version.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
+            return String(name[..<space])
+        }
+        let matches = installed.compactMap { file, id -> String? in
+            let url = URL(fileURLWithPath: file)
+            let ext = url.pathExtension.lowercased()
+            guard piano ? ext == "npno" : ["nsmp", "nsmp3", "nsmp4"].contains(ext) else { return nil }
+            let stem = normalizedAssetName(url.deletingPathExtension().lastPathComponent)
+            guard stem == name || (versionStem(name) == nil && versionStem(stem) == name) else { return nil }
+            return id
+        }
+        let unique = Set(matches)
+        return unique.count == 1 ? unique.first : nil
+    }
+
+    private static func normalizedAssetName(_ name: String) -> String {
+        name.split(whereSeparator: { $0.isWhitespace || $0 == "_" }).joined(separator: "_").lowercased()
+    }
+
+    static func alternateScene(in bytes: Data) throws -> String? {
+        let envelope = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+        guard let program = envelope?["program"] as? [String: Any], program["kind"] as? String == "program",
+              let layers = program["layers"] as? [[String: Any]],
+              layers.contains(where: { layer in
+                  guard let first = layer["enabled"] as? Bool, let second = layer["enabledSceneII"] as? Bool else { return false }
+                  return first != second
+              }) else { return nil }
+        return program["activeScene"] as? String == "II" ? "I" : "II"
+    }
+
+    static func preview(_ bytes:Data,archiveID:String,replacements:[String:String]=[:],entries:[LibrarySound]=[],effects:[String:Set<String>]=[:],sceneOverride:String?=nil)throws->Preview {
         guard bytes.count<=16_000_000,
               let envelope=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],
               envelope["schema"] as? String==schema,envelope["model"] as? String=="ns4",
@@ -159,7 +213,7 @@ enum NordProgram {
         guard kind == "program" || presetExtensions.contains(sourceExtension) else { try fail("Invalid Nord preset source type.") }
         let originalName = kind == "preset" ? "preset." + sourceExtension : "program.ns4p"
         let hash=AssetDigest.sha256(original),envelopeHash=AssetDigest.sha256(bytes)
-        let scene=program["activeScene"] as? String ?? "I"
+        let scene = sceneOverride ?? (program["activeScene"] as? String ?? "I")
         guard ["I","II"].contains(scene) else{try fail("Unknown Nord scene; no activation state was guessed.")}
         var sources:[PerformanceDeconstruction.Source]=[],layers:[String:Layer]=[:],definitions:[PerformanceDeconstruction.Definition]=[]
         var identities=Set<String>(),organInputs:[String]=[],rotaryInputs:[String]=[]
@@ -247,13 +301,20 @@ enum NordProgram {
                                 prepared.channelSettings.eqEnabled=mapping.effect.enabled
                                 prepared.channelSettings.equalizer=(0..<8).map{index in EQBand(frequency:values[index*3],gain:values[index*3+1],q:values[index*3+2])}
                                 destination = .equalizer
+                            } else if audioSlot < prepared.effects.count {
+                                prepared.effects[audioSlot] = mapping.effect
+                                destination = .audioSlot(audioSlot)
+                                audioSlot += 1
                             } else {
-                                guard audioSlot<3 else{try fail("Choose at most three audio-effect approximations per Nord section. No processor was discarded.")}
-                                prepared.effects[audioSlot]=mapping.effect;destination = .audioSlot(audioSlot);audioSlot+=1
+                                var rack = prepared.importedRack ?? prepared.external?.nativeSampler?.rack ?? ImportedRack()
+                                destination = .rackEffect(rack.effects.count)
+                                rack.effects.append(mapping.effect)
+                                guard rack.validate() else { try fail("The Nord effect chain exceeds the native rack capacity.") }
+                                prepared.importedRack = rack
                             }
                         }
                         parameters=try correlatedParameters(sourceEffect,effect:mapping.effect)
-                        let detail=(active ? "Explicitly selected native approximation. ":"Available native approximation; not selected for playback. ")+mapping.detail+" Original processor order is retained in this report; native dedicated EQ order/response may differ. Morph assignments remain archive-only."
+                        let detail=(active ? "Applied native approximation. ":"Available native approximation; not selected for playback. ")+mapping.detail+" Original processor order is retained in this report; native dedicated EQ order/response may differ. Morph assignments remain archive-only."
                         try add(key,key,.processor,.approximated,detail,parameters,destination)
                         componentRecords[componentRecords.count-1].effect=mapping.effect
                     } else {
@@ -441,6 +502,52 @@ extension NordProgram {
 }
 
 #if os(macOS)
+/// The decoder can suggest exact public catalog basenames. Ignore arbitrary URLs
+/// in imported files and allow redirects only within Nord's public hosts.
+final class NordFactoryDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    fileprivate static let byteLimit = 512_000_000
+    let cancellation: NordNative.Cancellation
+    init(cancellation: NordNative.Cancellation) { self.cancellation = cancellation }
+
+    static func allowed(_ url: URL?) -> Bool {
+        guard let url, url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443 else { return false }
+        return ["www.nordkeyboards.com", "assets.nordkeyboards.com"].contains(url.host ?? "")
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.allowed(request.url) ? request : nil)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        if cancellation.requested || totalBytesWritten > Self.byteLimit || totalBytesExpectedToWrite > Self.byteLimit {
+            downloadTask.cancel()
+        }
+    }
+
+    static func fetch(_ filename: String, to destination: URL, cancellation: NordNative.Cancellation) async throws {
+        let base = URL(string: "https://www.nordkeyboards.com/wt/api/main/v1/file/from_file_name/")!
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 100
+        let session = URLSession(configuration: configuration, delegate: NordFactoryDownload(cancellation: cancellation), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (file, response) = try await session.download(from: base.appendingPathComponent(filename))
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard !cancellation.requested else { throw CancellationError() }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, allowed(http.url),
+              let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (44...Self.byteLimit).contains(size) else {
+            throw NordBundle.Failure(reason: "Nord's catalog download was unavailable or too large.")
+        }
+        try FileManager.default.moveItem(at: file, to: destination)
+    }
+}
+
 /// Opt-in bridge to a locally installed decoder. The app never downloads or
 /// bundles it, and an imported file cannot choose the executable.
 enum LocalNordProgramDecoder {

@@ -171,6 +171,36 @@ enum NordBundle {
         let identity=AssetDigest.sha256(dir.bytes+data+Data(String(reader.size).utf8))
         return (Preview(sourceName:reader.sourceName,identity:identity,sourceBytes:reader.size,entries:dir.entries,programs:manifest.programs),dir)
     }
+    struct StagedImport {
+        let files: [URL]
+        let dependenciesByProgram: [URL: [URL]]
+    }
+
+    static func stageImport(_ url: URL, to folder: URL, cancelled: @escaping () -> Bool) throws -> StagedImport {
+        let reader = try Reader(url, cancelled: cancelled)
+        let (preview, directory) = try inspect(reader)
+        let programs = Set(preview.programs.map(\.name))
+        let instruments = Set(preview.programs.flatMap(\.dependencies))
+        let selected = preview.entries.filter { entry in
+            let ext = URL(fileURLWithPath: entry.name).pathExtension.lowercased()
+            return instruments.contains(entry.name) && ["npno", "nsmp", "nsmp3", "nsmp4"].contains(ext)
+        } + preview.entries.filter { programs.contains($0.name) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let files = try selected.enumerated().map { index, entry in
+            if cancelled() { throw CancellationError() }
+            let member = folder.appendingPathComponent(String(index), isDirectory: true)
+            try FileManager.default.createDirectory(at: member, withIntermediateDirectories: false)
+            let file = member.appendingPathComponent(URL(fileURLWithPath: entry.name).lastPathComponent)
+            try reader.payload(entry, before: directory.offset).write(to: file)
+            return file
+        }
+        let byName = Dictionary(uniqueKeysWithValues: zip(selected.map(\.name), files))
+        let dependencies = Dictionary(uniqueKeysWithValues: preview.programs.compactMap { program in
+            byName[program.name].map { ($0, program.dependencies.compactMap { byName[$0] }) }
+        })
+        return StagedImport(files: files, dependenciesByProgram: dependencies)
+    }
+
     static func piano(_ name:String,from url:URL,preview:Preview,cancelled:@escaping ()->Bool={false})throws->Data {
         let reader=try Reader(url,cancelled:cancelled)
         let (current,dir)=try inspect(reader)

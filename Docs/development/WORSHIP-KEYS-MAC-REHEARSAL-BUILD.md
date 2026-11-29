@@ -71,3 +71,41 @@ Panic left the tonic off.
 The full release qualification remains open. Private vendor fixtures,
 physical chord transitions under playing load, USB reconnect, calibrated
 latency, and prolonged live soak need separate evidence before Sunday use.
+
+## Build 73 rehearsal verification
+
+The Mac performance workspace uses the full window width. The top controls
+use the available space for the mode selector and Master fader. The snapshot
+buttons grow across the rack, with Capture and keyboard controls kept visible
+at the right edge. The verification window showed all five snapshots at
+1920 × 1080. The far-right snapshot recalled and Notes opened in full screen.
+
+The unsigned universal Mac and iOS Simulator release artifact gates passed.
+The default native regression plan completed with 175 passes, 13 optional
+fixture skips, and zero failures. The suite reused the build 72 verification
+core because build 73 changes the performance view and build number. That view
+is outside the verification core.
+
+On an isolated generated show, the running Mac app selected AudioBox USB 96
+at 48 kHz and 512 frames. The 30-second software output tap captured the pad
+and screen-keyboard sequence. Peak was approximately −42.9 dBFS. There were
+zero clipped or non-finite samples, and the final second after Panic was
+silent. This capture establishes app output on the selected route.
+
+The existing rehearsal show preflight found six saved instrument references,
+all present. Its saved buffer preference was 128 frames. An offline pass
+loaded the show and rendered both patches with active local sound. Four
+saved patches had no active local sound. The saved rehearsal show and its
+library were read in place. The playback check used an isolated session.
+
+The highest-priority outstanding gates are the Alesis and AudioBox soundcheck
+with the actual service show, calibrated wired MIDI-to-audio latency and an
+eight-hour soak ([#37](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/37)).
+Clean-Mac installation and release evidence remain open
+([#39](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/39)).
+The current layout and snapshot checks contribute evidence to
+[#26](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/26) and
+[#27](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/27).
+GitHub Actions on the hardware qualification PR reported a billing or
+spending-limit block before jobs started
+([run](https://github.com/WorshipWarehouse/UniversalWorshipKeys/actions/runs/44582768184)).

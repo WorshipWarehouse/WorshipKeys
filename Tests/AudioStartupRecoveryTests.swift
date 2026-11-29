@@ -249,7 +249,7 @@ import AVFoundation
         store.setTonicInstrument(TestFixtures.padSound())
         store.toggleTonic(7)
         store.metronome = true
-        assert(store.tonic == 7 && store.audio.externalRack!.debugTonicPitches == [43, 50, 55])
+        assert(store.tonic == 7 && store.audio.externalRack!.debugTonicPitches == [43])
         store.save()
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["STAGEKEYS_DATA_DIR"]!)
         let saved = try Data(contentsOf: root.appendingPathComponent("setlist.json"))
@@ -274,7 +274,7 @@ import AVFoundation
         store.audio.debugStartFailure = nil
         store.start()
         assert(store.started && store.audio.running && store.tonic == 7 && store.metronome)
-        assert(rack.debugTonicPitches == [43, 50, 55] && rack.debugNoteIntentCount(15) == 3)
+        assert(rack.debugTonicPitches == [43] && rack.debugNoteIntentCount(15) == 1)
         store.audio.metronome(false, settings: store.metronomeSettings)
         assert((try! energy(store)) > 0.001, "The retained pad must actually render after manual retry")
 
@@ -282,7 +282,7 @@ import AVFoundation
         simulateEngineStop(store)
         NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: nil)
         wait("A recovered route should resume the retained pad") { store.started && store.audio.running }
-        assert(store.tonic == 7 && rack.debugTonicPitches == [43, 50, 55])
+        assert(store.tonic == 7 && rack.debugTonicPitches == [43])
         store.audio.metronome(false, settings: store.metronomeSettings)
         assert((try! energy(store)) > 0.001)
 

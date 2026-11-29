@@ -1017,7 +1017,7 @@ struct PerformanceDeconstruction: Codable, Equatable {
     }
     enum ComponentKind:String,Codable {case instrument,sampleMapping,stripSettings,midi,processor,routing,sourceParameters}
     enum Destination:Codable,Equatable {
-        case instrumentDefinition,strip,equalizer,compressor,audioSlot(Int),sourceArchive
+        case instrumentDefinition,strip,equalizer,compressor,audioSlot(Int),rackEffect(Int),sourceArchive
         var title:String {
             switch self {
             case .instrumentDefinition:return "Instrument definition"
@@ -1025,10 +1025,17 @@ struct PerformanceDeconstruction: Codable, Equatable {
             case .equalizer:return "Dedicated EQ"
             case .compressor:return "Dedicated compressor"
             case .audioSlot(let index):return "Audio slot \(index+1)"
+            case .rackEffect(let index):return "Rack effect \(index+1)"
             case .sourceArchive:return "Source archive only"
             }
         }
-        var valid:Bool {if case .audioSlot(let index)=self {return (0..<3).contains(index)};return true}
+        var valid:Bool {
+            switch self {
+            case .audioSlot(let index): return (0..<3).contains(index)
+            case .rackEffect(let index): return (0..<12).contains(index)
+            default: return true
+            }
+        }
     }
     struct Component:Codable,Equatable,Identifiable {
         var id:String

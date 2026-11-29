@@ -52,6 +52,11 @@ import zlib
         let embedded=try NordBundle.piano("Piano/Original.npno",from:source,preview:preview)
         assert(embedded==piano)
         assert(try! Data(contentsOf:source)==bytes)
+        let staged = try NordBundle.stageImport(source, to: root.appendingPathComponent("Staged Bundle"), cancelled: { false })
+        assert(staged.files.map(\.pathExtension) == ["npno", "ns4p"])
+        assert(staged.dependenciesByProgram[staged.files[1]] == [staged.files[0]])
+        let stagedBytes = try staged.files.map { try Data(contentsOf: $0) }
+        assert(stagedBytes == [piano, program])
         let converted=try NordNative.preview(embedded);assert(converted.zones.count==6)
         // Atomically replacing the URL after validation must not switch the open
         // reader to different bytes while retaining the earlier fingerprint.

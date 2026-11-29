@@ -496,14 +496,16 @@ struct Snapshot: Codable, Identifiable {
     var noteText: String { note ?? "" }
 }
 enum TonicVoicing: String, Codable, CaseIterable, Identifiable {
-    case open, major, minor
+    case open, major, minor, rootOnly
 
+    static let defaultVoicing: Self = .rootOnly
     var id: Self { self }
     var title: String {
         switch self {
         case .open: "Open Fifth"
         case .major: "Major"
         case .minor: "Minor"
+        case .rootOnly: "Root Only"
         }
     }
     var intervals: [Int] {
@@ -511,6 +513,7 @@ enum TonicVoicing: String, Codable, CaseIterable, Identifiable {
         case .open: [0, 7, 12]
         case .major: [0, 7, 12, 16]
         case .minor: [0, 7, 12, 15]
+        case .rootOnly: [0]
         }
     }
 }

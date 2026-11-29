@@ -70,13 +70,28 @@ import Foundation
         setenv("STAGEKEYS_DATA_DIR", root.appendingPathComponent("automatic-nord").path, 1)
         let automatic = PerformanceStore()
         let prior = automatic.patch.id
+        let count = automatic.setlist.patches.count
         automatic.inspectNordProgram(automaticFile,automaticEffects:true,createPatch:true)
-        guard let automaticPatch = automatic.setlist.patches.last, automaticPatch.id != prior else {
-            fatalError(automatic.message ?? "Automatic Nord import did not add a patch")
-        }
+        let scenes = Array(automatic.setlist.patches.dropFirst(count))
+        assert(scenes.count == 2, automatic.message ?? "Automatic Nord import did not add both distinct scenes")
         assert(automatic.patch.id == prior && automatic.message == nil)
-        assert(automaticPatch.layers[0].effects.contains { $0.kind == 13 && $0.enabled })
-        assert(automaticPatch.layers.allSatisfy { !$0.loaded })
+        assert(scenes.map(\.name) == ["Generated Nord Setup · Scene II", "Generated Nord Setup · Scene I"])
+        assert(scenes[0].layers[2].muted && !scenes[1].layers[2].muted)
+        assert(scenes.allSatisfy { $0.layers[0].effects.contains { $0.kind == 13 && $0.enabled } })
+        assert(scenes.allSatisfy { $0.layers.allSatisfy { !$0.loaded } })
+        assert(scenes[0].deconstruction?.sourceArchiveID == scenes[1].deconstruction?.sourceArchiveID)
+        let embedded = ["Generated_Grand_XL_6.1.npno": "installed-piano"]
+        assert(NordProgram.matchBundleAsset(reference: "Nord piano model 123 · Generated Grand XL", installed: embedded) == "installed-piano")
+        assert(NordProgram.matchBundleAsset(reference: "Nord piano model 123 · Generated Grand XL 6.2", installed: embedded) == nil)
+        assert(NordProgram.matchBundleAsset(reference: "Nord piano model 123 · Generated Grand XL", installed: embedded.merging(["Generated Grand XL 6.2.npno": "other"]) { $1 }) == nil)
+        var downloadEnvelope = envelope
+        downloadEnvelope["factoryDependencies"] = [
+            ["name": "Generated Exact 6.1", "filename": "Generated_Exact_6.1.npno"],
+            ["name": "Generated Exact 6.1", "filename": "Unrelated.npno"],
+            ["name": "Other", "filename": "../Other.nsmp4"]
+        ]
+        let hints = try NordProgram.factoryDependencies(in: encoded(downloadEnvelope))
+        assert(hints.map(\.filename) == ["Generated_Exact_6.1.npno"])
         setenv("STAGEKEYS_DATA_DIR", root.path, 1)
         let repeatPlan=try NordProgram.preview(bytes,archiveID:archive).plan
         assert(repeatPlan.document==plan.document && repeatPlan.preparedLayers==plan.preparedLayers)

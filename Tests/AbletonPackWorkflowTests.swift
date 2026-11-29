@@ -88,6 +88,16 @@ import zlib
         }
         assert(!automatic.libraryImportBusy && automatic.setlist.patches.count == automaticCount + 1, automatic.libraryImportProgress ?? "Automatic pack did not add a patch")
         assert(automatic.patch.layers.filter(\.loaded).count == 2 && automatic.message == nil)
+        setenv("STAGEKEYS_DATA_DIR",root.appendingPathComponent("automatic-batch-ableton").path,1)
+        let batch = PerformanceStore()
+        let prior = batch.patch.id
+        let batchCount = batch.setlist.patches.count
+        batch.importSelectedSources([file], as: .ableton)
+        for _ in 0..<2000 where batch.isImportingSources { try await Task.sleep(nanoseconds: 10_000_000) }
+        let alternatives = Array(batch.setlist.patches.dropFirst(batchCount))
+        assert(!batch.isImportingSources && alternatives.count == 2, batch.libraryImportProgress ?? "Pack batch did not complete")
+        assert(alternatives.allSatisfy { $0.layers.filter(\.loaded).count == 2 })
+        assert(batch.patch.id == prior, "Automatic import must not interrupt the current patch")
         setenv("STAGEKEYS_DATA_DIR",root.path,1)
         // Same selected XML in a different parent pack must never reuse these sounds.
         var changed=wave;changed[changed.count-1] ^= 1

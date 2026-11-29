@@ -3,10 +3,9 @@ import UniformTypeIdentifiers
 
 struct SoundImportView:View {
     @EnvironmentObject private var store:PerformanceStore
-    private enum ImportChoice { case file, library, samples, mainStage, mainStageSamples, nordProgram, ableton, abletonSamples, backup }
+    private enum ImportChoice { case file, mainStage, mainStageSamples, nordProgram, ableton }
     @State private var choosing=false
     @State private var choice:ImportChoice = .file
-    @State private var pending:URL?
     @State private var status:String?
     @State private var stripSelection:Set<String>?
     @State private var nordStripSelection:Set<String>?
@@ -31,7 +30,7 @@ struct SoundImportView:View {
                         Text(entry.name+": "+(entry.issue ?? "Unavailable alternative")).font(.caption).foregroundStyle(.secondary)
                     }
                     Text("The complete original concert is retained. Review instruments and processing before conversion; selecting a performance does not change the current patch.").font(.caption)
-                    Button("Review Selected Performance") {store.prepareMainStageConcert(concertSelection,convertAfterDiscovery:true,createPatch:true)}.buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy || !preview.inventory.performances.contains{$0.id==concertSelection})
+                    Button("Review Selected Performance") {store.prepareMainStageConcert(concertSelection,convertAfterDiscovery:true,createPatch:true)}.buttonStyle(StageButtonStyle()).disabled(store.isImportingSources || !preview.inventory.performances.contains{$0.id==concertSelection})
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
         }.onChange(of:store.mainStageConcertPreview?.id){_ in concertSelection=""}
@@ -78,7 +77,7 @@ struct SoundImportView:View {
                     ForEach(Array(plan.document.findings.enumerated()),id:\.offset){_,note in Text(note).font(.caption).foregroundStyle(.secondary)}
                     ReviewedSharedHallControls(plan:plan,reviewSource:.ableton)
                     Text("Choose 1–15 instruments. Omitted source metadata is retained; tonic slots are separate.").font(.caption)
-                    Button("Create Patch with Reviewed Ableton Strips") {store.assembleAbletonStrips(including:abletonSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(abletonSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
+                    Button("Create Patch with Reviewed Ableton Strips") {store.assembleAbletonStrips(including:abletonSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.isImportingSources || !(1...15).contains(abletonSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
         }
@@ -114,7 +113,7 @@ struct SoundImportView:View {
                     Text("Choose up to three native audio effects per section; EQ uses its dedicated controls. Unselected processors remain archived. These are explicit approximations, not verified Nord sound matches.").font(.caption)
                     ReviewedSharedGraphControls(plan:preview.plan,reviewSource:.nord)
                     ReviewedSharedHallControls(plan:preview.plan,reviewSource:.nord)
-                    Button("Create Patch with Reviewed Nord Sections") {store.assembleNordProgram(including:nordStripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(nordStripSelection?.count ?? preview.plan.document.sources.filter{$0.role == .instrument}.count))
+                    Button("Create Patch with Reviewed Nord Sections") {store.assembleNordProgram(including:nordStripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.isImportingSources || !(1...15).contains(nordStripSelection?.count ?? preview.plan.document.sources.filter{$0.role == .instrument}.count))
                 }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))
             }
         }
@@ -141,22 +140,25 @@ struct SoundImportView:View {
 
                 Text("IMPORT FROM").font(StageTheme.font(11,weight:.bold)).tracking(1.2).foregroundStyle(.secondary)
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:12),GridItem(.flexible(),spacing:12)],spacing:12) {
-                    ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Concert, patch or channel strip · automatically match supported effects",accent:StageTheme.selected){choice = .mainStage;choosing=true}
-                    ImportSourceCard(icon:"waveform.badge.plus",title:"Instrument File",detail:"StageKeys Sampler, EXS, AUPRESET, experimental Nord NPNO/Stage 4 bundle or decoded UWKNORD program, audio file or supported sound bank · select several audio files at once",accent:StageTheme.colors[1]){choice = .file;choosing=true}
-                    ImportSourceCard(icon:"folder.badge.plus",title:"Sampler Folder",detail:"Scan a folder for EXS and AUPRESET instruments with their original samples",accent:StageTheme.colors[2]){choice = .library;choosing=true}
-                    ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton",detail:"ALP pack, ALS, ADG or ADV · selective sampler sources with original hierarchy and compatibility notes",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
-                    ImportSourceCard(icon:"pianokeys.inverse",title:"Nord Program",detail:"Stage 4 program · apply known effects and retain missing instruments in the report",accent:StageTheme.colors[4]){choice = .nordProgram;choosing=true}
-                    ImportSourceCard(icon:"shippingbox.fill",title:"Sound Pack",detail:"Install a personal StageKeys pack or a separately downloaded sound library",accent:StageTheme.colors[3]){choice = .backup;choosing=true}
+                    ImportSourceCard(icon:"square.stack.3d.up",title:"Ableton",detail:"Live Sets, instrument presets, racks and packs",accent:StageTheme.colors[4]){choice = .ableton;choosing=true}
+                    ImportSourceCard(icon:"pianokeys",title:"MainStage",detail:"Concerts, patches, channel strips and sampler instruments",accent:StageTheme.selected){choice = .mainStage;choosing=true}
+                    ImportSourceCard(icon:"pianokeys.inverse",title:"Nord",detail:"Programs, presets, pianos, sample instruments and bundles",accent:StageTheme.colors[1]){choice = .nordProgram;choosing=true}
+                    ImportSourceCard(icon:"waveform.badge.plus",title:"Custom Samples",detail:"Audio files, sampler instruments, folders and personal sound packs",accent:StageTheme.colors[2]){choice = .file;choosing=true}
                 }
-                concertCard
-                abletonPackCard
-                abletonCard
-                nordProgramCard
-                nordBundleCard
-                nordPreviewCard
+                if !store.isImportingSources && (store.mainStageConcertPreview != nil || store.abletonPackPreview != nil ||
+                    store.abletonDeconstruction != nil || store.nordProgramPreview != nil || store.nordBundlePreview != nil || store.nordImportPreview != nil) {
+                    DisclosureGroup("Import details") {
+                        concertCard
+                        abletonPackCard
+                        abletonCard
+                        nordProgramCard
+                        nordBundleCard
+                        nordPreviewCard
+                    }
+                }
                 HStack(spacing:10) {
                     Image(systemName:"arrow.down.doc").foregroundStyle(StageTheme.selected)
-                    Text("Drop a MainStage .concert, .patch or .cst file anywhere in this window").font(StageTheme.font(11,weight:.semibold))
+                    Text("Drop preset, instrument or sample files here").font(StageTheme.font(11,weight:.semibold))
                     Spacer()
                     Text("Original source stays unchanged").font(.caption).foregroundStyle(.secondary)
                 }.padding(.horizontal,16).frame(height:44).background(StageTheme.raised.opacity(0.28),in:RoundedRectangle(cornerRadius:8)).overlay {RoundedRectangle(cornerRadius:8).stroke(style:StrokeStyle(lineWidth:1,dash:[5,4])).foregroundStyle(.white.opacity(0.12))}
@@ -174,13 +176,14 @@ struct SoundImportView:View {
                     Button("Update Converted Sampler Playback") {store.updateSamplerEnvelopes()}.buttonStyle(StageButtonStyle())
                     Text("Update source filters, velocity response, level and envelope curves. Original samples and effects stay intact; edited settings are protected.").font(.caption).foregroundStyle(.secondary)
                 }
-                if store.mainStageConcertPreview==nil,let report=store.mainStageImportReport {
+                if !store.isImportingSources, store.mainStageConcertPreview==nil,let report=store.mainStageImportReport {
+                    DisclosureGroup("MainStage conversion details") {
                     VStack(alignment:.leading,spacing:12) {
                     HStack {Image(systemName:"checklist").foregroundStyle(StageTheme.selected);Text("MainStage conversion").font(StageTheme.font(16,weight:.bold));Spacer();Text(report.name).font(.caption).foregroundStyle(.secondary)}
                     if store.mainStageOutcomes.contains(where:{[.converted,.duplicate].contains($0.state)}) {
                         Button("Create Patch from Ready Channels") {store.assembleConvertedMainStagePatch(readyOnly:true)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock)
                     }
-                    Button("Review Independent Strips…") {store.previewMainStageStrips();stripSelection=nil}.buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy)
+                    Button("Review Independent Strips…") {store.previewMainStageStrips();stripSelection=nil}.buttonStyle(StageButtonStyle()).disabled(store.isImportingSources)
                     if let plan=store.mainStageDeconstruction {
                         Text("Each instrument channel becomes a strip; sample zones stay inside its instrument. Unresolved sources remain silent and visible. Shared buses are retained as unsupported routing, not duplicated effects.").font(.caption)
                         ForEach(plan.document.sources) {source in
@@ -202,7 +205,7 @@ struct SoundImportView:View {
                         }
                         ReviewedSharedHallControls(plan:plan,reviewSource:.mainStage)
                         Text("Choose at most 15 instruments. Omitted sources remain in the saved report; tonic slots are not used.").font(.caption)
-                        Button("Create Patch with Reviewed Strips") {store.assembleMainStageStrips(including:stripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.libraryImportBusy || !(1...15).contains(stripSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
+                        Button("Create Patch with Reviewed Strips") {store.assembleMainStageStrips(including:stripSelection)}.buttonStyle(StageButtonStyle()).disabled(store.patchLock || store.isImportingSources || !(1...15).contains(stripSelection?.count ?? plan.document.sources.filter{$0.role == .instrument}.count))
                     }
                     ForEach(store.mainStageOutcomes) {outcome in
                         VStack(alignment:.leading,spacing:4) {Text("\(outcome.name) · \(outcome.state.rawValue)").font(.headline);Text(outcome.detail).font(.caption)}.frame(maxWidth:.infinity,alignment:.leading)
@@ -235,80 +238,58 @@ struct SoundImportView:View {
                         }.frame(maxWidth:.infinity,alignment:.leading)}.frame(maxHeight:130)
                     }
                     }.padding(18).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10)).overlay {RoundedRectangle(cornerRadius:10).stroke(.white.opacity(0.06))}
+                    }
                 }
-                if store.libraryImportBusy || store.libraryImportProgress != nil || status != nil {
+                if store.isImportingSources || store.libraryImportProgress != nil || status != nil {
                     HStack(alignment:.top,spacing:12) {
-                        if store.libraryImportBusy {ProgressView().controlSize(.small).padding(.top,2)}
+                        if store.isImportingSources {ProgressView().controlSize(.small).padding(.top,2)}
                         else {Image(systemName:status == nil ? "checkmark.circle.fill":"info.circle.fill").foregroundStyle(status == nil ? StageTheme.selected:.orange)}
                         VStack(alignment:.leading,spacing:4) {
-                            Text(store.libraryImportBusy ? "Importing…":"Import status").font(StageTheme.font(13,weight:.semibold))
+                            Text(store.isImportingSources ? "Importing…":"Import status").font(StageTheme.font(13,weight:.semibold))
                             if let progress=store.libraryImportProgress {Text(progress).font(.caption).textSelection(.enabled)}
                             if let status {Text(status).font(.caption).textSelection(.enabled)}
-                            if store.libraryImportBusy {ProgressView().progressViewStyle(.linear).padding(.top,4)}
+                            if store.isImportingSources {ProgressView().progressViewStyle(.linear).padding(.top,4)}
                         }
                     }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(StageTheme.raised.opacity(0.3),in:RoundedRectangle(cornerRadius:9))
                 }
                 Spacer()
-            }.padding(28).disabled(store.libraryImportBusy)
+            }.padding(28).disabled(store.isImportingSources)
             }.overlay(alignment:.bottom) {
-                if store.libraryImportBusy {Button("Cancel Import Before Commit") {store.cancelLibraryImport()}.buttonStyle(StageButtonStyle()).padding().background(StageTheme.base)}
+                if store.isImportingSources {Button("Cancel Remaining Imports") {store.cancelLibraryImport()}.buttonStyle(StageButtonStyle()).padding().background(StageTheme.base)}
             }
-        }.fileImporter(isPresented:$choosing,allowedContentTypes:choice == .file ? [.audio,.data] : (choice == .nordProgram || choice == .ableton) ? [.data] : choice == .mainStage ? [.package,.folder,.data] : choice == .backup ? [.folder,.data]:[.folder],allowsMultipleSelection:choice == .file) {result in
+        }.fileImporter(isPresented: $choosing,
+            allowedContentTypes: choice == .mainStageSamples ? [.folder] : [.data, .audio, .folder, .package],
+            allowsMultipleSelection: choice != .mainStageSamples) { result in
             switch result {
             case .success(let urls):
-                guard let url=urls.first else {status="Choose at least one file or folder.";return}
+                status = nil
                 switch choice {
-                case .ableton:
-                    if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url,createPatch:true);abletonSelection=nil;status=nil}
-                    else {
-                        store.prepareAbletonSources(url,samples:url.deletingLastPathComponent(),createPatch:true)
-                        status=nil
-                    }
-                case .abletonSamples:
-                    if let pending {store.prepareAbletonSources(pending,samples:url);abletonSelection=nil;status=nil};pending=nil
-                case .nordProgram:
-                    if store.importNordFile(url) { nordStripSelection=nil;status=nil }
-                    else { status="Choose a Nord Stage 4 program, .uwknord report, .npno piano, or Nord bundle." }
-                case .file where urls.count > 1:
-                    // One transaction, so a failure or cancellation leaves the catalog unchanged.
-                    // Sampler instruments need their own sample folder, so those stay one at a time.
-                    if urls.allSatisfy({!LibraryBulkImport.needsSampleFolder($0)}) {store.importLibrarySounds(urls);status=nil}
-                    else {status="Import Nord pianos/bundles, MainStage patches, sound packs, EXS and AUPRESET one at a time. Select audio or sound-bank files together."}
-                case .file:
-                    if store.importNordFile(url) {nordStripSelection=nil;status=nil}
-                    else if url.pathExtension.lowercased()=="stagekeyspack" {store.importLibraryBackup(url);status=nil}
-                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,createPatch:true);status=nil}
-                    else if ["exs","aupreset"].contains(url.pathExtension.lowercased()) {
-                        importFile(url,samples:url.deletingLastPathComponent())
-                    } else if ["als","adg","adv"].contains(url.pathExtension.lowercased()) {
-                        store.prepareAbletonSources(url,samples:url.deletingLastPathComponent(),createPatch:true)
-                        status=nil
-                    } else if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url,createPatch:true);abletonSelection=nil;status=nil}
-                    else {importFile(url)}
-                case .samples:
-                    if let pending {importFile(pending,samples:url)}
-                    pending=nil
-                case .backup:store.importLibraryBackup(url)
                 case .mainStageSamples:
-                    store.rememberMainStageSampleFolder(url);store.importMainStageSamplers(url);status=nil
-                case .mainStage:
-                    store.importMainStageAutomatically(url,createPatch:true);status=nil
-                case .library:
-                    store.importSamplerLibrary(url);status=store.message;store.message=nil
+                    if let folder = urls.first {
+                        store.rememberMainStageSampleFolder(folder)
+                        store.importMainStageSamplers(folder, allowPartial: true, automaticEffects: true, createPatch: true)
+                    }
+                case .mainStage: store.importSelectedSources(urls, as: .mainStage)
+                case .ableton: store.importSelectedSources(urls, as: .ableton)
+                case .nordProgram: store.importSelectedSources(urls, as: .nord)
+                case .file: store.importSelectedSources(urls, as: .custom)
                 }
-            case .failure(let error):status=error.localizedDescription;pending=nil
+            case .failure(let error): status = error.localizedDescription
             }
-        }.onDrop(of:[UTType.fileURL],isTargeted:nil){providers in
-            guard let provider=providers.first else{return false}
-            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url else { return }
-                DispatchQueue.main.async {
-                    if store.importNordFile(url) { nordStripSelection = nil; status = nil }
-                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {
-                        store.importMainStageAutomatically(url,createPatch:true)
-                    } else { status = "Use Import Files to choose this file." }
-                }}
+        }.onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+            guard !store.isImportingSources, !providers.isEmpty else { return false }
+            Task { @MainActor in
+                var files: [URL] = []
+                for provider in providers {
+                    let file: URL? = await withCheckedContinuation { continuation in
+                        _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+                    }
+                    if let file { files.append(file) }
+                }
+                store.importSelectedSources(files)
+            }
             return true
-        }.onDisappear {store.discardNordImport()}.sheet(item:$effectRequest){request in MainStageEffectSelectionSheet(request:request).environmentObject(store)}
+        }.sheet(item:$effectRequest){request in MainStageEffectSelectionSheet(request:request).environmentObject(store)}
     }
 
     @ViewBuilder private var nordBundleCard:some View {
@@ -350,10 +331,7 @@ struct SoundImportView:View {
     }
     }
 
-    private func importFile(_ url:URL,samples:URL?=nil){
-        if let sound=store.importLibrarySound(url,sampleRoot:samples){status="Added \(sound.name) to My Sounds."}
-        else {status=store.message ?? "Could not import this sound.";store.message=nil}
-    }
+
 }
 
 private struct ImportSourceCard:View {
@@ -542,7 +520,7 @@ private struct ReviewedSharedHallControls:View {
                             Button("Apply Reviewed Hall Replacement") {store.reviewImportedSharedHall(source:reviewSource,sourceBusID:busID,sends:sends,acknowledged:acknowledged)}.buttonStyle(StageButtonStyle()).disabled(busID.isEmpty || !acknowledged || !sends.values.contains{$0>0})
                         }
                     }.padding(.vertical,8)
-                }.disabled(store.patchLock || store.libraryImportBusy)
+                }.disabled(store.patchLock || store.isImportingSources)
             }
         }.onChange(of:plan.document.sourceArchiveID) {_ in busID="";sends=[:];acknowledged=false}
     }
@@ -604,7 +582,7 @@ private struct ReviewedSharedGraphControls:View {
                         Button("Apply Reviewed Shared Effects") {store.reviewImportedSharedGraph(source:reviewSource,components:choices,inputs:requestedInputs,acknowledged:acknowledged)}.buttonStyle(StageButtonStyle()).disabled(!acknowledged || choices.isEmpty || !requestedInputs.contains{$0.level>0} || plan.document.reviewedSharedHall != nil)
                     }
                 }.padding(.vertical,8)
-            }.disabled(store.patchLock || store.libraryImportBusy)
+            }.disabled(store.patchLock || store.isImportingSources)
             .onChange(of:plan.document.sourceArchiveID){_ in selected=[:];sends=[:];acknowledged=false}
             .onChange(of:plan.preparedLayers){_ in selected=[:];sends=[:];acknowledged=false}
         }

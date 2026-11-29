@@ -142,7 +142,7 @@ enum AbletonImport {
             let track=node.name=="MidiTrack" ? node:midiTrack(node)
             let owners=node.ancestry.filter{$0.name==branchTag}+(node.name==branchTag ? [node]:[])
             let sourceLabel=owners.first?.string("Name") ?? track?.at("Name/EffectiveName")?.attributes["Value"]
-            let sampleNames=node.all("MultiSamplePart").compactMap{$0.at("SampleRef/FileRef")?.string("Name")}
+            let sampleNames=node.all("MultiSamplePart").compactMap { $0.at("SampleRef/FileRef").flatMap(sampleReferenceName) }
             let preset=node.ancestry.first{$0.name=="AbletonDevicePreset"}
             let singlePreset=candidates.count==1 ? node.ancestry.first{$0.name=="GroupDevicePreset"}?.at("Name")?.attributes["Value"]:nil
             let label=[node.at("UserName")?.attributes["Value"],preset?.at("Name")?.attributes["Value"],singlePreset].compactMap{ImportedSoundNames.text($0)}.first ??
@@ -192,18 +192,16 @@ enum AbletonImport {
                         if fadeA != a || fadeB != b {findings.append("Selector fades and automation remain archived; no response law was guessed.")}
                     }
                 }
-                let selectedZones=node.all("MultiSamplePart").filter{$0.at("SelectorRange") != nil}
-                if selectedZones.contains(where:{part in
-                    [("Min",0),("Max",127),("CrossfadeMin",0),("CrossfadeMax",127)].contains{key,expected in
-                        guard let raw=part.at("SelectorRange/"+key)?.attributes["Value"],let value=Int(raw) else{return true}
-                        return value != expected
-                    }
-                }) {findings.append("Non-neutral or incomplete sample selector ranges remain unsupported; no selector state was guessed.")}
                 guard (0...127).contains(low),(low...127).contains(high),gain.isFinite,(0...1).contains(gain),pan.isFinite,(-1...1).contains(pan) else{throw Failure(detail:"Unrepresentable branch/track range, gain or pan. No values were clipped.")}
                 if node.name != branchTag,try !node.flag("On/Manual"){enabled=false}
                 let sampler=["OriginalSimpler","MultiSampler"].contains(node.name)
                 if !sampler {findings.append("Opaque instrument, drum rack or device chain retained as one unresolved source; no cells or effects were invented as instruments.")}
-                sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:sampler && findings.isEmpty,findings:findings,sourceLabel:sourceLabel,routingIssue:routingIssue))
+                let sampleMap = try activeSampleParts(node)
+                let supported = sampler && findings.isEmpty
+                if let selector = sampleMap.selector {
+                    findings.append("Converted the saved sample selector position \(selector). Other positions, selector automation and macro mappings remain in the original source.")
+                }
+                sources.append(.init(id:id,name:label,node:node,low:low,high:high,gain:Float(gain),pan:Float(pan),enabled:enabled,supported:supported,findings:findings,sourceLabel:sourceLabel,routingIssue:routingIssue))
             } catch {
                 sources.append(.init(id:id,name:label,node:node,low:0,high:127,gain:0,pan:0,enabled:false,supported:false,findings:[error.localizedDescription,"Unrepresentable source controls remain in the original archive. This descriptor is silent; its default strip range is not a translated source range."],sourceLabel:sourceLabel,routingIssue:routingIssue))
             }
@@ -293,7 +291,7 @@ enum AbletonImport {
             var findings=source.findings,layer=Layer(name:source.name,instrument:-1,gain:source.gain),definitionID:String?
             layer.low=source.low;layer.high=source.high;layer.pan=source.pan;layer.muted = !source.enabled
             let token=source.id.prefix(32),uuid=String(token.prefix(8))+"-"+String(token.dropFirst(8).prefix(4))+"-"+String(token.dropFirst(12).prefix(4))+"-"+String(token.dropFirst(16).prefix(4))+"-"+String(token.dropFirst(20));layer.id=UUID(uuidString:uuid)!
-            let references=Array(Set(source.node.all("FileRef").map{$0.string("Name")})).sorted()
+            let references=Array(Set(source.node.all("MultiSamplePart").compactMap { $0.at("SampleRef/FileRef").flatMap(sampleReferenceName) })).sorted()
             if source.routingIssue==nil,let entry=existing.first(where:{$0.id=="ableton-source-"+source.id}),let sound=entry.sound {
                 let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
                 definitionID=AssetDigest.sha256(try encoder.encode(sound));definitions.append(.init(id:definitionID!,sound:sound))
@@ -304,12 +302,12 @@ enum AbletonImport {
                     guard !(try source.node.flag("Player/Reverse/Manual",false)),(try source.node.number("SimplerSlicing/PlaybackMode",0))==0 else{throw Failure(detail:"Reverse/slicing playback is unsupported.")}
                     let controls=try SamplerControls(source.node)
                     var state=template,instrument=state["Instrument"] as! [String:Any],native=(instrument["Layers"] as! [[String:Any]])[0],zones:[[String:Any]]=[],refs:[String:String]=[:],waveIDs:[String:Int]=[:]
-                    for part in source.node.all("MultiSamplePart") where try part.flag("IsActive") {
+                    for part in try activeSampleParts(source.node).parts {
                         guard let ref=part.at("SampleRef/FileRef") else{throw Failure(detail:"Missing sample reference.")}
                         if cancelled(){throw CancellationError()}
                         let original:URL
                         if let resolvedSamples {
-                            guard let file=resolvedSamples.files[ref.path] else{throw Failure(detail:resolvedSamples.issues[ref.path] ?? "Missing sample: "+ref.string("Name"))};original=file
+                            guard let file=resolvedSamples.files[ref.path] else{throw Failure(detail:resolvedSamples.issues[ref.path] ?? "Missing sample: " + (sampleReferenceName(ref) ?? "unnamed"))};original=file
                         } else {original=try sampleURL(ref,root:sampleRoot)}
                         let size=Int64(try original.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max)
                         guard size>=0,size<=limits.fileBytes else{throw Failure(detail:"Sample exceeds the per-file copy limit.")}
@@ -332,11 +330,19 @@ enum AbletonImport {
                         let wave=waveIDs[hash] ?? 0x10000000+waveIDs.count;waveIDs[hash]=wave
                         let partVolume=try part.number("Volume",1),detune=try part.number("Detune",0),pan=try part.number("Panorama",0)
                         let gain=partVolume>0 ? controls.volume+20*log10(partVolume):0,fine=controls.fine+detune
-                        guard (0...16).contains(partVolume),(-4800...4800).contains(fine),(-1...1).contains(pan),(-144...36).contains(gain),try part.number("SustainLoop/Crossfade",0)==0 else{throw Failure(detail:"Unsupported zone gain, tuning, pan or loop crossfade; source values remain archived.")}
-                        var zone:[String:Any]=["ID":zones.count,"name":ref.string("Name"),"enabled":partVolume>0,"waveform":wave,"min key":lo,"max key":hi,"min vel":vl,"max vel":vh,"root key":root,"sample start":start,"sample end":end,"gain":gain,"pan":pan*100,"fine tune":fine]
+                        guard (0...16).contains(partVolume),(-4800...4800).contains(fine),(-1...1).contains(pan),(-144...36).contains(gain) else{throw Failure(detail:"Unsupported zone gain, tuning or pan; source values remain archived.")}
+                        var zone:[String:Any]=["ID":zones.count,"name":sampleReferenceName(ref) ?? original.lastPathComponent,"enabled":partVolume>0,"waveform":wave,"min key":lo,"max key":hi,"min vel":vl,"max vel":vh,"root key":root,"sample start":start,"sample end":end,"gain":gain,"pan":pan*100,"fine tune":fine]
                         let mode=try part.integer("SustainLoop/Mode",3)
                         guard mode==0 || mode==1 || mode==3 else{throw Failure(detail:"Unsupported loop direction/mode.")};zone["loop enabled"]=mode==1
-                        if mode==1 {let a=try part.integer("SustainLoop/Start",start),b=try part.integer("SustainLoop/End",end);guard a>=start,b>a,b<=end else{throw Failure(detail:"Invalid loop bounds.")};zone["loop start"]=a;zone["loop end"]=b}
+                        if mode == 1 {
+                            guard try part.number("SustainLoop/Crossfade", 0) == 0 else {
+                                throw Failure(detail: "Sustain loop crossfade is unsupported.")
+                            }
+                            let a = try part.integer("SustainLoop/Start", start), b = try part.integer("SustainLoop/End", end)
+                            guard a >= start, b > a, b <= end else { throw Failure(detail: "Invalid loop bounds.") }
+                            zone["loop start"] = a
+                            zone["loop end"] = b
+                        }
                         zones.append(zone);refs["Sample:\(wave)"]=destination.path
                     }
                     guard !zones.isEmpty else{throw Failure(detail:"No active sample zones.")}
@@ -431,9 +437,60 @@ enum AbletonImport {
             guard try AssetDigest.sha256(file)==report.hash else{throw Failure(detail:"Source archive verification failed.")}
         } catch {try? manager.removeItem(at:directory);throw error}
     }
+    private static func activeSampleParts(_ node: Node) throws -> (parts: [Node], selector: Int?) {
+        let parts = try node.all("MultiSamplePart").filter { try $0.flag("IsActive") }
+        let ranges = try parts.map { part -> (ClosedRange<Int>, Bool) in
+            guard part.at("SelectorRange") != nil else { return (0...127, false) }
+            let values = try ["Min", "Max", "CrossfadeMin", "CrossfadeMax"].map { key in
+                try part.integer("SelectorRange/" + key, -1)
+            }
+            let (low, high) = (values[0], values[1])
+            guard (0...127).contains(low), (low...127).contains(high),
+                  (low...high).contains(values[2]), (values[2]...high).contains(values[3]) else {
+                throw Failure(detail: "Incomplete or malformed sample selector ranges.")
+            }
+            return (low...high, values[2] != low || values[3] != high)
+        }
+        guard ranges.contains(where: { $0.0 != 0...127 || $0.1 }) else { return (parts, nil) }
+        let selector = try node.integer("Player/SampleSelector/Manual", -1)
+        guard (0...127).contains(selector) else { throw Failure(detail: "Sample selector has no supported saved position.") }
+        let selected = zip(parts, ranges).filter { $0.1.0.contains(selector) }
+        guard !selected.isEmpty, selected.allSatisfy({ !$0.1.1 }) else {
+            throw Failure(detail: "The saved sample selector requires a zone fade or has no active zones.")
+        }
+        return (selected.map { $0.0 }, selector)
+    }
+
+    /// Live writes collected relative paths without a separate FileRef/Name
+    /// in some versions. Treat external path strings only as basename metadata.
+    static func sampleReferenceName(_ reference: Node) -> String? {
+        let declared = reference.string("Name")
+        let storedPath = reference.string("RelativePath")
+        let fallbackPath = storedPath.isEmpty ? reference.string("Path") : storedPath
+        let name = declared.isEmpty ? String(fallbackPath.split(separator: "/").last ?? "") : declared
+        guard !name.isEmpty, name.count <= 256, name == URL(fileURLWithPath: name).lastPathComponent,
+              !name.contains("\\"), !name.contains("\0"), name != ".", name != ".." else { return nil }
+        return name
+    }
+
+    static func projectSampleRoot(for source: URL) -> URL {
+        let parent = source.deletingLastPathComponent()
+        var candidate = parent
+        for _ in 0..<8 {
+            let marker = candidate.appendingPathComponent("Ableton Project Info", isDirectory: true)
+            if (try? marker.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])).map({
+                $0.isDirectory == true && $0.isSymbolicLink != true
+            }) == true { return candidate }
+            let next = candidate.deletingLastPathComponent()
+            if next.path == candidate.path { break }
+            candidate = next
+        }
+        return parent
+    }
+
     private static func sampleURL(_ ref:Node,root:URL)throws->URL {
-        let name=ref.string("Name"),base=root.resolvingSymlinksInPath().standardizedFileURL
-        guard !name.isEmpty,name.count<=256,name==URL(fileURLWithPath:name).lastPathComponent,!name.contains("\\"),!name.contains("\0"),name != ".",name != ".." else{throw Failure(detail:"Unsafe sample name.")}
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        guard let name = sampleReferenceName(ref) else { throw Failure(detail: "Unsafe sample name.") }
         let relative=ref.string("RelativePath")
         let candidates:[URL]
         if !relative.isEmpty {

@@ -35,6 +35,49 @@ import zlib
         let emptyPlan=try await AbletonImport.prepare(empty,sampleRoot:root,library:root.appendingPathComponent("Empty assets"),archiveID:UUID().uuidString)
         assert(emptyPlan.plan.document.sources.allSatisfy{$0.role != .instrument} && emptyPlan.plan.document.findings.contains{$0.contains("no recoverable instrument")})
         do {_ = try emptyPlan.plan.assemble();fatalError("Empty set made a playable patch")}catch{}
+        let project = root.appendingPathComponent("Collected Project", isDirectory: true)
+        let presets = project.appendingPathComponent("Presets", isDirectory: true)
+        let samples = project.appendingPathComponent("Samples/Processed", isDirectory: true)
+        for directory in [presets, samples, project.appendingPathComponent("Ableton Project Info", isDirectory: true)] {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let localAudio = samples.appendingPathComponent(name)
+        try fm.copyItem(at: root.appendingPathComponent(name), to: localAudio)
+        let reference = """
+        <MultiSamplePart><RootKey Value="60"/><SampleRef><FileRef><RelativePath Value="Samples/Processed/\(name)"/><Path Value="/Unavailable/Original/\(name)"/></FileRef></SampleRef></MultiSamplePart>
+        """
+        let collected = presets.appendingPathComponent("Collected.adg")
+        try Data(("<Ableton>" + sampler(reference) + "</Ableton>").utf8).write(to: collected)
+        assert(AbletonImport.projectSampleRoot(for: collected) == project)
+        let automatic = PerformanceStore()
+        let before = automatic.setlist.patches.count
+        automatic.importSelectedSources([collected], as: .ableton)
+        for _ in 0..<2000 where automatic.isImportingSources { try await Task.sleep(nanoseconds: 5_000_000) }
+        assert(automatic.setlist.patches.count == before + 1 && automatic.setlist.patches.last?.layers.first?.loaded == true, automatic.libraryImportProgress ?? "Collected preset did not render")
+        func selectedZone(_ index: Int, relative: String) -> String {
+            """
+            <MultiSamplePart><RootKey Value="60"/><SelectorRange><Min Value="\(index)"/><Max Value="\(index)"/><CrossfadeMin Value="\(index)"/><CrossfadeMax Value="\(index)"/></SelectorRange><SustainLoop><Mode Value="0"/><Crossfade Value="100"/></SustainLoop><SampleRef><FileRef><RelativePath Value="\(relative)"/></FileRef></SampleRef></MultiSamplePart>
+            """
+        }
+        let selectedPreset = presets.appendingPathComponent("Selector.adg")
+        let selector = "<SampleSelector><Manual Value=\"1\"/></SampleSelector>"
+        let selectedMap = sampler(selectedZone(0, relative: "Samples/Missing.wav") + selectedZone(1, relative: "Samples/Processed/" + name))
+            .replacingOccurrences(of: "<Player>", with: "<Player>" + selector)
+        try Data(("<Ableton>" + selectedMap + "</Ableton>").utf8).write(to: selectedPreset)
+        automatic.importSelectedSources([selectedPreset, collected], as: .ableton)
+        for _ in 0..<2000 where automatic.isImportingSources { try await Task.sleep(nanoseconds: 5_000_000) }
+        let pair = automatic.setlist.patches.suffix(2)
+        assert(pair.map(\.name) == ["Selector · Imported", "Collected · Imported"], automatic.libraryImportProgress ?? "Batch lost a preset")
+        assert(pair.allSatisfy { $0.layers.first?.loaded == true })
+        assert(pair.first?.deconstruction?.sources.first?.findings.contains { $0.contains("saved sample selector position 1") } == true)
+        let wide = project.appendingPathComponent("Wide.als")
+        let wideTracks = (0..<16).map { track(200 + $0, "Track \($0)", -1, 1, sampler(reference)) }.joined()
+        try Data(("<Ableton><LiveSet><Tracks>" + wideTracks + "</Tracks><MasterTrack/></LiveSet></Ableton>").utf8).write(to: wide)
+        automatic.importSelectedSources([wide], as: .ableton)
+        for _ in 0..<2000 where automatic.isImportingSources { try await Task.sleep(nanoseconds: 5_000_000) }
+        let parts = automatic.setlist.patches.suffix(2)
+        assert(parts.map { $0.layers.filter(\.loaded).count } == [15, 1], automatic.libraryImportProgress ?? "Wide set did not split")
+        assert(parts.allSatisfy { $0.deconstruction?.sources.filter { $0.role == .instrument }.count == 16 })
         let compressed=root.appendingPathComponent("Generated.als")
         guard let gz=gzopen(compressed.path,"wb") else{fatalError("Generated gzip unavailable")}
         let count=bytes.withUnsafeBytes{gzwrite(gz,$0.baseAddress,UInt32($0.count))};assert(count==bytes.count && gzclose(gz)==Z_OK)

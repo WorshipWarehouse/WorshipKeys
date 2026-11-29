@@ -21,7 +21,7 @@ struct StageKeysApp: App {
             #endif
         }
         #if os(macOS)
-        .defaultSize(width: 1194, height: 866)
+        .defaultSize(width: 1440, height: 900)
         .commands {
             CommandGroup(after:.help) {
                 Divider()
@@ -110,7 +110,6 @@ struct PerformanceView: View {
     var body: some View {
         GeometryReader { g in
             let wide = g.size.width >= 850
-            let stageWidth = min(g.size.width, 1580)
             VStack(spacing: 8) {
                 toolbar
                 if learningMode {
@@ -168,7 +167,6 @@ struct PerformanceView: View {
                 }
                 if !store.editRanges { KeyboardWorkspace().frame(height: wide ? 160 : 140) }
             }.padding(wide ? 12 : 8)
-                .frame(width: stageWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(StageTheme.base)
         }
@@ -209,22 +207,24 @@ struct PerformanceView: View {
         .onOpenURL {url in
             if url.scheme?.lowercased()=="stagekeys" {store.previewSetlistShare(link:url);sheet = .setlists}
             else if url.pathExtension.lowercased()=="stagekeyssetlist" {store.previewSetlistShare(url);sheet = .setlists}
-            else if url.pathExtension.lowercased()=="stagekeyspack" {store.importLibraryBackup(url);sheet = .importSounds}
-            else if ["als","adg","adv"].contains(url.pathExtension.lowercased()) {store.prepareAbletonSources(url,samples:url.deletingLastPathComponent(),createPatch:true);sheet = .importSounds}
-            else if url.pathExtension.lowercased()=="alp" {store.inspectAbletonPack(url,createPatch:true);sheet = .importSounds}
-            else if store.importNordFile(url) { sheet = .importSounds }
-            else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {store.importMainStageAutomatically(url,createPatch:true);sheet = .importSounds}
+            else if url.isFileURL {
+                store.importSelectedSources([url])
+                sheet = .importSounds
+            }
         }
-        .onDrop(of:[UTType.fileURL],isTargeted:nil){providers in
-            guard !store.libraryImportBusy,let provider=providers.first else{return false}
-            _ = provider.loadObject(ofClass:URL.self){url,_ in guard let url else { return }
-                DispatchQueue.main.async {
-                    if store.importNordFile(url) { sheet = .importSounds }
-                    else if ["concert","patch","cst"].contains(url.pathExtension.lowercased()) {
-                        store.importMainStageAutomatically(url,createPatch:true)
-                        sheet = .importSounds
-                    } else { sheet = .importSounds }
-                }}
+        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+            guard !store.isImportingSources, !providers.isEmpty else { return false }
+            Task { @MainActor in
+                var files: [URL] = []
+                for provider in providers {
+                    let file: URL? = await withCheckedContinuation { continuation in
+                        _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+                    }
+                    if let file { files.append(file) }
+                }
+                store.importSelectedSources(files)
+                sheet = .importSounds
+            }
             return true
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .stageKeysSetlistShare]) { result in
@@ -233,7 +233,7 @@ struct PerformanceView: View {
                 if url.pathExtension.lowercased()=="stagekeyssetlist" {
                     store.previewSetlistShare(url)
                     if store.pendingSetlistShare != nil { sheet = .setlists }
-                } else if store.importNordFile(url) { sheet = .importSounds }
+                } else if PerformanceStore.AutomaticSource.detect(url) == .nord { store.importSelectedSources([url], as: .nord); sheet = .importSounds }
                 else if url.pathExtension.lowercased() == "json" { store.load(url) }
                 else { store.message = "Choose a Worship Keys show (.stagekeyssetlist or .json). Use Import Sounds for instrument files." }
             case .failure(let error): store.message = error.localizedDescription
@@ -258,17 +258,19 @@ struct PerformanceView: View {
     }
     private var toolbar: some View {
         GeometryReader { geometry in
+            let width = max(920, geometry.size.width)
             ScrollView(.horizontal, showsIndicators: false) {
-                toolbarControls.frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
+                toolbarControls(width: width)
+                    .frame(width: width, height: geometry.size.height)
             }
         }.frame(height: 58).background(StageTheme.toolbar, in: RoundedRectangle(cornerRadius: 10))
     }
-    private var toolbarControls: some View {
+    private func toolbarControls(width: CGFloat) -> some View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Worship Keys").font(StageTheme.font(16, weight: .bold))
                     Text(store.setlist.name).font(StageTheme.font(11)).foregroundStyle(StageTheme.muted).lineLimit(1)
-                }.frame(width: 135, alignment: .leading)
+                }.frame(width: min(238, max(124, width * 0.12)), alignment: .leading)
                 Button { sheet = .transpose } label: {
                     HStack(spacing: 0) {
                         VStack(spacing: 3) { Text("Play In").font(StageTheme.font(11)); Text(StageTheme.notes[store.patch.playIn]) }.frame(width: 49)
@@ -282,16 +284,22 @@ struct PerformanceView: View {
                 Button { store.patchLock.toggle() } label: {
                     Image(systemName: store.patchLock ? "lock.fill" : "lock.open")
                 }.buttonStyle(StageButtonStyle(selected: store.patchLock)).accessibilityLabel("Patch Lock").midiLearnControl(nil)
-                HStack(spacing: 0) {
-                    Button("Effects") { store.notesMode = false }.buttonStyle(StageButtonStyle(selected: !store.notesMode)).midiLearnControl(nil)
-                    Button("Notes") { store.notesMode = true }.buttonStyle(StageButtonStyle(selected: store.notesMode)).midiLearnControl(nil)
-                }.padding(3).background(StageTheme.panel.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+                HStack(spacing: 4) {
+                    Button { store.notesMode = false } label: {
+                        Text("Effects").frame(maxWidth: .infinity)
+                    }.buttonStyle(StageButtonStyle(selected: !store.notesMode)).midiLearnControl(nil)
+                    Button { store.notesMode = true } label: {
+                        Text("Notes").frame(maxWidth: .infinity)
+                    }.buttonStyle(StageButtonStyle(selected: store.notesMode)).midiLearnControl(nil)
+                }.padding(3).frame(width: min(332, max(138, width * 0.17)))
+                    .background(StageTheme.panel.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
                 Button { store.panic() } label: { Label("Panic", systemImage: "speaker.slash").frame(height: 20) }.buttonStyle(StageButtonStyle()).midiLearnControl(.panic)
                 HStack(spacing: 9) {
-                    VStack(alignment: .leading, spacing: 2) { Text("Master").foregroundStyle(.secondary); Text(StageTheme.db(store.master)).monospacedDigit() }.font(StageTheme.font(12, weight: .semibold))
-                    MasterFader(gain: $store.master).frame(width: 144, height: 38).midiLearnControl(.master)
+                    VStack(alignment: .leading, spacing: 2) { Text("Master").foregroundStyle(.secondary); Text(StageTheme.db(store.master)).monospacedDigit() }.font(StageTheme.font(12, weight: .semibold)).fixedSize()
+                    MasterFader(gain: $store.master)
+                        .frame(minWidth: 96, maxWidth: .infinity)
+                        .frame(height: 38).midiLearnControl(.master)
                 }
-                Spacer(minLength: 8)
                 Button { sheet = .importSounds } label: { Image(systemName:"plus.circle.fill").frame(width: CGFloat(StageA11y.denseWidth(.importSounds)), height: CGFloat(StageA11y.denseHeight(.importSounds))).contentShape(Rectangle()) }.buttonStyle(StageButtonStyle(horizontalPadding: 0, verticalPadding: 0)).accessibilityLabel("Import Sounds")
                 Button { if store.started { sheet = .settings } else { store.start() } } label: {
                     Group { if store.audioIsStarting { ProgressView().controlSize(.small) } else { Image(systemName: store.started ? "speaker.wave.2" : "power") } }.frame(width: 24, height: 24)
@@ -397,7 +405,7 @@ struct PerformanceView: View {
     }
     private var rack: some View {
         GeometryReader { g in
-            let columns = max(1, Int((g.size.width + 8) / 166))
+            let columns = min(15, max(1, Int((g.size.width + 8) / 166)))
             let columnWidth = min(190, max(158, (g.size.width - CGFloat(columns - 1) * 8) / CGFloat(columns)))
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
@@ -410,42 +418,48 @@ struct PerformanceView: View {
         }
     }
     private var snapshotStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                ForEach(0..<max(5, store.patch.snapshots.count), id: \.self) { i in
-                    let snapshot = store.patch.snapshots.indices.contains(i) ? store.patch.snapshots[i] : nil
-                    let populated = snapshot.map { !$0.isEmptySlot } ?? false
-                    Button {
-                        if let snapshot, populated { store.recall(snapshot) }
-                    } label: {
-                        VStack(spacing: 4) {
-                            Text(populated ? snapshot!.name : "Snapshot").lineLimit(1)
-                            Text(populated ? (snapshot!.beats.map { String(format: "%.1f beats", $0) } ?? "Default") : "\(i + 1)").font(.system(size: 11)).opacity(0.65)
-                        }.frame(width: 96, height: 32)
-                    }.buttonStyle(StageButtonStyle(selected: populated && store.activeSnapshot == snapshot?.id, horizontalPadding: 8, verticalPadding: 5))
-                        .accessibilityLabel(populated ? "Snapshot \(i + 1), \(snapshot!.name)" : "Snapshot \(i + 1), empty")
-                        .midiLearnControl(populated ? .snapshot(i) : nil)
-                        .help(populated ? "Recall snapshot. Use the context menu to edit or clear." : "Empty slot. Use Capture Snapshot to save the current mix here.")
-                        .contextMenu {
-                            if populated {
-                                Button("Customize…") { sheet = .snapshot(i) }
-                                if i > 0 { Button("Move Left") { store.moveSnapshot(i, i - 1) } }
-                                Button("Clear", role: .destructive) { store.clearSnapshot(i) }
-                            }
-                            Button("Capture Current Mix") { store.captureSnapshot(i) }
+        let count = max(5, store.patch.snapshots.count)
+        return HStack(spacing: 5) {
+            GeometryReader { geometry in
+                let width = max(90, (geometry.size.width - CGFloat(count - 1) * 5) / CGFloat(count))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(0..<count, id: \.self) { i in
+                            let snapshot = store.patch.snapshots.indices.contains(i) ? store.patch.snapshots[i] : nil
+                            let populated = snapshot.map { !$0.isEmptySlot } ?? false
+                            Button {
+                                if let snapshot, populated { store.recall(snapshot) }
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Text(populated ? snapshot!.name : "Snapshot").lineLimit(1)
+                                    Text(populated ? (snapshot!.beats.map { String(format: "%.1f beats", $0) } ?? "Default") : "\(i + 1)").font(.system(size: 11)).opacity(0.65)
+                                }.padding(.horizontal, 8).frame(width: width, height: 32)
+                            }.buttonStyle(StageButtonStyle(selected: populated && store.activeSnapshot == snapshot?.id, horizontalPadding: 0, verticalPadding: 5))
+                                .accessibilityLabel(populated ? "Snapshot \(i + 1), \(snapshot!.name)" : "Snapshot \(i + 1), empty")
+                                .midiLearnControl(populated ? .snapshot(i) : nil)
+                                .help(populated ? "Recall snapshot. Use the context menu to edit or clear." : "Empty slot. Use Capture Snapshot to save the current mix here.")
+                                .contextMenu {
+                                    if populated {
+                                        Button("Customize…") { sheet = .snapshot(i) }
+                                        if i > 0 { Button("Move Left") { store.moveSnapshot(i, i - 1) } }
+                                        Button("Clear", role: .destructive) { store.clearSnapshot(i) }
+                                    }
+                                    Button("Capture Current Mix") { store.captureSnapshot(i) }
+                                }
                         }
+                    }
                 }
-                Menu {
-                    ForEach(0..<max(5, store.patch.snapshots.count), id: \.self) { i in Button("Capture into Slot \(i + 1)") { store.captureSnapshot(i) } }
-                    Button("Next Empty Slot") { store.saveSnapshot() }
-                } label: { Image(systemName: "plus").frame(width: 34, height: 42) }
-                    .menuStyle(.borderlessButton).fixedSize()
-                    .frame(minWidth: 40, minHeight: 42).modifier(StageControlSurface()).accessibilityLabel("Capture Snapshot")
-                if let undo = store.snapshotUndo {
-                    Button("Undo \(undo.action)") { store.undoSnapshotChange() }.buttonStyle(StageButtonStyle())
-                        .accessibilityLabel("Undo \(undo.action)")
-                        .help("Restore the snapshot that the last capture or clear replaced.")
-                }
+            }
+            Menu {
+                ForEach(0..<count, id: \.self) { i in Button("Capture into Slot \(i + 1)") { store.captureSnapshot(i) } }
+                Button("Next Empty Slot") { store.saveSnapshot() }
+            } label: { Image(systemName: "plus").frame(width: 34, height: 42) }
+                .menuStyle(.borderlessButton).fixedSize()
+                .frame(minWidth: 40, minHeight: 42).modifier(StageControlSurface()).accessibilityLabel("Capture Snapshot")
+            if let undo = store.snapshotUndo {
+                Button("Undo \(undo.action)") { store.undoSnapshotChange() }.buttonStyle(StageButtonStyle())
+                    .accessibilityLabel("Undo \(undo.action)")
+                    .help("Restore the snapshot that the last capture or clear replaced.")
             }
         }.frame(height: 44)
     }
