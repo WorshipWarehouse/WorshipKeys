@@ -208,10 +208,10 @@
 		6FF0C68207D55A4733835A37 /* MIDIInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIInput.swift; sourceTree = "<group>"; };
 		732E94F6D60EC34BCACE07C1 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 		7829D37C585858D39206C231 /* StageKeysApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageKeysApp.swift; sourceTree = "<group>"; };
-		7C3834DE1782FE6F1FFC7A5B /* StageKeysMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StageKeysMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7C3834DE1782FE6F1FFC7A5B /* Worship Keys.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Worship Keys.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7DA4118DD695F47726100D8C /* Synth.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Synth.h; sourceTree = "<group>"; };
 		7EDCEE28BAED5A4C8502D9CA /* Bridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
-		84D7BB117F100F6E2DF5A944 /* StageKeysMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = StageKeysMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		84D7BB117F100F6E2DF5A944 /* Worship Keys.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Worship Keys.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		962F0837772F2E48134446E8 /* MainStageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainStageProcessing.swift; sourceTree = "<group>"; };
 		96C75668AD30F778CBF195C1 /* ExternalSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSound.swift; sourceTree = "<group>"; };
 		9B335FDE6E2C622245507204 /* AssetDigest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetDigest.swift; sourceTree = "<group>"; };
@@ -334,8 +334,8 @@
 		CCFF9FA9EC9D9530E7FBA57E /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				7C3834DE1782FE6F1FFC7A5B /* StageKeysMac.app */,
-				84D7BB117F100F6E2DF5A944 /* StageKeysMobile.app */,
+				7C3834DE1782FE6F1FFC7A5B /* Worship Keys.app */,
+				84D7BB117F100F6E2DF5A944 /* Worship Keys.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -441,8 +441,8 @@
 			name = StageKeysMobile;
 			packageProductDependencies = (
 			);
-			productName = StageKeysMobile;
-			productReference = 84D7BB117F100F6E2DF5A944 /* StageKeysMobile.app */;
+			productName = "Worship Keys";
+			productReference = 84D7BB117F100F6E2DF5A944 /* Worship Keys.app */;
 			productType = "com.apple.product-type.application";
 		};
 		E452E4FBD631F8F3251C8762 /* StageKeysMac */ = {
@@ -460,8 +460,8 @@
 			name = StageKeysMac;
 			packageProductDependencies = (
 			);
-			productName = StageKeysMac;
-			productReference = 7C3834DE1782FE6F1FFC7A5B /* StageKeysMac.app */;
+			productName = "Worship Keys";
+			productReference = 7C3834DE1782FE6F1FFC7A5B /* Worship Keys.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -790,7 +790,9 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				EXECUTABLE_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = "Worship Keys";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OBJC_BRIDGING_HEADER = Sources/Bridge.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -898,7 +900,9 @@
 				MARKETING_VERSION = 0.55.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				EXECUTABLE_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = "Worship Keys";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = Sources/Bridge.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";

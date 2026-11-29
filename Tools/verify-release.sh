@@ -11,13 +11,13 @@ case "$platform" in
   mac)
     scheme=StageKeysMac
     args=(-destination 'generic/platform=macOS' 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO)
-    bundle="$build/Build/Products/Release/StageKeysMac.app"
+    bundle="$build/Build/Products/Release/Worship Keys.app"
     executable=StageKeysMac
     ;;
   simulator)
     scheme=StageKeysMobile
     args=(-destination 'generic/platform=iOS Simulator' -sdk iphonesimulator)
-    bundle="$build/Build/Products/Release-iphonesimulator/StageKeysMobile.app"
+    bundle="$build/Build/Products/Release-iphonesimulator/Worship Keys.app"
     executable=StageKeysMobile
     ;;
   *) echo "Unknown platform: $platform" >&2; exit 2 ;;
@@ -30,13 +30,16 @@ icon=
 if [[ "$platform" == mac ]]; then
   /usr/bin/lipo "$bundle/Contents/MacOS/$executable" -verify_arch arm64
   /usr/bin/lipo "$bundle/Contents/MacOS/$executable" -verify_arch x86_64
-  test -f "$bundle/Contents/Info.plist"
+  info="$bundle/Contents/Info.plist"
 else
   test -x "$bundle/$executable"
-  test -f "$bundle/Info.plist"
+  info="$bundle/Info.plist"
   # The iOS target ships Resources/Assets.xcassets; a build that loses it still
   # launches, so the artifact itself has to be checked for a real compiled icon.
   python3 "$repo/Tools/check-app-icon.py" --bundle "$bundle"
   icon=', and a declared, compiled app icon'
 fi
+for key in CFBundleName CFBundleDisplayName; do
+  [[ "$(/usr/bin/plutil -extract "$key" raw -o - "$info")" == "Worship Keys" ]]
+done
 echo "PASS: $platform Release artifact, executable, platform metadata and library-free contents$icon"
