@@ -1,27 +1,15 @@
-# Universal Worship Keys
+# Worship Keys
 
-An independent worship keyboard platform evolving from StageKeys, with reliable live performance, portable instruments and a proposed five-layer tonic engine as its central goals. Universal Worship Keys is a working product name.
+Worship Keys is an independent native performance app for worship keyboardists. It builds on StageKeys and brings a live instrument rack, MIDI processing, audio effects, Tonic Pad, snapshots, and setlists to macOS. The repository also builds an iPhone and iPad target.
 
-This repository preserves the StageKeys source history and licenses. The application still builds and identifies itself as StageKeys; the new architecture and migration are proposals for review. No complete universal conversion, five-layer tonic implementation or hardware qualification is claimed.
+The app ships with an empty sound library. Import sounds you are authorized to use, add an installed Audio Unit, or route MIDI to external hardware or apps. Tonic Pad uses a sound you select. See [first-run setup](Docs/FIRST-RUN.md).
 
-- [Original development blueprint (user-supplied planning context)](Docs/DEVELOPMENT-BLUEPRINT.txt)
-- [Foundation architecture, ownership, migration and implementation backlog](Docs/UNIVERSAL-KEYS-FOUNDATION.md)
+- [Original development blueprint](Docs/DEVELOPMENT-BLUEPRINT.txt)
+- [Architecture, migration, and implementation backlog](Docs/UNIVERSAL-KEYS-FOUNDATION.md)
 - [Provisional portable package specification](Docs/UNIVERSAL-KEYS-PACKAGE.md)
 - [Independent Swift model prototype and tests](Proposals/UniversalKeys/README.md)
 
-The original StageKeys project and issue history remain at [WorshipWarehouse/StageKeys](https://github.com/WorshipWarehouse/StageKeys). Existing relative issue references in historical commits and documents refer to that project unless explicitly stated otherwise. Issues, pull requests, releases, secrets and repository settings are not copied by preserving Git history.
-
-The app ships without sounds. Playback must remain offline-capable, and imported content requires appropriate user authorization. MIT and scoped third-party notices retain their existing terms.
-
----
-
-# StageKeys
-
-StageKeys is an independent native music-performance app for macOS and iPhone/iPad, built primarily with Swift and C. It combines a live instrument rack, MIDI processing, audio effects, snapshots and setlists, and selective import/conversion of user-authorized sampler and MainStage content.
-
-**StageKeys is an ongoing compatibility project, not a 1:1 Sunday Keys clone.** Similar controls or processor names do not establish identical behavior or sound. See [current parity and evidence](Docs/PARITY-STATUS.md), [conversion status](Docs/CONVERSION-STATUS.md), and [open release issues](Docs/RELEASE-ISSUES.md).
-
-**StageKeys ships without sounds.** Start with a blank patch, then import your licensed samples/sampler instruments, add an installed Audio Unit, or route MIDI to external hardware/apps. Tonic Pad also requires a user-selected sound. No demo setlist or playable factory voices are included. See [first-run setup](Docs/FIRST-RUN.md).
+The project retains its StageKeys source history and licenses. Historical issue references belong to [WorshipWarehouse/StageKeys](https://github.com/WorshipWarehouse/StageKeys) unless the document identifies another repository.
 
 ## What it does
 

@@ -8,7 +8,47 @@ static void setup(SKSynth*s){sk_envelope(s,0,.001,.001,1,.01);sk_gain(s,0,.5,0);
 static void render(SKSynth*s,float*l,int frames){float r[N];for(int p=0;p<frames;p+=N){int n=frames-p<N?frames-p:N;sk_render(s,l+p,r,n);for(int i=0;i<n;i++){assert(isfinite(l[p+i])&&isfinite(r[i]));assert(fabsf(l[p+i])<=1&&fabsf(r[i])<=1);}}}
 static double difference(float*a,float*b,int n){double e=0;for(int i=0;i<n;i++)e+=(a[i]-b[i])*(a[i]-b[i]);return e;}
 static double powerAt(float*x,int n,double hz){double r=0,i=0;for(int k=0;k<n;k++){r+=x[k]*cos(6.28318530718*hz*k/48000);i+=x[k]*sin(6.28318530718*hz*k/48000);}return r*r+i*i;}
+static double stereoDifference(int kind, float spread, float width, float mix) {
+ SKSynth *left=sk_create_effects(48000), *right=sk_create_effects(48000);
+ assert(left && right);
+ SKSynth *states[]={left,right};
+ for(int side=0;side<2;side++){
+  SKSynth *state=states[side];
+  sk_effect(state,0,0,kind,1);
+  if(kind==2){
+   sk_effect_parameter(state,0,0,2,mix);
+   sk_effect_parameter(state,0,0,3,spread);
+  }else{
+   sk_effect_parameter(state,0,0,0,2);
+   sk_effect_parameter(state,0,0,8,spread);
+   sk_effect_parameter(state,0,0,10,width);
+  }
+ }
+ double difference=0;
+ for(int block=0;block<96;block++){
+  float l[N],r[N],input[N];
+  for(int i=0;i<N;i++)l[i]=r[i]=input[i]=.2f*sinf(.0576f*(block*N+i));
+  sk_process_effects_stereo(left,right,l,r,N);
+  for(int i=0;i<N;i++){
+   assert(isfinite(l[i]) && isfinite(r[i]));
+   if(kind==2 && mix==0)assert(l[i]==input[i] && r[i]==input[i]);
+   const double d=l[i]-r[i];
+   difference+=d*d;
+  }
+ }
+ sk_destroy(left);
+ sk_destroy(right);
+ return difference;
+}
+
 int main(void){
+ assert(stereoDifference(2,0,0,1)==0);
+ assert(stereoDifference(2,1,0,0)==0);
+ assert(stereoDifference(2,1,0,1)>.01);
+ assert(stereoDifference(14,0,1,1)==0);
+ assert(stereoDifference(14,200,0,1)==0);
+ assert(stereoDifference(14,200,1,1)>.01);
+ puts("PASS stereo Tremolo and Rotor modulation, centered endpoints and dry Tremolo");
  int frames=48000;float *dry=calloc(frames,sizeof(float)),*wet=calloc(frames,sizeof(float));assert(dry&&wet);
  SKSynth*base=sk_create(48000);setup(base);render(base,dry,frames);sk_destroy(base);
  for(int kind=1;kind<=17;kind++){

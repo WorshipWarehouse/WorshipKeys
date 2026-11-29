@@ -1,6 +1,6 @@
 # Foundation baseline — F01 / Universal Worship Keys #11
 
-18 November 2026. Current execution policy is **macOS first**. This is an inventory and reproducible engineering baseline, not a performance-qualified release. The supplied development blueprint remains long-term product context; physical iPad development is deferred to [UKEY-011](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/41) and is not a macOS acceptance dependency.
+18 November 2026. Current execution policy is **macOS first**. This is an inventory and reproducible engineering baseline, not a performance-qualified release. The supplied development blueprint remains long-term product context; physical iPad development is deferred to [UKEY-011](https://github.com/WorshipWarehouse/WorshipKeys/issues/41) and is not a macOS acceptance dependency.
 
 ## Revision and build authority
 

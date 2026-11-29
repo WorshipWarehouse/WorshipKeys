@@ -71,10 +71,12 @@ struct SoundEditor: View {
         EditorFrame(title: "Sound Settings", width:800, height:560, showsHeader:false) {
             HStack(spacing:12) {
                 Button { store.removeSound(index); dismiss() } label: { Label("Remove Sound",systemImage:"trash") }.buttonStyle(StageButtonStyle())
-                RoundedRectangle(cornerRadius:2).fill(StageTheme.colors[index]).frame(width:14,height:14)
+                RoundedRectangle(cornerRadius: 3).fill(StageTheme.accentText(index))
+                    .frame(width: 8, height: 24).accessibilityHidden(true)
                 Button { editingName=true } label: { HStack { Text(draft.name).lineLimit(1).font(StageTheme.font(16,weight:.bold)); Image(systemName:"pencil").foregroundStyle(.secondary) } }.buttonStyle(.plain).frame(maxWidth:.infinity).accessibilityLabel("Edit Sound Name")
-            }.padding(16)
-            HStack(spacing:1) { ForEach(tabs,id:\.self) { name in Button { tab=name } label: { Text(name).frame(maxWidth:.infinity) }.buttonStyle(StageButtonStyle(selected:tab==name)) } }.background(StageTheme.panel,in:RoundedRectangle(cornerRadius:7)).padding(.horizontal,12)
+            }.padding(16).background(StageTheme.header)
+            Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)
+            HStack(spacing:6) { ForEach(tabs,id:\.self) { name in Button { tab=name } label: { Text(name).frame(maxWidth:.infinity) }.buttonStyle(StageButtonStyle(selected:tab==name)) } }.padding(.horizontal, 12).padding(.vertical, 10).background(StageTheme.toolbar)
             ScrollView {
                 if tab == "FX A: Equalizer" {
                     ChannelEqualizerControls(bands:$draft.channelSettings.equalizer,enabled:$draft.channelSettings.eqEnabled).padding(.top,12).padding(.horizontal,12)
@@ -174,6 +176,7 @@ struct SoundEditor: View {
                     }.padding(16)
                 }
             }
+            Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)
             HStack {
                 if tab == "FX A: Equalizer" { Toggle("Effect ON",isOn:$draft.channelSettings.eqEnabled).toggleStyle(.switch) }
                 if tab == "FX B: Compressor" { Toggle("Effect ON",isOn:$draft.channelSettings.compressorEnabled).toggleStyle(.switch) }
@@ -189,7 +192,7 @@ struct SoundEditor: View {
                     guard !draft.name.isEmpty, draft.name.count <= 200, draft.channelSettings.validate() else { store.message="Channel values are outside the supported range."; return }
                     store.confirmAudition(auditionToken,index:index,layer:draftForCommit); dismiss()
                 }.buttonStyle(StageButtonStyle(selected:true))
-            }.padding(16)
+            }.padding(16).background(StageTheme.toolbar)
         }.sheet(isPresented:$plugin) { PluginInterface(index:index).environmentObject(store) }.onAppear { auditionToken=store.beginAudition(index) }.onDisappear { store.endAudition(auditionToken) }.onChange(of:draft) { layer in if let token=auditionToken { store.previewLayer(index,layer,token:token) } }.alert("Sound Name",isPresented:$editingName) { TextField("Name",text:$draft.name); Button("Done") { editingName=false } }
     }
     private func channelKnob(_ name:String,value:Binding<Float>,min:Float,max:Float,unit:String) -> some View {
@@ -203,13 +206,21 @@ struct EffectKnob: View {
     @Binding var value: Float
     @State private var initial: Float?
     private var logarithmic: Bool { descriptor.unit == "Hz" && descriptor.minimum > 0 && descriptor.maximum / descriptor.minimum > 100 }
+    private var wholeSteps: Bool { descriptor.unit == "bits" || descriptor.unit == "semitones" }
     private var position: Float {
         logarithmic ? log(max(descriptor.minimum,value)/descriptor.minimum)/log(descriptor.maximum/descriptor.minimum) : (value-descriptor.minimum)/(descriptor.maximum-descriptor.minimum)
     }
     private func set(_ p: Float) {
         let unit = min(1,max(0,p))
-        value = logarithmic ? descriptor.minimum * pow(descriptor.maximum/descriptor.minimum,unit) : descriptor.minimum + unit*(descriptor.maximum-descriptor.minimum)
-        if descriptor.unit == "bits" || descriptor.unit == "semitones" { value = value.rounded() }
+        let next = logarithmic ? descriptor.minimum * pow(descriptor.maximum/descriptor.minimum,unit) : descriptor.minimum + unit*(descriptor.maximum-descriptor.minimum)
+        value = wholeSteps ? next.rounded() : next
+    }
+    private func adjust(_ direction: Float, fraction: Float) {
+        if wholeSteps {
+            value = min(descriptor.maximum, max(descriptor.minimum, value.rounded() + direction))
+        } else {
+            set(position + direction * fraction)
+        }
     }
     private var dial:some View {
             ZStack {
@@ -220,18 +231,28 @@ struct EffectKnob: View {
             }.frame(width:inline ? 44:compact ? 56:84,height:inline ? 44:compact ? 56:84).contentShape(Circle())
                 .gesture(DragGesture(minimumDistance:0).onChanged { v in if initial == nil { initial = position }; set(initial! - Float(v.translation.height)/180) }.onEnded { _ in initial=nil })
                 .accessibilityElement().accessibilityLabel(descriptor.name).accessibilityValue("\(descriptor.unit == "%" ? value*100:value) \(descriptor.unit)")
-                .accessibilityAdjustableAction { set(position + ($0 == .increment ? 0.02 : -0.02)) }
+                .accessibilityAdjustableAction { adjust($0 == .increment ? 1 : -1, fraction: 0.02) }
                 #if os(macOS)
                 .focusable()
                 .onMoveCommand { direction in
-                    switch direction {case .up,.right:set(position+0.01);case .down,.left:set(position-0.01);default:break}
+                    switch direction {
+                    case .up, .right: adjust(1, fraction: 0.01)
+                    case .down, .left: adjust(-1, fraction: 0.01)
+                    default: break
+                    }
                 }
                 #endif
     }
     private var valueField:some View {
             HStack(spacing:4) {
-                TextField(descriptor.name,value:Binding(get:{descriptor.unit == "%" ? value*100 : value},set:{ if $0.isFinite { let raw=descriptor.unit == "%" ? $0/100 : $0; value=min(descriptor.maximum,max(descriptor.minimum,raw)) } }),format:.number.precision(.fractionLength(0...2))).textFieldStyle(.plain).multilineTextAlignment(inline ? .leading:.center).frame(width:inline ? 50:65)
-                Text(descriptor.unit).font(StageTheme.font(11)).foregroundStyle(.secondary)
+                TextField(descriptor.name,value:Binding(get:{descriptor.unit == "%" ? value*100 : value},set:{ if $0.isFinite { let raw=descriptor.unit == "%" ? $0/100 : $0; value=min(descriptor.maximum,max(descriptor.minimum,raw)) } }),format:.number.precision(.fractionLength(0...2))).textFieldStyle(.plain)
+                    .multilineTextAlignment(.center).monospacedDigit()
+                    .padding(.vertical, 4).frame(width: inline ? 50 : 65)
+                    .background(StageTheme.raised, in: RoundedRectangle(cornerRadius: 5))
+                    .accessibilityLabel("\(descriptor.name) value")
+                if !descriptor.unit.isEmpty {
+                    Text(descriptor.unit).font(StageTheme.font(11)).foregroundStyle(StageTheme.muted)
+                }
             }
     }
     var body:some View {
@@ -244,6 +265,31 @@ struct EffectKnob: View {
         }
     }
 }
+private struct EffectPanel<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(StageTheme.font(13, weight: .semibold))
+                .foregroundStyle(StageTheme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(StageTheme.header)
+                .accessibilityAddTraits(.isHeader)
+            Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)
+            content().padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(StageTheme.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(StageTheme.line, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 /// Shared settings/output organization for native and imported rack effects.
 struct GroupedEffectControls:View {
     let kind:Int
@@ -267,16 +313,38 @@ struct GroupedEffectControls:View {
         let label=kind==10 ? (index==1 ? "FDBK":index==4 ? "Mod":d.name):kind==15 ? (index==6 ? "Chorus AMT":index==7 ? "Chorus Rate":d.name):d.name
         return .init(index:d.index,name:label,minimum:d.minimum,maximum:d.maximum,defaultValue:d.defaultValue,unit:d.unit)
     }
-    private func panel<Content:View>(_ title:String,@ViewBuilder content:()->Content)->some View {
-        VStack(spacing:0){Text(title).font(StageTheme.font(13,weight:.semibold)).frame(maxWidth:.infinity).padding(.vertical,12);Divider().opacity(0.4);content().frame(minHeight:kind==10 ? 150:kind==15 ? 90:0).padding(12)}.background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))
+    private var settings: some View {
+        VStack(spacing: 12) {
+            ForEach(groups.indices, id: \.self) { index in
+                EffectPanel(title: groups[index].0) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                        ForEach(groups[index].1, id: \.self) { parameterIndex in
+                            EffectKnob(compact: true, descriptor: descriptor(parameterIndex), value: parameter(parameterIndex))
+                        }
+                    }
+                }
+            }
+        }
     }
-    var body:some View {
-        HStack(alignment:.top,spacing:5){
-            VStack(spacing:5){ForEach(groups.indices,id:\.self){index in
-                panel(groups[index].0){LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:4),count:min(4,groups[index].1.count)),spacing:10){ForEach(groups[index].1,id:\.self){p in EffectKnob(compact:true,inline:kind==15,descriptor:descriptor(p),value:parameter(p))}}}
-            }}
-            panel("Output"){HStack(alignment:.top,spacing:12){ForEach(outputs,id:\.self){p in EffectParameterFader(descriptor:descriptor(p),value:parameter(p))}}.frame(height:kind==10 ? 370:kind==15 ? 410:groups.count>1 ? 330:200)}.frame(width:outputs.count>1 ? 170:100)
-        }.padding(.horizontal,16).padding(.vertical,8)
+
+    private var output: some View {
+        EffectPanel(title: "Output") {
+            HStack(spacing: 12) {
+                ForEach(outputs, id: \.self) { parameterIndex in
+                    EffectParameterFader(descriptor: descriptor(parameterIndex), value: parameter(parameterIndex))
+                }
+            }.frame(height: groups.count > 1 ? 228 : 140)
+        }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                settings.frame(minWidth: 330)
+                output.frame(width: outputs.count > 1 ? 156 : 112)
+            }
+            VStack(spacing: 12) { settings; output }
+        }.padding(.horizontal, 20).padding(.vertical, 8)
     }
 }
 struct EffectParameterFader:View {
@@ -309,20 +377,48 @@ struct DelayEffectControls:View {
     var stereoAvailable:Bool
     private func parameter(_ index:Int)->Binding<Float> {Binding(get:{effect.values[index]},set:{v in var values=effect.values;values[index]=v;effect.parameters=values})}
     private func descriptor(_ index:Int)->AudioEffectParameterDescriptor {AudioEffectCatalog.descriptors(for:3)[index]}
+    private var timing: some View {
+        EffectPanel(title: "Timing") {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Feedback").font(StageTheme.font(13, weight: .semibold))
+                    Spacer()
+                    Text("\(effect.values[0] * 100, specifier: "%.0f") %").monospacedDigit().foregroundStyle(StageTheme.selected)
+                }
+                Slider(value: parameter(0), in: 0...0.95)
+                    .tint(StageTheme.selected).accessibilityLabel("Feedback")
+                Text("Subdivision").font(StageTheme.font(13, weight: .semibold))
+                HStack(spacing: 5) {
+                    ForEach([Float(1), 0.75, 0.5, 0.25, 0.125], id: \.self) { beats in
+                        Button([Float(1): "1/4", 0.75: "1/8 ·", 0.5: "1/8", 0.25: "1/16", 0.125: "1/32"][beats]!) {
+                            parameter(1).wrappedValue = beats
+                        }.buttonStyle(StageButtonStyle(selected: effect.values[1] == beats, horizontalPadding: 8))
+                    }
+                }
+                Toggle("Ping-Pong mode", isOn: Binding(get: { effect.delayPingPong ?? false }, set: { effect.delayPingPong = $0 }))
+                    .toggleStyle(.switch).tint(StageTheme.selected).disabled(!stereoAvailable)
+                    .help(stereoAvailable ? "Alternate echoes between the stereo channels" : "Stereo ping-pong is available for imported instruments")
+            }
+        }
+    }
+
+    private var output: some View {
+        EffectPanel(title: "Output") {
+            HStack(spacing: 12) {
+                EffectParameterFader(descriptor: descriptor(2), value: parameter(2))
+                EffectParameterFader(descriptor: descriptor(3), value: parameter(3))
+            }.frame(height: 194)
+        }
+    }
+
     var body:some View {
-        HStack(alignment:.top,spacing:5){
-            VStack(spacing:22){
-                Text("Settings").font(StageTheme.font(13,weight:.semibold)).frame(maxWidth:.infinity).padding(.vertical,12)
-                VStack(alignment:.leading,spacing:12){Text("Feedback");Slider(value:parameter(0),in:0...0.95);HStack{Text("0 %");Spacer();Text("\(effect.values[0]*100,specifier:"%.0f") %");Spacer();Text("95 %")}.font(StageTheme.font(11)).foregroundStyle(.secondary)}
-                VStack(alignment:.leading,spacing:12){Text("Subdivision");HStack(spacing:5){ForEach([Float(1),0.75,0.5,0.25,0.125],id:\.self){beats in
-                    Button([Float(1):"1/4",0.75:"1/8 ·",0.5:"1/8",0.25:"1/16",0.125:"1/32"][beats]!){parameter(1).wrappedValue=beats}.buttonStyle(StageButtonStyle(selected:effect.values[1]==beats))
-                }}}
-                Toggle("Ping-Pong mode",isOn:Binding(get:{effect.delayPingPong ?? false},set:{effect.delayPingPong=$0})).toggleStyle(.switch).disabled(!stereoAvailable)
-                    .help(stereoAvailable ? "Alternate echoes between the stereo channels":"Stereo ping-pong is available for imported instruments")
-                Spacer(minLength:10)
-            }.padding(16).frame(maxWidth:.infinity,minHeight:330).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))
-            VStack(spacing:12){Text("Output").font(StageTheme.font(13,weight:.semibold));Divider();HStack(spacing:18){EffectParameterFader(descriptor:descriptor(2),value:parameter(2));EffectParameterFader(descriptor:descriptor(3),value:parameter(3))}.frame(height:280)}.padding(16).frame(width:180).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))
-        }.padding(16)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 12) {
+                timing.frame(minWidth: 325)
+                output.frame(width: 168)
+            }
+            VStack(spacing: 12) { timing; output }
+        }.padding(.horizontal, 20).padding(.vertical, 8)
     }
 }
 struct EffectEditor: View {
@@ -380,16 +476,36 @@ struct EffectEditor: View {
         }.onDisappear { store.learningTarget = nil }
     }
     private var editor: some View {
-        EditorFrame(title: replacing ? "Select Effect" : "0\(slot+1) \(draft.title)", width:!replacing && [3,10,13,15,16].contains(draft.kind) ? 640:800,height:!replacing && draft.kind==3 ? 590:!replacing && [10,13,15,16].contains(draft.kind) ? 690:600,showsHeader:replacing) {
-            if !replacing {
-                HStack(spacing:5){Text(String(format:"%02d",slot+1)).font(StageTheme.font(11,weight:.bold)).padding(3).background(Color.purple,in:RoundedRectangle(cornerRadius:2));Text(draft.title).font(StageTheme.font(16,weight:.bold))}.frame(maxWidth:.infinity).padding(.top,20).padding(.bottom,16)
-            }
+        EditorFrame(title: "", width: draft.kind == 7 ? 840 : 760, height: editorHeight, showsHeader: false) {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform")
+                    .font(StageTheme.font(18, weight: .semibold))
+                    .foregroundStyle(StageTheme.accentText(index))
+                    .frame(width: 44, height: 44)
+                    .background(StageTheme.panel, in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(replacing ? "Select Effect" : draft.title)
+                        .font(StageTheme.font(20, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(store.patch.layers[index].name) · Audio \(slot + 1)")
+                        .font(StageTheme.font(12)).foregroundStyle(StageTheme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").frame(width: 40, height: 40)
+                }.buttonStyle(StageButtonStyle(horizontalPadding: 0, verticalPadding: 0))
+                    .accessibilityLabel("Close")
+            }.padding(.horizontal, 20).padding(.vertical, 12)
+                .background(StageTheme.header)
+            Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)
             if store.patch.layers[index].midiDestinationID != nil {
                 Text("This channel sends MIDI to an external host. Configure audio effects in that host.").padding(24); Spacer()
                 Button("Done") { dismiss() }.buttonStyle(StageButtonStyle()).padding()
             } else {
                 HStack {
-                    Button(replacing ? "Back to Effect" : "Replace Effect") { replacing.toggle() }.buttonStyle(StageButtonStyle())
+                    Button(replacing ? "Back to Effect" : (draft.kind == 0 ? "Choose Effect" : "Replace Effect")) { replacing.toggle() }
+                        .buttonStyle(StageButtonStyle())
                     Button {selectedPreset=nil;showPresets.toggle()}label:{HStack(spacing:12){Text("Presets");Image(systemName:showPresets ? "chevron.up":"chevron.down")}}.buttonStyle(StageButtonStyle(selected:showPresets)).disabled(draft.kind==0).popover(isPresented:$showPresets,arrowEdge:.bottom){
                         VStack(spacing:0){
                             ScrollView {VStack(spacing:0){presetRow("Default",id:"default",effect:defaultEffect)
@@ -400,35 +516,60 @@ struct EffectEditor: View {
                         }.frame(width:284).background(StageTheme.panel)
                     }
                     Spacer()
-                    if !replacing {
-                        Text(draft.enabled ? "Effect ON":"Effect Bypassed").font(.caption).foregroundStyle(.secondary)
-                        Button{draft.enabled.toggle()}label:{Image(systemName:"power").frame(width:22,height:22)}.buttonStyle(StageButtonStyle(selected:draft.enabled)).accessibilityLabel("Effect power").accessibilityValue(draft.enabled ? "On":"Off")
-                    } else {Toggle("Effect ON",isOn:$draft.enabled).toggleStyle(.switch)}
-                }.padding(.horizontal,20).padding(.bottom,12)
+                    Text(draft.enabled ? "Enabled" : "Bypassed").font(StageTheme.font(12, weight: .semibold))
+                        .foregroundStyle(draft.enabled ? StageTheme.selected : StageTheme.muted)
+                    Button { draft.enabled.toggle() } label: {
+                        Image(systemName: "power").frame(width: 22, height: 22)
+                    }.buttonStyle(StageButtonStyle(selected: draft.enabled))
+                        .accessibilityLabel("Effect power")
+                        .accessibilityValue(draft.enabled ? "On" : "Off")
+                }.padding(.horizontal, 20).padding(.vertical, 10)
+                    .background(StageTheme.toolbar)
+                Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)
                 ScrollView {
                     if replacing {
-                        VStack(alignment:.leading,spacing:20) {
-                            HStack(alignment:.top,spacing:12){Image(systemName:"info.circle").font(.title2);VStack(alignment:.leading,spacing:4){Text("Changes to Effects").font(.headline);Text("Confirming changes to this effect slot updates existing patch snapshots.").font(.callout)}}.padding(20).frame(maxWidth:.infinity,alignment:.leading).overlay{RoundedRectangle(cornerRadius:10).stroke(.white.opacity(0.08))}
-                            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:18),count:4),spacing:14) {
-                                ForEach(AudioEffectCatalog.pickerOrder,id:\.self){kind in
-                                    Button { draft=AudioEffect.factoryDefault(kind:kind);replacing=false } label:{HStack{Text(AudioEffectCatalog.names[kind]).font(StageTheme.font(12,weight:.semibold));Spacer(minLength:4);Image(systemName:"arrow.right.circle").font(.system(size:20))}.padding(14).frame(maxWidth:.infinity,minHeight:58,alignment:.leading).background(StageTheme.panel,in:RoundedRectangle(cornerRadius:10))}.buttonStyle(.plain)
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("Confirming updates this effect slot in existing snapshots.")
+                                .font(StageTheme.font(12)).foregroundStyle(StageTheme.muted)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 10)], spacing: 10) {
+                                ForEach(AudioEffectCatalog.pickerOrder, id: \.self) { kind in
+                                    Button {
+                                        draft = AudioEffect.factoryDefault(kind: kind)
+                                        replacing = false
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Text(AudioEffectCatalog.names[kind])
+                                            Spacer(minLength: 2)
+                                            Image(systemName: "chevron.right").accessibilityHidden(true)
+                                        }.frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                                    }.buttonStyle(StageButtonStyle(selected: draft.kind == kind))
                                 }
                             }
-                            Button{draft=AudioEffect();replacing=false}label:{Label("No effect",systemImage:"nosign")}.buttonStyle(StageButtonStyle())
-                        }.padding(28)
+                            Button { draft = AudioEffect(); replacing = false } label: {
+                                Label("No Effect", systemImage: "nosign")
+                            }.buttonStyle(StageButtonStyle())
+                        }.padding(20)
+                    } else if draft.kind == 0 {
+                        Text("This slot has no effect.")
+                            .font(StageTheme.font(14)).foregroundStyle(StageTheme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                     } else {
-
                         if draft.kind==2 {
-                            Picker("Frequency",selection:Binding(get:{draft.syncBeats != nil},set:{draft.syncBeats = $0 ? 0.5 : nil})) { Text("Hz").tag(false); Text("Tempo").tag(true) }.pickerStyle(.segmented).padding(.horizontal,20)
+                            modeOptions("Frequency", options: [("Hz", false), ("Tempo", true)], selected: draft.syncBeats != nil) {
+                                draft.syncBeats = $0 ? 0.5 : nil
+                            }
                             if draft.syncBeats != nil { subdivision }
                         }
                         if draft.kind==14 {
-                            Picker("Rotor Speed",selection:Binding(get:{Int(draft.values[0])},set:{var values=draft.values;values[0]=Float($0);draft.parameters=values})) { Text("Brake").tag(0); Text("Slow").tag(1); Text("Fast").tag(2) }.pickerStyle(.segmented).padding(.horizontal,20)
+                            modeOptions("Rotor Speed", options: [("Brake", 0), ("Slow", 1), ("Fast", 2)], selected: Int(draft.values[0])) { speed in
+                                var values = draft.values
+                                values[0] = Float(speed)
+                                draft.parameters = values
+                            }
                         }
                         if draft.kind == 8 {
                             VStack(spacing:6) {
                                 HStack {Text(draft.effectCore == "stage-flanger-v1" ? "Stage Flanger · Through-zero":"Legacy Flanger").font(.caption).foregroundStyle(.secondary);Spacer();if draft.effectCore != "stage-flanger-v1" {Button("Use Stage Flanger"){draft.effectCore="stage-flanger-v1"}.buttonStyle(StageButtonStyle())}}.padding(.horizontal,20)
-                                Text("Stage Flanger uses a 1.5 ms reference path so the comb crosses zero; Mix 0 is exact dry. Feedback remains bounded at either polarity.").font(.caption).foregroundStyle(.secondary).padding(.horizontal,20)
                             }
                         }
                         if draft.kind == 3 {
@@ -441,13 +582,15 @@ struct EffectEditor: View {
                         } else if draft.kind == 13 {
                             VStack(spacing:8) {
                                 if draft.stageReverbMode != nil {
-                                    Picker("Algorithm",selection:Binding(get:{draft.stageReverbMode ?? .hall},set:{draft.stageReverbMode=$0})) {
-                                        ForEach(StageReverbMode.allCases){mode in Text(mode.title).tag(mode)}
-                                    }.pickerStyle(.segmented).padding(.horizontal,20).accessibilityLabel("Stage Reverb algorithm")
+                                    modeOptions("Algorithm", options: StageReverbMode.allCases.map { ($0.title, $0) },
+                                                selected: draft.stageReverbMode ?? .hall) { draft.stageReverbMode = $0 }
                                 } else {
                                     HStack {Text("Legacy reverb algorithm").font(.caption).foregroundStyle(.secondary);Spacer();Button("Use Stage Reverb"){draft.reverbCore=StageReverbMode.hall.coreID}.buttonStyle(StageButtonStyle())}.padding(.horizontal,20)
                                 }
-                                ScrollView(.horizontal,showsIndicators:false){PrimaVerbControls(sourceCore:draft.usesCreamCoat,denseCore:draft.reverbCore == "dense-v1" || draft.reverbCore == "prima-felt-room-v1" || draft.stageReverbMode != nil,values:Binding(get:{draft.primaVerbEditableValues},set:{draft.editPrimaVerbValues($0)})).frame(minWidth:600).padding(.horizontal,16).padding(.vertical,8)}
+                                ViewThatFits(in: .horizontal) {
+                                    reverbControls.frame(minWidth: 600, maxWidth: .infinity)
+                                    ScrollView(.horizontal) { reverbControls.frame(minWidth: 600) }
+                                }.padding(.horizontal, 20).padding(.vertical, 8)
                             }
                         } else if draft.kind == 5 {
                             VStack(spacing:8) {
@@ -458,11 +601,9 @@ struct EffectEditor: View {
                             VStack(spacing:8) {
                                 if draft.kind == 10 {
                                     HStack {Text(draft.effectCore == "stage-shimmer-v1" ? "Stage Shimmer · Decoupled":"Legacy Halo Shimmer").font(.caption).foregroundStyle(.secondary);Spacer();if draft.effectCore != "stage-shimmer-v1" {Button("Use Stage Shimmer"){draft.effectCore="stage-shimmer-v1"}.buttonStyle(StageButtonStyle())}}.padding(.horizontal,20)
-                                    Text("Stage Shimmer pitches the direct signal before diffusion, so pitch quality is independent of room size, feedback, damping and diffusion.").font(.caption).foregroundStyle(.secondary).padding(.horizontal,20)
                                 }
                                 if draft.kind == 11 {
                                     HStack {Text(draft.effectCore == "stage-overdrive-v1" ? "Stage Overdrive · Antialiased":"Legacy Overdrive").font(.caption).foregroundStyle(.secondary);Spacer();if draft.effectCore != "stage-overdrive-v1" {Button("Use Stage Overdrive"){draft.effectCore="stage-overdrive-v1"}.buttonStyle(StageButtonStyle())}}.padding(.horizontal,20)
-                                    Text("Stage Overdrive adds antiderivative antialiasing and smooths drive, filters, mix and output gain. Mix 0 at 0 dB boost is exact dry.").font(.caption).foregroundStyle(.secondary).padding(.horizontal,20)
                                 }
                                 GroupedEffectControls(kind:draft.kind,values:Binding(get:{draft.values},set:{draft.parameters=$0}))
                             }
@@ -470,27 +611,73 @@ struct EffectEditor: View {
                             VStack(spacing:8) {
                                 if draft.kind == 12 {
                                     HStack {Text(draft.effectCore == "stage-pitch-v1" ? "Stage Pitch · Cubic":"Legacy Pitch Shifter").font(.caption).foregroundStyle(.secondary);Spacer();if draft.effectCore != "stage-pitch-v1" {Button("Use Stage Pitch"){draft.effectCore="stage-pitch-v1"}.buttonStyle(StageButtonStyle())}}.padding(.horizontal,20)
-                                    Text("Stage Pitch adds cubic head interpolation, 20 ms pitch and amount smoothing, and exact dry at Pitch 0 or Amount 0.").font(.caption).foregroundStyle(.secondary).padding(.horizontal,20)
                                 }
                                 if draft.kind == 17 {
                                     HStack {Text(draft.effectCore == "stage-clip-v1" ? "Stage Clip · Antialiased":"Legacy Clip Distortion").font(.caption).foregroundStyle(.secondary);Spacer();if draft.effectCore != "stage-clip-v1" {Button("Use Stage Clip"){draft.effectCore="stage-clip-v1"}.buttonStyle(StageButtonStyle())}}.padding(.horizontal,20)
-                                    Text("Stage Clip smooths drive, tone, symmetry, clip/sum filters, shelf, mix and gains while retaining the antiderivative soft-clip curve.").font(.caption).foregroundStyle(.secondary).padding(.horizontal,20)
                                 }
-                                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:15) {
-                                    ForEach(controls.filter { !(draft.kind==3 && $0.index==1) && !(draft.kind==2 && draft.syncBeats != nil && $0.index==1) && !(draft.kind==14 && $0.index==0) }) { descriptor in
-                                        EffectKnob(descriptor:descriptor,value:parameter(descriptor))
+                                EffectPanel(title: "Parameters") {
+                                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 12)], spacing: 12) {
+                                        ForEach(controls.filter { !(draft.kind == 2 && draft.syncBeats != nil && $0.index == 1) && !(draft.kind == 14 && $0.index == 0) }) { descriptor in
+                                            EffectKnob(compact: true, descriptor: descriptor, value: parameter(descriptor))
+                                        }
                                     }
-                                }.padding(20)
+                                }.padding(.horizontal, 20).padding(.vertical, 8)
                             }
                         }
                     }
                 }
-                HStack { Spacer(); Button("Discard Changes") { dismiss() }.buttonStyle(StageButtonStyle()); Button("Confirm") { var layer=store.patch.layers[index];layer.effects[slot]=draft;store.confirmAudition(auditionToken,index:index,layer:layer);dismiss() }.buttonStyle(StageButtonStyle(selected:true)) }.padding(16)
+                Rectangle().fill(StageTheme.line).frame(height: 1).accessibilityHidden(true)
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button("Discard Changes") { dismiss() }.buttonStyle(StageButtonStyle())
+                    Button("Confirm") {
+                        var layer = store.patch.layers[index]
+                        layer.effects[slot] = draft
+                        store.confirmAudition(auditionToken, index: index, layer: layer)
+                        dismiss()
+                    }.buttonStyle(StageButtonStyle(selected: true))
+                }.padding(.horizontal, 20).padding(.vertical, 12).background(StageTheme.toolbar)
             }
         }.alert("Save Preset as",isPresented:$namingPreset){TextField("Preset name",text:$presetName);Button("Cancel",role:.cancel){};Button("Save"){store.saveEffectPreset(draft,name:presetName)}.disabled(presetName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || presetName.count>80)}.onAppear { auditionToken=store.beginAudition(index) }.onDisappear { store.endAudition(auditionToken) }.onChange(of:draft) { effect in
             if let token=auditionToken { var layer=store.patch.layers[index]; layer.effects[slot]=effect; store.previewLayer(index,layer,token:token) }
         }
     }
+    private func modeOptions<Value: Hashable>(_ label: String, options: [(String, Value)],
+                                               selected: Value, select: @escaping (Value) -> Void) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(StageTheme.font(12, weight: .semibold)).foregroundStyle(StageTheme.muted)
+                .padding(.trailing, 6)
+            ForEach(options.indices, id: \.self) { index in
+                let (title, value) = options[index]
+                Button(title) {
+                    if selected != value { select(value) }
+                }
+                    .buttonStyle(StageButtonStyle(selected: selected == value, verticalPadding: 7))
+                    .accessibilityAddTraits(selected == value ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 20).padding(.top, 10)
+    }
+
+    private var reverbControls: some View {
+        PrimaVerbControls(
+            sourceCore: draft.usesCreamCoat,
+            denseCore: draft.reverbCore == "dense-v1" || draft.reverbCore == "prima-felt-room-v1" || draft.stageReverbMode != nil,
+            values: Binding(get: { draft.primaVerbEditableValues }, set: { draft.editPrimaVerbValues($0) })
+        )
+    }
+
+    private var editorHeight: CGFloat {
+        if replacing { return 540 }
+        switch draft.kind {
+        case 7, 13, 15, 16: return 700
+        case 10: return 625
+        case 14, 17: return 590
+        case 0: return 320
+        default: return 500
+        }
+    }
+
     private var defaultEffect:AudioEffect {
         var effect=AudioEffect.factoryDefault(kind:draft.kind);effect.enabled=draft.enabled;return effect
     }
@@ -970,7 +1157,10 @@ struct PrimaVerbControls: View {
     private func value(_ index:Int)->Binding<Float> {Binding(get:{values[index]},set:{values[index]=$0})}
     private var sizeIndex:Int {min(6,max(0,Int((values[0]*6).rounded())))}
     private func section<Content:View>(_ title:String,@ViewBuilder content:()->Content)->some View {
-        VStack(spacing:0){Text(title).font(StageTheme.font(14)).frame(maxWidth:.infinity).padding(12);Divider();content().padding(14).frame(maxWidth:.infinity,maxHeight:.infinity)}.background(StageTheme.panel,in:RoundedRectangle(cornerRadius:8))
+        let panelContent = content()
+        return EffectPanel(title: title) {
+            panelContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
     private func knob(_ index:Int,_ name:String?=nil)->some View {
         let descriptor=AudioEffectCatalog.descriptors(for:13)[index]

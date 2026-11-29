@@ -100,12 +100,12 @@ library were read in place. The playback check used an isolated session.
 
 The highest-priority outstanding gates are the Alesis and AudioBox soundcheck
 with the actual service show, calibrated wired MIDI-to-audio latency and an
-eight-hour soak ([#37](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/37)).
+eight-hour soak ([#37](https://github.com/WorshipWarehouse/WorshipKeys/issues/37)).
 Clean-Mac installation and release evidence remain open
-([#39](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/39)).
+([#39](https://github.com/WorshipWarehouse/WorshipKeys/issues/39)).
 The current layout and snapshot checks contribute evidence to
-[#26](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/26) and
-[#27](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/27).
+[#26](https://github.com/WorshipWarehouse/WorshipKeys/issues/26) and
+[#27](https://github.com/WorshipWarehouse/WorshipKeys/issues/27).
 GitHub Actions on the hardware qualification PR reported a billing or
 spending-limit block before jobs started
-([run](https://github.com/WorshipWarehouse/UniversalWorshipKeys/actions/runs/44582768184)).
+([run](https://github.com/WorshipWarehouse/WorshipKeys/actions/runs/44582768184)).

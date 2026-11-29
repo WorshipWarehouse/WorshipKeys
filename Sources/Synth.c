@@ -465,7 +465,7 @@ static float effectProcess(SKSynth*s,int l,int k,float x){
  }
  switch(kind){
  case 1:y=p[0]>=20000?x:process(&e->eq[0],x);y=dry+(y-dry)*p[2];break;
- case 2:{float mod=.5f+.5f*sinf(phase);y=x*(1-p[0]*mod);y=dry+(y-dry)*p[2];e->stereo=p[3]*p[0]*sinf(phase)*.5f;s->fxPhase[l][k]=fmod(phase+TAU*p[1]/rate,TAU);break;}
+ case 2:{float mod=.5f+.5f*sinf(phase);y=x*(1-p[0]*mod);y=dry+(y-dry)*p[2];e->stereo=p[3]*p[0]*p[2]*sinf(phase)*.5f;s->fxPhase[l][k]=fmod(phase+TAU*p[1]/rate,TAU);break;}
  case 3:{
   // Tempo and subdivision changes move the read position. Stepping it in one
   // sample clicks (measured 5.3x the steady slope at 48 kHz), so overlap the
@@ -878,8 +878,16 @@ void sk_process_effects_stereo(SKSynth*l,SKSynth*r,float*left,float*right,uint32
     if(a->p[31]>0 && b->p[31]>0){for(int i=0;i<2;i++){a->delayLevels[i]+=a->coef[6]*(a->p[8+i]-a->delayLevels[i]);b->delayLevels[i]+=b->coef[6]*(b->p[8+i]-b->delayLevels[i]);}x=dryLeft*a->delayLevels[0]+dl*a->delayLevels[1];y=dryRight*b->delayLevels[0]+dr*b->delayLevels[1];}
     l->delayPosition[0][k]=(lp+1)%l->delayLength;r->delayPosition[0][k]=(rp+1)%r->delayLength;
    }else{
-    if(l->fxKind[0][k])x=effectProcess(l,0,k,x);
-    if(r->fxKind[0][k])y=effectProcess(r,0,k,y);
+    // Apply the same opposing balance used by the instrument render to
+    // effects processing an already-stereo sampler or Audio Unit signal.
+    if(l->fxKind[0][k]){
+     x=effectProcess(l,0,k,x);
+     x*=1-bounded(a->stereo,0,1);
+    }
+    if(r->fxKind[0][k]){
+     y=effectProcess(r,0,k,y);
+     y*=1-bounded(-b->stereo,0,1);
+    }
    }
   }
   left[n]=isfinite(x)?fminf(16,fmaxf(-16,x)):0;right[n]=isfinite(y)?fminf(16,fmaxf(-16,y)):0;

@@ -2,7 +2,7 @@
 
 18 November 2026 · Review draft · Product name and `.ukpack` extension provisional.
 
-Current execution policy: macOS first, per [the project guide](https://github.com/WorshipWarehouse/UniversalWorshipKeys/issues/40). Physical iPad development and qualification are deferred; Mac criteria close on Mac evidence. Preserve existing mobile code and applicable compilation checks.
+Current execution policy: macOS first, per [the project guide](https://github.com/WorshipWarehouse/WorshipKeys/issues/40). Physical iPad development and qualification are deferred; Mac criteria close on Mac evidence. Preserve existing mobile code and applicable compilation checks.
 
 This document implements the blueprint's first architecture assignment, not its entire roadmap. No app identity, release status, persisted format or audio behavior changes here. The Swift package in `Proposals/UniversalKeys` is an executable contract experiment outside the app targets. Review architecture and migration before adopting it. It is deliberately incomplete and is not a package installer or a new playback engine.
 
