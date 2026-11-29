@@ -284,6 +284,7 @@ struct PerformanceView: View {
                 Button { store.patchLock.toggle() } label: {
                     Image(systemName: store.patchLock ? "lock.fill" : "lock.open")
                 }.buttonStyle(StageButtonStyle(selected: store.patchLock)).accessibilityLabel("Patch Lock").midiLearnControl(nil)
+                Spacer(minLength: 0)
                 HStack(spacing: 4) {
                     Button { store.notesMode = false } label: {
                         Text("Effects").frame(maxWidth: .infinity)
@@ -297,9 +298,10 @@ struct PerformanceView: View {
                 HStack(spacing: 9) {
                     VStack(alignment: .leading, spacing: 2) { Text("Master").foregroundStyle(.secondary); Text(StageTheme.db(store.master)).monospacedDigit() }.font(StageTheme.font(12, weight: .semibold)).fixedSize()
                     MasterFader(gain: $store.master)
-                        .frame(minWidth: 96, maxWidth: .infinity)
-                        .frame(height: 38).midiLearnControl(.master)
+                        .frame(width: min(200, max(96, width * 0.112)), height: 38)
+                        .midiLearnControl(.master)
                 }
+                Spacer(minLength: 12)
                 Button { sheet = .importSounds } label: { Image(systemName:"plus.circle.fill").frame(width: CGFloat(StageA11y.denseWidth(.importSounds)), height: CGFloat(StageA11y.denseHeight(.importSounds))).contentShape(Rectangle()) }.buttonStyle(StageButtonStyle(horizontalPadding: 0, verticalPadding: 0)).accessibilityLabel("Import Sounds")
                 Button { if store.started { sheet = .settings } else { store.start() } } label: {
                     Group { if store.audioIsStarting { ProgressView().controlSize(.small) } else { Image(systemName: store.started ? "speaker.wave.2" : "power") } }.frame(width: 24, height: 24)
