@@ -81,7 +81,12 @@ struct TonicSettingsEditor:View {
                         .buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy)
                 }
                 Text(store.tonicSound == nil ? "Choose Sound or import a looped sampler instrument. StageKeys includes no pad sounds.":"User-library sampler · existing sample assets are used in place").font(.caption).foregroundStyle(.secondary)
-                if importingPack { ProgressView("Importing pad recordings…") }
+                if importingPack {
+                    HStack {
+                        ProgressView("Importing pad recordings…")
+                        Button("Cancel Import", role: .cancel) { store.cancelTonicPadPackImport() }
+                    }
+                }
                 Text("Pad packs contain one recording for each of the 12 keys. End filenames with the key, such as Warm - C.wav or Warm - E♭.mp3.")
                     .font(.caption).foregroundStyle(.secondary)
                 if store.tonicSound != nil {Button("Clear Pad Sound"){store.clearTonicSound()}.buttonStyle(StageButtonStyle())}

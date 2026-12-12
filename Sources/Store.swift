@@ -176,6 +176,7 @@ final class PerformanceStore: ObservableObject {
     @Published var tonicVelocitySelector=false
     @Published private(set) var tonicSoundLoading=false
     private var tonicLoadGeneration=UUID()
+    private var tonicPackPreparation: Task<TonicPadPack.Prepared, Error>?
     var tonicLocked:Bool {patch.tonicState != nil}
     func toggleTonicPatchLock() {
         if tonicLocked {setlist.patches[selected].tonicState=nil}
@@ -428,6 +429,10 @@ final class PerformanceStore: ObservableObject {
         } catch is CancellationError {
             message = "Pad pack import cancelled."
         } catch { message = error.localizedDescription }
+    }
+    func cancelTonicPadPackImport() {
+        libraryImportCancelRequested = true
+        tonicPackPreparation?.cancel()
     }
     private func resetTonicSound(persist:Bool){if let root=tonic{stopTonicNotes(root)};tonic=nil;audio.panic(channel:15);tonicVelocitySelector=false;tonicTimbre=0;tonicSound=nil;if persist{save()}}
     func clearTonicSound(){resetTonicSound(persist:true)}
@@ -825,8 +830,7 @@ final class PerformanceStore: ObservableObject {
     }
     @Published var libraryImportBusy=false
     private var libraryImportCancelRequested=false
-    private var tonicPackPreparation: Task<TonicPadPack.Prepared, Error>?
-    func cancelLibraryImport(){libraryImportCancelRequested=true;nordImportCancellation?.cancel();tonicPackPreparation?.cancel()}
+    func cancelLibraryImport(){libraryImportCancelRequested=true;nordImportCancellation?.cancel()}
     @Published var nordImportPreview:NordNative.Preview?
     @Published var nordBundlePreview:NordBundle.Preview?
     private var nordBundleURL:URL?
