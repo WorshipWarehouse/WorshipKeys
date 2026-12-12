@@ -7,7 +7,31 @@ static void configure(SKSynth*s,float left,float right,int ping){
  sk_effect(s,0,0,3,1);sk_effect_parameter(s,0,0,0,.5f);sk_effect_parameter(s,0,0,1,1);sk_effect_parameter(s,0,0,2,20000);sk_effect_parameter(s,0,0,3,1);
  sk_imported_delay(s,0,1,left,right,ping,20,20000);
 }
+static void fractional_wrap(void){
+ enum { rate=48000, capacity=rate*2, block=128, impulse=capacity-1 };
+ SKSynth *left=sk_create_effects(rate),*right=sk_create_effects(rate);
+ assert(left&&right);
+ // The binary-exact 1/512 s offset is 93.75 samples. The second echo
+ // sample interpolates across the last and first cells of the ring.
+ configure(left,1.0f/512,1.0f/512,0);
+ configure(right,1.0f/512,1.0f/512,0);
+ sk_effect_parameter(left,0,0,0,0);
+ sk_effect_parameter(right,0,0,0,0);
+ for(int start=0;start<capacity+block;start+=block){
+  float l[block],r[block];
+  for(int i=0;i<block;i++){l[i]=start+i==impulse?1:0;r[i]=0;}
+  sk_process_effects_stereo(left,right,l,r,block);
+  for(int i=0;i<block;i++){
+   int frame=start+i;
+   float expected=frame==impulse+93?.25f:frame==impulse+94?.75f:0;
+   assert(l[i]==expected&&r[i]==0);
+  }
+ }
+ sk_destroy(left);
+ sk_destroy(right);
+}
 int main(void){
+ fractional_wrap();
  const int frames=200000;float*l=calloc(frames,sizeof(float)),*r=calloc(frames,sizeof(float));
  SKSynth*a=sk_create_effects_with_capacity(48000,16),*b=sk_create_effects_with_capacity(48000,16);assert(a&&b&&l&&r);
  configure(a,.1f,.2f,0);configure(b,.1f,.2f,0);l[0]=r[0]=1;sk_process_effects_stereo(a,b,l,r,20000);
