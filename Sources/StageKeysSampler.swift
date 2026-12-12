@@ -613,7 +613,12 @@ enum TonicPadPack {
             do {
                 try bytes.write(to: preset, options: .atomic)
                 // Exercise the same file loader as the live rack before publishing the catalog entry.
+                let probeEngine = AVAudioEngine()
                 let probe = AVAudioUnitSampler()
+                probeEngine.attach(probe)
+                defer { probeEngine.detach(probe) }
+                probeEngine.connect(probe, to: probeEngine.mainMixerNode,
+                                    format: AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
                 try SamplerRendering.configure(probe, offline: false)
                 do {
                     try SamplerAttack.load(probe, file: preset, minimum: 0)
