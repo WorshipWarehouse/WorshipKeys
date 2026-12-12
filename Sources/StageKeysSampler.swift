@@ -542,3 +542,226 @@ enum SamplerSplitRegions {
         instrument["Layers"]=layers;var state=original;state["Instrument"]=instrument;state["file-references"]=references;return state
     }
 }
+
+/// Turns one user recording per pitch class into an ordinary managed sampler preset.
+enum TonicPadPack {
+    static let keys = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
+    private static let samplerFormats: Set<String> = ["wav", "aif", "aiff", "caf", "flac"]
+    private static let compressedFormats: Set<String> = ["mp3", "m4a"]
+    private static let maximumSeconds: Double = 20 * 60
+    private static let maximumBytes: Int64 = 6 * 1024 * 1024 * 1024
+
+    struct Recording: Sendable {
+        let name: String
+        let fileName: String
+        let frames: Int
+    }
+
+    struct Prepared: Sendable {
+        let name: String
+        let folder: URL
+        /// Chromatic order starting at C.
+        let recordings: [Recording]
+
+        func discard() { try? FileManager.default.removeItem(at: folder) }
+
+        func install(in library: URL) throws -> Installed {
+            precondition(Thread.isMainThread)
+            let id = UUID().uuidString
+            let assets = library.appendingPathComponent(id + "-samples", isDirectory: true)
+            let preset = library.appendingPathComponent(id + ".aupreset")
+            let sampler = AVAudioUnitSampler()
+            try SamplerRendering.configure(sampler, offline: false)
+            do {
+                try sampler.loadAudioFiles(at: [folder.appendingPathComponent(recordings[0].fileName)])
+            } catch {
+                throw MainStagePatch.Failure.invalid("Could not open the C recording in the native sampler: \(error.localizedDescription)")
+            }
+            guard var document = sampler.auAudioUnit.fullStateForDocument,
+                  var instrument = document["Instrument"] as? [String: Any],
+                  var layer = (instrument["Layers"] as? [[String: Any]])?.first else {
+                throw MainStagePatch.Failure.invalid("Could not create the Tonic Pad sampler.")
+            }
+            var references: [String: String] = [:]
+            layer["Zones"] = recordings.enumerated().map { key, recording -> [String: Any] in
+                let waveform = 0x10000000 + key
+                let pitch = 36 + key
+                references["Sample:\(waveform)"] = assets.appendingPathComponent(recording.fileName).path
+                return ["ID": key, "name": recording.name, "enabled": true, "waveform": waveform,
+                        "min key": pitch, "max key": pitch, "root key": pitch,
+                        "min vel": 1, "max vel": 127, "gain": 0, "pan": 0.0,
+                        "sample start": 0, "sample end": recording.frames - 1,
+                        "loop enabled": true, "loop start": 0, "loop end": recording.frames - 1]
+            }
+            layer["min key"] = 36
+            layer["max key"] = 47
+            layer["min vel"] = 1
+            layer["max vel"] = 127
+            let envelope = EXSNative.Envelope(attack: 0.12, lowVelocityAttack: 0.12,
+                                              decay: 0.001, sustain: 1, release: 0.42)
+            EXSNative.applyEnvelope(envelope, group: [UInt8](repeating: 0, count: 120), to: &layer)
+            instrument["Layers"] = [layer]
+            instrument["voice count"] = 16
+            document["Instrument"] = instrument
+            document["name"] = name
+            document["file-references"] = references
+            let bytes = try PropertyListSerialization.data(fromPropertyList: document, format: .xml, options: 0)
+
+            try FileManager.default.moveItem(at: folder, to: assets)
+            let installed = Installed(sound: ExternalSound(kind: .samplerPreset, name: name, fileName: preset.lastPathComponent),
+                                      preset: preset, assets: assets)
+            do {
+                try bytes.write(to: preset, options: .atomic)
+                // Exercise the same file loader as the live rack before publishing the catalog entry.
+                let probeEngine = AVAudioEngine()
+                let probe = AVAudioUnitSampler()
+                probeEngine.attach(probe)
+                defer { probeEngine.detach(probe) }
+                probeEngine.connect(probe, to: probeEngine.mainMixerNode,
+                                    format: AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+                try SamplerRendering.configure(probe, offline: false)
+                do {
+                    try SamplerAttack.load(probe, file: preset, minimum: 0)
+                } catch {
+                    throw MainStagePatch.Failure.invalid("The native sampler could not load the completed pad pack: \(error.localizedDescription)")
+                }
+                return installed
+            } catch {
+                installed.discard()
+                throw error
+            }
+        }
+    }
+
+    struct Installed {
+        let sound: ExternalSound
+        let preset: URL
+        let assets: URL
+
+        func discard() {
+            try? FileManager.default.removeItem(at: preset)
+            try? FileManager.default.removeItem(at: assets)
+        }
+    }
+
+    private static let keyAtEnd = try! NSRegularExpression(pattern: "(?:^|[ _.-])([a-g])([#♯b♭]?)$", options: .caseInsensitive)
+
+    static func pitchClass(fileName: String) -> Int? {
+        let stem = (fileName as NSString).deletingPathExtension.trimmingCharacters(in: .whitespaces)
+        guard let match = keyAtEnd.firstMatch(in: stem, range: NSRange(stem.startIndex..., in: stem)),
+              let letter = Range(match.range(at: 1), in: stem),
+              let accidental = Range(match.range(at: 2), in: stem),
+              let key = ["c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11][stem[letter].lowercased()] else { return nil }
+        let symbol = stem[accidental].lowercased()
+        let offset = symbol == "#" || symbol == "♯" ? 1 : symbol.isEmpty ? 0 : -1
+        return (key + offset + 12) % 12
+    }
+
+    /// Decode MP3/M4A for the sampler; copy the native file formats as supplied.
+    private static func stage(_ source: URL, in folder: URL, key: Int, budget: inout Int64) throws -> Recording {
+        let fm = FileManager.default
+        let ext = source.pathExtension.lowercased()
+        let decode = compressedFormats.contains(ext)
+        let name = "\(key).\(decode ? "caf" : ext)"
+        let destination = folder.appendingPathComponent(name)
+        let info = try source.resourceValues(forKeys: [.fileSizeKey])
+        let input = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let format = input.processingFormat
+        let rate = format.sampleRate
+        let channels = Int64(format.channelCount)
+        let length = input.length
+        guard (8_000...96_000).contains(rate), (1...2).contains(channels),
+              length >= Int64(rate / 4), length <= Int64(rate * maximumSeconds),
+              let fileSize = info.fileSize, fileSize > 0 else {
+            throw MainStagePatch.Failure.invalid("\(source.lastPathComponent) must be mono or stereo, 8–96 kHz, and 0.25 seconds to 20 minutes long.")
+        }
+        let limitError = MainStagePatch.Failure.invalid("The Tonic Pad pack exceeds 6 GiB of managed audio.")
+        let frames: Int64
+        if decode {
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_384) else {
+                throw ExternalInstrumentError.unsupportedFormat
+            }
+            // CAF can address the full decoded recording without a RIFF size limit.
+            let output = try AVAudioFile(forWriting: destination, settings: format.settings,
+                                         commonFormat: .pcmFormatFloat32, interleaved: false)
+            var decoded: Int64 = 0
+            // Compressed files can report EOF as an error if a read begins
+            // at the known end. Never ask for frames beyond the advertised length.
+            while decoded < length {
+                try Task.checkCancellation()
+                let requested = AVAudioFrameCount(min(Int64(buffer.frameCapacity), length - decoded))
+                try input.read(into: buffer, frameCount: requested)
+                guard buffer.frameLength > 0 else { break }
+                let count = Int64(buffer.frameLength)
+                let bytes = count * channels * 4
+                guard bytes <= budget else { throw limitError }
+                try output.write(from: buffer)
+                budget -= bytes
+                decoded += count
+            }
+            guard decoded >= Int64(rate / 4) else {
+                throw MainStagePatch.Failure.invalid("Could not decode enough audio from \(source.lastPathComponent).")
+            }
+            frames = decoded
+        } else {
+            guard Int64(fileSize) <= budget else { throw limitError }
+            try fm.copyItem(at: source, to: destination)
+            let copied = try destination.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard copied.isRegularFile == true, copied.isSymbolicLink != true, copied.fileSize == fileSize,
+                  try AVAudioFile(forReading: destination).length == length else {
+                throw MainStagePatch.Failure.invalid("\(source.lastPathComponent) changed during import.")
+            }
+            budget -= Int64(fileSize)
+            frames = length
+        }
+        return Recording(name: source.deletingPathExtension().lastPathComponent, fileName: name, frames: Int(frames))
+    }
+
+    static func prepare(_ folder: URL, in library: URL) throws -> Prepared {
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
+        let fm = FileManager.default
+        let attributes: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        let children = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(attributes), options: .skipsHiddenFiles)
+        guard children.count <= 4_096 else {
+            throw MainStagePatch.Failure.invalid("Choose the folder that directly contains the 12 pad recordings.")
+        }
+        var byKey: [Int: URL] = [:]
+        for child in children {
+            let ext = child.pathExtension.lowercased()
+            guard samplerFormats.contains(ext) || compressedFormats.contains(ext),
+                  let key = pitchClass(fileName: child.lastPathComponent) else { continue }
+            let values = try child.resourceValues(forKeys: attributes)
+            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                throw MainStagePatch.Failure.invalid("Select the original recording for \(keys[key]). The pack contains a link or a non-audio entry.")
+            }
+            guard byKey.updateValue(child, forKey: key) == nil else {
+                throw MainStagePatch.Failure.invalid("More than one recording matches \(keys[key]). Keep one recording for each key in the folder.")
+            }
+        }
+        let missing = keys.indices.filter { byKey[$0] == nil }.map { keys[$0] }
+        guard missing.isEmpty else {
+            throw MainStagePatch.Failure.invalid("Missing pad recordings for \(missing.joined(separator: ", ")). End each filename with its key, such as Warm - C.wav.")
+        }
+        let staging = library.appendingPathComponent(".tonic-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+        do {
+            var budget = maximumBytes
+            let recordings = try keys.indices.map { key in
+                try Task.checkCancellation()
+                let file = byKey[key]!
+                do {
+                    return try stage(file, in: staging, key: key, budget: &budget)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    throw MainStagePatch.Failure.invalid("Could not prepare \(file.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            return Prepared(name: String(folder.lastPathComponent.prefix(150)), folder: staging, recordings: recordings)
+        } catch {
+            try? fm.removeItem(at: staging)
+            throw error
+        }
+    }
+}

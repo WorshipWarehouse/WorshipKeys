@@ -42,6 +42,8 @@ struct PatchLibraryPicker:View {
 struct TonicSettingsEditor:View {
     @EnvironmentObject private var store:PerformanceStore
     @State private var choosing=false
+    @State private var choosingPack=false
+    @State private var importingPack=false
     @State private var selectingSound=false
     @State private var selectedLibrarySoundID:String?
     @State private var priorSound:ExternalSound?
@@ -74,9 +76,19 @@ struct TonicSettingsEditor:View {
                 }
                 HStack {
                     Picker("Pad Sound",selection:$store.tonicTimbre){ForEach(Array(store.tonicNames.enumerated()),id:\.offset){index,name in Text("\(index+1). \(name)").tag(index)}}
-                    Button("Import Pad Instrument"){instrument=nil;choosing=true}.buttonStyle(StageButtonStyle())
+                    Button("Import Pad Instrument"){choosingPack=false;instrument=nil;choosing=true}.buttonStyle(StageButtonStyle())
+                    Button("Import Pad Pack…"){choosingPack=true;instrument=nil;choosing=true}
+                        .buttonStyle(StageButtonStyle()).disabled(store.libraryImportBusy)
                 }
                 Text(store.tonicSound == nil ? "Choose Sound or import a looped sampler instrument. StageKeys includes no pad sounds.":"User-library sampler · existing sample assets are used in place").font(.caption).foregroundStyle(.secondary)
+                if importingPack {
+                    HStack {
+                        ProgressView("Importing pad recordings…")
+                        Button("Cancel Import", role: .cancel) { store.cancelTonicPadPackImport() }
+                    }
+                }
+                Text("Pad packs contain one recording for each of the 12 keys. End filenames with the key, such as Warm - C.wav or Warm - E♭.mp3.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if store.tonicSound != nil {Button("Clear Pad Sound"){store.clearTonicSound()}.buttonStyle(StageButtonStyle())}
                 HStack(spacing:18) {
                     EffectKnob(descriptor:.init(index:0,name:"Brightness",minimum:0,maximum:1,defaultValue:0.7,unit:"%"),value:$store.tonicBrightness)
@@ -133,12 +145,18 @@ struct TonicSettingsEditor:View {
                 .overlay {if store.librarySounds.isEmpty {VStack(spacing:8){Image(systemName:"music.note.list");Text("No User Sounds").font(.headline);Text("Import a supported looped sampler to My Sounds first.").font(.caption).foregroundStyle(.secondary)}.padding()}}
             }.interactiveDismissDisabled(true)
         }
-        .fileImporter(isPresented:$choosing,allowedContentTypes:instrument == nil ? [.data]:[.folder]){result in
+        .fileImporter(isPresented:$choosing,allowedContentTypes:choosingPack || instrument != nil ? [.folder]:[.data]){result in
             switch result {
             case .success(let file):
-                if let source=instrument {store.importTonicInstrument(source,samples:file);instrument=nil}
+                if choosingPack {
+                    choosingPack=false;importingPack=true
+                    Task { @MainActor in
+                        await store.importTonicPadPack(file)
+                        importingPack=false
+                    }
+                } else if let source=instrument {store.importTonicInstrument(source,samples:file);instrument=nil}
                 else {instrument=file;DispatchQueue.main.async{choosing=true}}
-            case .failure:instrument=nil
+            case .failure:choosingPack=false;instrument=nil
             }
         }
 
