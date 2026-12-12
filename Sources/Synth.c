@@ -76,6 +76,7 @@ struct SKSynth {
  float fxAmount[BUSES][3],fxCurrent[BUSES][3],tone[BUSES][3];
  float *delay[BUSES][3],*predelay[BUSES][3];
  int predelayPosition[BUSES][3];
+ int sharedDelayHistory[3]; // Imported stereo delay can write to an inactive right slot.
  _Atomic(SKCreamCoat*) cream[BUSES][3];
  _Atomic(SKShimmerPitch*) shimmer[BUSES][3];
  double fxPhase[BUSES][3];
@@ -96,7 +97,24 @@ SKSynth *sk_create(double rate){return create_engine(rate,BUSES,2);}
 SKSynth *sk_create_effects(double rate){return create_engine(rate,1,2);}
 SKSynth *sk_create_effects_with_capacity(double rate,double seconds){return create_engine(rate,1,seconds);}
 void sk_destroy(SKSynth *s){if(!s)return;for(int l=0;l<BUSES;l++)for(int k=0;k<3;k++){sk_cream_destroy(atomic_load(&s->cream[l][k]));free(atomic_load(&s->shimmer[l][k]));free(s->delay[l][k]);free(s->predelay[l][k]);}free(s);}
-static void clear_delay(SKSynth*s,int l,int k){SKCreamCoat*c=atomic_load_explicit(&s->cream[l][k],memory_order_acquire);if(c)sk_cream_reset(c);sk_pitch_reset(atomic_load_explicit(&s->shimmer[l][k],memory_order_acquire));if(s->predelay[l][k])memset(s->predelay[l][k],0,s->predelayLength*sizeof(float));s->predelayPosition[l][k]=0;if(s->delay[l][k])memset(s->delay[l][k],0,s->delayLength*sizeof(float));EffectState*e=&s->effect[l][k];e->delayReady=0;e->delayMix=0;e->delayPrevious=e->delayTarget=0;e->flangerReady=0;}
+static void clear_delay(SKSynth *s,int layer,int slot){
+ SKCreamCoat *cream=atomic_load_explicit(&s->cream[layer][slot],memory_order_acquire);
+ if(cream)sk_cream_reset(cream);
+ sk_pitch_reset(atomic_load_explicit(&s->shimmer[layer][slot],memory_order_acquire));
+ if(s->predelay[layer][slot])memset(s->predelay[layer][slot],0,s->predelayLength*sizeof(float));
+ if(s->delay[layer][slot])memset(s->delay[layer][slot],0,s->delayLength*sizeof(float));
+ s->predelayPosition[layer][slot]=0;
+ if(layer==0)s->sharedDelayHistory[slot]=0;
+ EffectState *effect=&s->effect[layer][slot];
+ effect->delayReady=0;
+ effect->delayMix=effect->delayPrevious=effect->delayTarget=0;
+ effect->flangerReady=0;
+}
+static void clear_active_delay(SKSynth *s,int layer,int slot){
+ // Allocation and kind changes leave inactive histories empty. An imported
+ // stereo delay is the only path that can write to an inactive slot.
+ if(s->fxKind[layer][slot]||(layer==0&&s->sharedDelayHistory[slot]))clear_delay(s,layer,slot);
+}
 static void enqueue(SKSynth *s,Command c) {
  unsigned w=atomic_load_explicit(&s->write,memory_order_relaxed);
  unsigned next=(w+1)%QUEUE;
@@ -217,17 +235,30 @@ static const float effectMax[18][32]={
 static const int effectCount[18]={0,3,4,5,3,6,7,24,5,1,11,6,3,11,12,12,11,11};
 
 // Delay taps interpolate bounded preallocated memory. All state is render-owned.
+static inline int next_delay_position(int position,int capacity){
+ return position+1==capacity?0:position+1;
+}
 static float tap_capacity(const float *buffer,int pos,float offset,int capacity){
- offset=fminf(capacity-2,fmaxf(1,offset));double at=(double)pos-(double)offset;while(at<0)at+=capacity;
- int i=((int)at)%capacity;float f=(float)(at-floor(at));return buffer[i]*(1-f)+buffer[(i+1)%capacity]*f;
+ offset=fminf(capacity-2,fmaxf(1,offset));
+ double at=(double)pos-(double)offset;
+ if(at<0)at+=capacity; // Both the write position and clamped offset are within one ring.
+ int whole=(int)at;
+ float f=(float)(at-whole);
+ int i=whole==capacity?0:whole;
+ return buffer[i]*(1-f)+buffer[next_delay_position(i,capacity)]*f;
 }
 // MIT Signalsmith DSP's cubic interpolator uses four adjacent samples and a
 // spline polynomial. This C adaptation keeps StageKeys' existing circular,
 // preallocated storage and adds no render-time allocation or framework code.
 static float tap_cubic_capacity(const float *buffer,int pos,float offset,int capacity){
- offset=fminf(capacity-3,fmaxf(2,offset));double at=(double)pos-(double)offset;while(at<0)at+=capacity;
- int i=((int)at)%capacity;float f=(float)(at-floor(at));
- float a=buffer[(i+capacity-1)%capacity],b=buffer[i],c=buffer[(i+1)%capacity],d=buffer[(i+2)%capacity];
+ offset=fminf(capacity-3,fmaxf(2,offset));
+ double at=(double)pos-(double)offset;
+ if(at<0)at+=capacity;
+ int whole=(int)at;
+ float f=(float)(at-whole);
+ int i=whole==capacity?0:whole;
+ int next=next_delay_position(i,capacity);
+ float a=buffer[i==0?capacity-1:i-1],b=buffer[i],c=buffer[next],d=buffer[next_delay_position(next,capacity)];
  float cb=c-b,k1=(c-a)*.5f,k3=k1+(d-b)*.5f-cb*2;
  return b+f*(k1+f*(cb-k1-k3+f*k3));
 }
@@ -363,7 +394,7 @@ static float cream_input(SKSynth*s,int l,int k,float input){
  EffectState*e=&s->effect[l][k];float*p=e->p;
  int pos=s->delayPosition[l][k];s->delay[l][k][pos]=input;
  if(p[5]>0&&p[6]>0){float offset=s->rate*(.015f+.010f*(.5f+.5f*sinf(s->fxPhase[l][k])));float mod=tap(s->delay[l][k],pos,offset);input=input*(1-p[5])+mod*p[5];}
- s->fxPhase[l][k]=fmod(s->fxPhase[l][k]+TAU*p[6]/s->rate,TAU);s->delayPosition[l][k]=(pos+1)%s->delayLength;
+ s->fxPhase[l][k]=fmod(s->fxPhase[l][k]+TAU*p[6]/s->rate,TAU);s->delayPosition[l][k]=next_delay_position(pos,s->delayLength);
  return input;
 }
 // Wet-only source core; the host retains independent additive Dry/Wet controls.
@@ -407,7 +438,7 @@ static float dense_process(SKSynth*s,int l,int k,float x,float dry,double rate){
  x+=r->crossInput;
  int prepos=s->predelayPosition[l][k];float pre=p[ambient?0:1];
  float input=pre>0?tap_capacity(s->predelay[l][k],prepos,rate*pre*.001f,s->predelayLength):x;
- s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=(prepos+1)%s->predelayLength;
+ s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=next_delay_position(prepos,s->predelayLength);
  // Low cut removes excitation mud; a separate gentle DC blocker acts in feedback.
  e->z[6]+=r->damping[0]*(input-e->z[6]);input-=e->z[6];
  float*chorus=buffer+12*capacity;chorus[pos]=input;
@@ -437,7 +468,7 @@ static float dense_process(SKSynth*s,int l,int k,float x,float dry,double rate){
  wet=wet*.7f+early*earlyMix;
  e->z[1]+=r->damping[1]*(wet-e->z[1]);wet=e->z[1];
  float slew=e->coef[7];r->mix[0]+=slew*(p[ambient?8:7]-r->mix[0]);r->mix[1]+=slew*(p[ambient?9:8]-r->mix[1]);
- e->z[5]=wet;s->fxPhase[l][k]=fmod(phase+TAU*hz/rate,TAU);s->delayPosition[l][k]=(pos+1)%capacity;
+ e->z[5]=wet;s->fxPhase[l][k]=fmod(phase+TAU*hz/rate,TAU);s->delayPosition[l][k]=next_delay_position(pos,capacity);
  return dry*r->mix[0]+wet*r->mix[1];
 }
 static float effectProcess(SKSynth*s,int l,int k,float x){
@@ -575,7 +606,7 @@ static float effectProcess(SKSynth*s,int l,int k,float x){
   int capacity=s->delayLength/7,index=pos%capacity;
   int prepos=s->predelayPosition[l][k];
   float input=p[0]>0?tap_capacity(s->predelay[l][k],prepos,rate*p[0]*.001f,s->predelayLength):x;
-  s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=(prepos+1)%s->predelayLength;
+  s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=next_delay_position(prepos,s->predelayLength);
   float*chorus=buffer+6*capacity;chorus[index]=input;
   if(p[6]>0&&p[7]>0){float seconds=.015f+.010f*(.5f+.5f*sinf(phase));input=input*(1-p[6])+tap_capacity(chorus,index,seconds*rate,capacity)*p[6];}
   const float spacing[4]={1,1.271f,1.617f,1.953f};
@@ -611,7 +642,7 @@ static float effectProcess(SKSynth*s,int l,int k,float x){
   if(kind==10){float a=p[3]*.65f,ap=-a*wet+e->z[2];e->z[2]=wet+a*ap;wet=ap;}
   int prepos=s->predelayPosition[l][k];
   float input=predelay>0?tap_capacity(s->predelay[l][k],prepos,rate*predelay*.001f,s->predelayLength):x;
-  s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=(prepos+1)%s->predelayLength;
+  s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=next_delay_position(prepos,s->predelayLength);
   // A single bounded feedback tank with four decorrelated taps. Independent algorithm.
   buffer[pos]=input+wet*feedback*.94f;
   int di=kind==10?7:kind==13?7:8,wi=di+1;if(kind==10)e->z[5]=wet;y=dry*p[di]+wet*p[wi];s->fxPhase[l][k]=fmod(phase+TAU*hz/rate,TAU);break;}
@@ -656,7 +687,7 @@ static float effectProcess(SKSynth*s,int l,int k,float x){
  case 16:{
   int prepos=s->predelayPosition[l][k];
   float input=p[0]>0?tap_capacity(s->predelay[l][k],prepos,rate*p[0]*.001f,s->predelayLength):x;
-  s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=(prepos+1)%s->predelayLength;
+  s->predelay[l][k][prepos]=x;s->predelayPosition[l][k]=next_delay_position(prepos,s->predelayLength);
   int capacity=s->delayLength/8,index=pos%capacity;float wet=0;
   const float spacing[4]={.73f,.89f,1.07f,1.19f};
   float room=.025f+p[2]*.0003f,decay=(.2f+p[3]*8+p[1]*4)*1.04f;
@@ -765,7 +796,7 @@ static float effectProcess(SKSynth*s,int l,int k,float x){
  case 14:{float target=p[0]<.5f?0:p[0]<1.5f?p[1]/60:p[2]/60;e->z[0]+=(target-e->z[0])*e->coef[1];s->fxPhase[l][k]=fmod(phase+TAU*e->z[0]/rate,TAU);float doppler=rate*(.002f+.0015f*(p[7]/100)*sinf(phase));buffer[pos]=x;float body=tap(buffer,pos,doppler);float driven=tanhf(body*(1+p[4]*12));float ambience=tap(buffer,pos,rate*(.02f+.15f*p[9]));float amp=.72f+.28f*cosf(phase)*(1-p[6]*.5f);y=(driven*amp+ambience*p[11]*.4f)*e->coef[0];e->stereo=sinf(phase)*fminf(1,p[8]/200)*p[10];break;}
  default:break;
  }
- s->delayPosition[l][k]=(pos+1)%s->delayLength;
+ s->delayPosition[l][k]=next_delay_position(pos,s->delayLength);
  if(!isfinite(y)){y=0;memset(e->z,0,sizeof(e->z));memset(&e->reverb,0,sizeof(e->reverb));}
  return y;
 }
@@ -784,7 +815,7 @@ static void commands(SKSynth *s) {
  unsigned r=atomic_load_explicit(&s->read,memory_order_relaxed);
  unsigned w=atomic_load_explicit(&s->write,memory_order_acquire);
  if(atomic_exchange(&s->emergency,0)){
-  memset(s->voices,0,sizeof(s->voices));for(int dl=0;dl<BUSES;dl++)for(int dk=0;dk<3;dk++)clear_delay(s,dl,dk);memset(s->tone,0,sizeof(s->tone));for(int el=0;el<BUSES;el++)for(int ek=0;ek<3;ek++){EffectState*e=&s->effect[el][ek];memset(e->z,0,sizeof(e->z));memset(&e->reverb,0,sizeof(e->reverb));e->shiftPhase=e->stereo=0;e->flangerReady=0;e->shimmerReady=e->shimmerStageReady=0;s->delayPosition[el][ek]=0;s->fxPhase[el][ek]=0;for(int eb=0;eb<8;eb++)e->eq[eb].z1=e->eq[eb].z2=0;}for(int l=0;l<BUSES;l++){s->filter[l].z1=s->filter[l].z2=0;s->detector[l]=0;for(int k=0;k<8;k++)s->eq[l][k].z1=s->eq[l][k].z2=0;}s->sustain=0;
+  memset(s->voices,0,sizeof(s->voices));for(int dl=0;dl<BUSES;dl++)for(int dk=0;dk<3;dk++)clear_active_delay(s,dl,dk);memset(s->tone,0,sizeof(s->tone));for(int el=0;el<BUSES;el++)for(int ek=0;ek<3;ek++){EffectState*e=&s->effect[el][ek];memset(e->z,0,sizeof(e->z));memset(&e->reverb,0,sizeof(e->reverb));e->shiftPhase=e->stereo=0;e->flangerReady=0;e->shimmerReady=e->shimmerStageReady=0;s->delayPosition[el][ek]=0;s->fxPhase[el][ek]=0;for(int eb=0;eb<8;eb++)e->eq[eb].z1=e->eq[eb].z2=0;}for(int l=0;l<BUSES;l++){s->filter[l].z1=s->filter[l].z2=0;s->detector[l]=0;for(int k=0;k<8;k++)s->eq[l][k].z1=s->eq[l][k].z2=0;}s->sustain=0;
   atomic_store_explicit(&s->read,w,memory_order_release);return;
  }
  while(r!=w){Command c=s->queue[r];
@@ -801,7 +832,7 @@ static void commands(SKSynth *s) {
   else if(c.kind==6)s->pan[c.layer]=c.value;
   else if(c.kind==7){s->blockSustain[c.layer]=c.value>0;if(c.value>0)for(int i=0;i<VOICES;i++)if(s->voices[i].layer==c.layer&&!s->voices[i].held)s->voices[i].releasing=1;}
   else if(c.kind==8){s->clockTempo=c.value;}
-  else if(c.kind==9){memset(s->voices,0,sizeof(s->voices));for(int dl=0;dl<BUSES;dl++)for(int dk=0;dk<3;dk++)clear_delay(s,dl,dk);memset(s->tone,0,sizeof(s->tone));for(int el=0;el<BUSES;el++)for(int ek=0;ek<3;ek++){EffectState*e=&s->effect[el][ek];memset(e->z,0,sizeof(e->z));memset(&e->reverb,0,sizeof(e->reverb));e->shiftPhase=e->stereo=0;e->flangerReady=0;e->shimmerReady=e->shimmerStageReady=0;s->delayPosition[el][ek]=0;s->fxPhase[el][ek]=0;for(int eb=0;eb<8;eb++)e->eq[eb].z1=e->eq[eb].z2=0;}for(int l=0;l<BUSES;l++){s->filter[l].z1=s->filter[l].z2=0;s->detector[l]=0;for(int k=0;k<8;k++)s->eq[l][k].z1=s->eq[l][k].z2=0;}s->sustain=0;}
+  else if(c.kind==9){memset(s->voices,0,sizeof(s->voices));for(int dl=0;dl<BUSES;dl++)for(int dk=0;dk<3;dk++)clear_active_delay(s,dl,dk);memset(s->tone,0,sizeof(s->tone));for(int el=0;el<BUSES;el++)for(int ek=0;ek<3;ek++){EffectState*e=&s->effect[el][ek];memset(e->z,0,sizeof(e->z));memset(&e->reverb,0,sizeof(e->reverb));e->shiftPhase=e->stereo=0;e->flangerReady=0;e->shimmerReady=e->shimmerStageReady=0;s->delayPosition[el][ek]=0;s->fxPhase[el][ek]=0;for(int eb=0;eb<8;eb++)e->eq[eb].z1=e->eq[eb].z2=0;}for(int l=0;l<BUSES;l++){s->filter[l].z1=s->filter[l].z2=0;s->detector[l]=0;for(int k=0;k<8;k++)s->eq[l][k].z1=s->eq[l][k].z2=0;}s->sustain=0;}
   else if(c.kind==10){s->customEnvelope[c.layer]=1;s->adsr[c.layer][0]=c.value;s->adsr[c.layer][1]=c.seconds;s->adsr[c.layer][2]=c.a;s->adsr[c.layer][3]=c.b;}
   else if(c.kind==11){s->voiceLimit[c.layer]=c.key;int count=0;for(int i=0;i<VOICES;i++)if(s->voices[i].active&&s->voices[i].layer==c.layer&&++count>c.key)s->voices[i].active=0;}
   else if(c.kind==12)s->preGain[c.layer]=c.value;
@@ -814,7 +845,7 @@ static void commands(SKSynth *s) {
    if(!c.key||!wasEnabled)s->detector[l]=0;
   }
   else if(c.kind==22){for(int i=0;i<VOICES;i++)if(s->voices[i].layer==c.layer){s->voices[i].held=0;s->voices[i].releasing=1;}}
-  else if(c.kind==18){int l=c.layer;for(int i=0;i<VOICES;i++)if(s->voices[i].layer==l)s->voices[i].active=0;for(int dk=0;dk<3;dk++)clear_delay(s,l,dk);memset(s->tone[l],0,sizeof(s->tone[l]));s->filter[l].z1=s->filter[l].z2=s->detector[l]=0;for(int k=0;k<3;k++){EffectState*e=&s->effect[l][k];memset(e->z,0,sizeof(e->z));memset(&e->reverb,0,sizeof(e->reverb));e->shiftPhase=e->stereo=0;e->flangerReady=0;s->delayPosition[l][k]=0;s->fxPhase[l][k]=0;for(int b=0;b<8;b++)e->eq[b].z1=e->eq[b].z2=0;}for(int b=0;b<8;b++)s->eq[l][b].z1=s->eq[l][b].z2=0;}
+  else if(c.kind==18){int l=c.layer;for(int i=0;i<VOICES;i++)if(s->voices[i].layer==l)s->voices[i].active=0;for(int dk=0;dk<3;dk++)clear_active_delay(s,l,dk);memset(s->tone[l],0,sizeof(s->tone[l]));s->filter[l].z1=s->filter[l].z2=s->detector[l]=0;for(int k=0;k<3;k++){EffectState*e=&s->effect[l][k];memset(e->z,0,sizeof(e->z));memset(&e->reverb,0,sizeof(e->reverb));e->shiftPhase=e->stereo=0;e->flangerReady=0;s->delayPosition[l][k]=0;s->fxPhase[l][k]=0;for(int b=0;b<8;b++)e->eq[b].z1=e->eq[b].z2=0;}for(int b=0;b<8;b++)s->eq[l][b].z1=s->eq[l][b].z2=0;}
   else if(c.kind==16){for(int i=0;i<VOICES;i++)if(s->voices[i].active&&s->voices[i].layer==c.layer&&s->voices[i].key==c.key){s->voices[i].held=0;if(c.instrument||!s->sustain||s->blockSustain[c.layer])s->voices[i].releasing=1;}}
   else if(c.kind==20){s->compressorInput[c.layer]=powf(10,c.value/20);s->compressorWet[c.layer]=c.a;}
   else if(c.kind==21){EffectState*e=&s->effect[0][c.key];e->p[30]=c.instrument?1:0;e->p[4]=bounded(c.value,-.95f,.95f);e->p[5]=bounded(c.a,-(.95f-fabsf(e->p[4])),.95f-fabsf(e->p[4]));e->p[6]=bounded(c.b,0,1);e->p[7]=bounded(c.d,0,4);}
@@ -843,6 +874,9 @@ void sk_process_effects(SKSynth*s,float*audio,uint32_t frames){
 void sk_process_effects_stereo(SKSynth*l,SKSynth*r,float*left,float*right,uint32_t frames){
  commands(l);commands(r);
  l->stereoSide=0;r->stereoSide=1;
+ for(int k=0;k<3;k++){
+  if(frames&&l->fxKind[0][k]==3&&l->effect[0][k].p[24]>0&&!r->fxKind[0][k])r->sharedDelayHistory[k]=1;
+ }
  for(uint32_t n=0;n<frames;n++){
   float x=isfinite(left[n])?left[n]:0,y=isfinite(right[n])?right[n]:0;
   for(int k=0;k<3;k++){
@@ -876,7 +910,8 @@ void sk_process_effects_stereo(SKSynth*l,SKSynth*r,float*left,float*right,uint32
      x=x*(1-mix)+dl*mix;y=y*(1-mix)+dr*mix;
     }
     if(a->p[31]>0 && b->p[31]>0){for(int i=0;i<2;i++){a->delayLevels[i]+=a->coef[6]*(a->p[8+i]-a->delayLevels[i]);b->delayLevels[i]+=b->coef[6]*(b->p[8+i]-b->delayLevels[i]);}x=dryLeft*a->delayLevels[0]+dl*a->delayLevels[1];y=dryRight*b->delayLevels[0]+dr*b->delayLevels[1];}
-    l->delayPosition[0][k]=(lp+1)%l->delayLength;r->delayPosition[0][k]=(rp+1)%r->delayLength;
+    l->delayPosition[0][k]=next_delay_position(lp,l->delayLength);
+    r->delayPosition[0][k]=next_delay_position(rp,r->delayLength);
    }else{
     if(l->fxKind[0][k])x=effectProcess(l,0,k,x);
     if(r->fxKind[0][k])y=effectProcess(r,0,k,y);
