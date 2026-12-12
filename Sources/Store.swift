@@ -390,6 +390,45 @@ final class PerformanceStore: ObservableObject {
         guard let eligibility=tonicSoundEligibility(sound) else { setTonicInstrument(sound);return }
         message=eligibility
     }
+    /// Library import runs independently of the currently sounding pad. The
+    /// performer activates the new recording set through the normal pad picker.
+    @MainActor
+    func importTonicPadPack(_ folder: URL) async {
+        guard !libraryImportBusy, let rack = audio.externalRack else {
+            message = "Wait for the library to become available before importing a pad pack."
+            return
+        }
+        libraryImportCancelRequested = false
+        libraryImportBusy = true
+        let destination = rack.libraryURL
+        let preparation = Task.detached(priority: .userInitiated) {
+            try TonicPadPack.prepare(folder, in: destination)
+        }
+        tonicPackPreparation = preparation
+        defer { tonicPackPreparation = nil; libraryImportBusy = false }
+        do {
+            let prepared = try await preparation.value
+            defer { prepared.discard() }
+            try checkLibraryImportCancellation()
+            let installed = try prepared.install(in: destination)
+            var committed = false
+            defer { if !committed { installed.discard() } }
+            guard try tonicEligibility(installed.sound) == false else {
+                throw ExternalInstrumentError.unsupportedFormat
+            }
+            let library = SoundLibrary(url: saveURL.deletingLastPathComponent().appendingPathComponent("sound-library.json"))
+            let entry = LibrarySound(id: UUID().uuidString, name: installed.sound.name, collection: "My Sounds",
+                                     sound: installed.sound, managedFileSHA256: try AssetDigest.sha256(installed.preset))
+            let original = try library.read()
+            try library.commitImport(original + [entry], replacing: original)
+            committed = true
+            librarySounds = original + [entry]
+            refreshLibraryContent()
+            message = "Imported \(entry.name). Open Choose Sound to use this pad pack."
+        } catch is CancellationError {
+            message = "Pad pack import cancelled."
+        } catch { message = error.localizedDescription }
+    }
     private func resetTonicSound(persist:Bool){if let root=tonic{stopTonicNotes(root)};tonic=nil;audio.panic(channel:15);tonicVelocitySelector=false;tonicTimbre=0;tonicSound=nil;if persist{save()}}
     func clearTonicSound(){resetTonicSound(persist:true)}
     let midiFX = MIDIFXProcessor()
@@ -786,7 +825,8 @@ final class PerformanceStore: ObservableObject {
     }
     @Published var libraryImportBusy=false
     private var libraryImportCancelRequested=false
-    func cancelLibraryImport(){libraryImportCancelRequested=true;nordImportCancellation?.cancel()}
+    private var tonicPackPreparation: Task<TonicPadPack.Prepared, Error>?
+    func cancelLibraryImport(){libraryImportCancelRequested=true;nordImportCancellation?.cancel();tonicPackPreparation?.cancel()}
     @Published var nordImportPreview:NordNative.Preview?
     @Published var nordBundlePreview:NordBundle.Preview?
     private var nordBundleURL:URL?
