@@ -572,7 +572,11 @@ enum TonicPadPack {
             let preset = library.appendingPathComponent(id + ".aupreset")
             let sampler = AVAudioUnitSampler()
             try SamplerRendering.configure(sampler, offline: false)
-            try sampler.loadAudioFiles(at: [folder.appendingPathComponent(recordings[0].fileName)])
+            do {
+                try sampler.loadAudioFiles(at: [folder.appendingPathComponent(recordings[0].fileName)])
+            } catch {
+                throw MainStagePatch.Failure.invalid("Could not open the C recording in the native sampler: \(error.localizedDescription)")
+            }
             guard var document = sampler.auAudioUnit.fullStateForDocument,
                   var instrument = document["Instrument"] as? [String: Any],
                   var layer = (instrument["Layers"] as? [[String: Any]])?.first else {
@@ -611,7 +615,11 @@ enum TonicPadPack {
                 // Exercise the same file loader as the live rack before publishing the catalog entry.
                 let probe = AVAudioUnitSampler()
                 try SamplerRendering.configure(probe, offline: false)
-                try SamplerAttack.load(probe, file: preset, minimum: 0)
+                do {
+                    try SamplerAttack.load(probe, file: preset, minimum: 0)
+                } catch {
+                    throw MainStagePatch.Failure.invalid("The native sampler could not load the completed pad pack: \(error.localizedDescription)")
+                }
                 return installed
             } catch {
                 installed.discard()
@@ -672,14 +680,14 @@ enum TonicPadPack {
             let output = try AVAudioFile(forWriting: destination, settings: format.settings,
                                          commonFormat: .pcmFormatFloat32, interleaved: false)
             var decoded: Int64 = 0
-            while true {
+            // Compressed files can report EOF as an error if a read begins
+            // at the known end. Never ask for frames beyond the advertised length.
+            while decoded < length {
                 try Task.checkCancellation()
-                try input.read(into: buffer, frameCount: buffer.frameCapacity)
-                if buffer.frameLength == 0 { break }
+                let requested = AVAudioFrameCount(min(Int64(buffer.frameCapacity), length - decoded))
+                try input.read(into: buffer, frameCount: requested)
+                guard buffer.frameLength > 0 else { break }
                 let count = Int64(buffer.frameLength)
-                guard decoded + count <= Int64(rate * maximumSeconds) else {
-                    throw MainStagePatch.Failure.invalid("\(source.lastPathComponent) decodes to more than 20 minutes.")
-                }
                 let bytes = count * channels * 4
                 guard bytes <= budget else { throw limitError }
                 try output.write(from: buffer)
@@ -736,7 +744,14 @@ enum TonicPadPack {
             var budget = maximumBytes
             let recordings = try keys.indices.map { key in
                 try Task.checkCancellation()
-                return try stage(byKey[key]!, in: staging, key: key, budget: &budget)
+                let file = byKey[key]!
+                do {
+                    return try stage(file, in: staging, key: key, budget: &budget)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    throw MainStagePatch.Failure.invalid("Could not prepare \(file.lastPathComponent): \(error.localizedDescription)")
+                }
             }
             return Prepared(name: String(folder.lastPathComponent.prefix(150)), folder: staging, recordings: recordings)
         } catch {
